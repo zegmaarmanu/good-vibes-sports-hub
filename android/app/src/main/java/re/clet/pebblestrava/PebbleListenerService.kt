@@ -71,11 +71,19 @@ class PebbleListenerService : BasePebbleListenerService() {
     }
 
     override fun onAppClosed(watchappUUID: UUID, watch: WatchIdentifier) {
-        Log.d(TAG, "onAppClosed uuid=$watchappUUID")
+        Log.d(TAG, "onAppClosed uuid=$watchappUUID workoutState=${GpsService.currentWorkoutState}")
         if (watchappUUID != Constants.APP_UUID) return
         getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putLong(Constants.PREF_LAST_APP_OPENED, 0L).apply()
-        stopService(Intent(this, GpsService::class.java))
+        // Only tear down the GPS service if there's no workout in progress (active or
+        // paused). If a workout is running, leaving the watchapp (BACK to watchface)
+        // must NOT stop tracking — GpsService keeps running as a foreground service
+        // until the user explicitly stops (UP×2) or cancels (long-press BACK) it.
+        if (GpsService.currentWorkoutState == Constants.STATUS_NONE) {
+            stopService(Intent(this, GpsService::class.java))
+        } else {
+            Log.d(TAG, "Workout in progress — keeping GpsService alive in background")
+        }
     }
 
     private fun getInt(data: PebbleDictionary, key: Int): Int? =

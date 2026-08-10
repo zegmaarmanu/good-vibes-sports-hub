@@ -55,6 +55,12 @@ class GpsService : Service() {
         const val EXTRA_GPS_ACCURACY       = "gps_accuracy"
         const val EXTRA_UNITS              = "units"
         const val EXTRA_DOWNLOAD_SUBFOLDER = "download_subfolder"
+
+        // Mirrors the instance-level workout state so PebbleListenerService (a separate
+        // Service instance, same process) can decide whether to keep this service alive
+        // when the watchapp closes — see onAppClosed() in PebbleListenerService.
+        @Volatile var currentWorkoutState: Int = Constants.STATUS_NONE
+            private set
     }
 
     @Volatile private var isUploading = false
@@ -83,6 +89,18 @@ class GpsService : Service() {
     private var lastLat       = Double.NaN
     private var lastLon       = Double.NaN
     private var gpsTick       = 0
+    private var lastSpeedCms  = 0
+
+    // Elapsed active time — tracked here (not just on the watch) so a workout survives
+    // the watchapp being closed/reopened. accumulatedElapsedMs freezes on pause/stop;
+    // activeStartMs marks when the current active segment began.
+    private var activeStartMs        = 0L
+    private var accumulatedElapsedMs = 0L
+    private var workoutState = Constants.STATUS_NONE
+        set(value) { field = value; currentWorkoutState = value }
+
+    private fun currentElapsedMs(): Long =
+        accumulatedElapsedMs + if (isActive) (System.currentTimeMillis() - activeStartMs) else 0L
 
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(loc: Location) = handleLocation(loc)
@@ -238,13 +256,15 @@ class GpsService : Service() {
             lastLon = lon
             trackpoints.add(Trackpoint(lat, lon, alt, System.currentTimeMillis()))
 
+            lastSpeedCms = (spd * 100).toInt()
+
             gpsTick++
             if (gpsTick == 1 || gpsTick >= gpsTickLimit) {
                 if (gpsTick >= gpsTickLimit) gpsTick = 0
                 messenger.sendGps(
                     hasFix    = true,
                     distanceM = totalDistM.toInt(),
-                    speedCms  = (spd * 100).toInt()
+                    speedCms  = lastSpeedCms
                 )
                 lastGpsFix = true   // sendGps bundles GPS_HAS_FIX=true
             }
@@ -267,11 +287,16 @@ class GpsService : Service() {
                 gpsTick    = 0
                 trackpoints.clear()
                 hrSamples.clear()
+                accumulatedElapsedMs = 0L
+                activeStartMs        = System.currentTimeMillis()
+                workoutState = Constants.STATUS_ACTIVE
                 setGpsRate(true)   // switch to high-rate GPS
                 updateNotification("Recording ${when (sport) { Constants.SPORT_CYCLING -> "ride"; Constants.SPORT_RUNNING -> "run"; else -> "walk" }}…")
             }
             Constants.CMD_STOP -> {
+                accumulatedElapsedMs = currentElapsedMs()
                 isActive = false
+                workoutState = Constants.STATUS_NONE
                 setGpsRate(false)  // back to idle rate
                 updateNotification("Uploading GPX…")
                 if (trackpoints.isEmpty()) {
@@ -282,17 +307,42 @@ class GpsService : Service() {
                 uploadAsync()
             }
             Constants.CMD_PAUSE -> {
+                accumulatedElapsedMs = currentElapsedMs()
                 isActive = false
+                workoutState = Constants.STATUS_PAUSED
                 lastLat  = Double.NaN
                 lastLon  = Double.NaN
                 setGpsRate(false)  // conserve battery while paused
                 updateNotification("Paused")
             }
             Constants.CMD_RESUME -> {
+                activeStartMs = System.currentTimeMillis()
                 isActive = true
+                workoutState = Constants.STATUS_ACTIVE
                 gpsTick  = 0
                 setGpsRate(true)   // full rate again
                 updateNotification("Recording ${when (sport) { Constants.SPORT_CYCLING -> "ride"; Constants.SPORT_RUNNING -> "run"; else -> "walk" }}…")
+            }
+            Constants.CMD_CANCEL -> {
+                isActive = false
+                workoutState = Constants.STATUS_NONE
+                trackpoints.clear()
+                hrSamples.clear()
+                totalDistM = 0.0
+                accumulatedElapsedMs = 0L
+                setGpsRate(false)
+                updateNotification("Cancelled")
+            }
+            Constants.CMD_STATUS -> {
+                messenger.sendStatus(
+                    state     = workoutState,
+                    sport     = sport,
+                    elapsedS  = (currentElapsedMs() / 1000).toInt(),
+                    distanceM = totalDistM.toInt(),
+                    speedCms  = lastSpeedCms,
+                    hrBpm     = hrSamples.lastOrNull()?.hr ?: 0,
+                    hasFix    = lastGpsFix ?: false,
+                )
             }
         }
     }
@@ -443,13 +493,13 @@ class GpsService : Service() {
         val parts = mutableListOf<String>()
         if (!imperial) {
             val distKm = totalDistM / 1000.0
-            if (distKm >= 0.01) parts.add("${"%.2f".format(distKm)} km")
+            if (distKm >= 0.01) parts.add("${"%.2f".format(Locale.US, distKm)} km")
         } else {
             val distMi = totalDistM / 1609.344
-            if (distMi >= 0.01) parts.add("${"%.2f".format(distMi)} mi")
+            if (distMi >= 0.01) parts.add("${"%.2f".format(Locale.US, distMi)} mi")
         }
         val h = durationS / 3600; val m = (durationS % 3600) / 60; val s = durationS % 60
-        parts.add(if (h > 0) "${h}h ${"%02d".format(m)}min" else "${m}min ${"%02d".format(s)}s")
+        parts.add(if (h > 0) "${h}h ${"%02d".format(Locale.US, m)}min" else "${m}min ${"%02d".format(Locale.US, s)}s")
         if (avgHr > 0) parts.add("avg HR ${avgHr} bpm")
         return parts.joinToString(" · ")
     }
@@ -504,8 +554,8 @@ class GpsService : Service() {
             val bestHr = hrSamples.minByOrNull { abs(it.ts - tp.time) }
                 ?.takeIf { abs(it.ts - tp.time) < 30_000 }?.hr ?: 0
 
-            sb.append("<trkpt lat=\"${"%.7f".format(tp.lat)}\" lon=\"${"%.7f".format(tp.lon)}\">\n")
-            sb.append("<ele>${"%.1f".format(tp.alt)}</ele>\n")
+            sb.append("<trkpt lat=\"${"%.7f".format(Locale.US, tp.lat)}\" lon=\"${"%.7f".format(Locale.US, tp.lon)}\">\n")
+            sb.append("<ele>${"%.1f".format(Locale.US, tp.alt)}</ele>\n")
             sb.append("<time>$tpTime</time>\n")
             if (bestHr > 0) {
                 sb.append("<extensions><gpxtpx:TrackPointExtension>")

@@ -6,6 +6,13 @@
 #define CMD_STOP    1
 #define CMD_PAUSE   2
 #define CMD_RESUME  3
+#define CMD_STATUS  4  // watch -> phone: "what's the current workout status?"
+#define CMD_CANCEL  5  // watch -> phone: discard in-progress workout, no GPX
+
+// STATUS_STATE values (phone -> watch, response to CMD_STATUS)
+#define STATUS_NONE   0
+#define STATUS_ACTIVE 1
+#define STATUS_PAUSED 2
 
 #define PERSIST_KEY_URL          1
 #define PERSIST_KEY_SECRET       2
@@ -53,8 +60,6 @@ static int16_t  s_hr_bpm     = 0;
 static bool     s_gps_fix      = false;
 static int8_t   s_worker_status = WORKER_NONE;  // hide W until worker explicitly confirmed
 
-static bool      s_back_armed = false;
-static AppTimer *s_back_timer       = NULL;
 static bool      s_up_armed   = false;
 static AppTimer *s_up_timer         = NULL;
 static AppTimer *s_upload_done_timer = NULL;
@@ -166,6 +171,7 @@ static void prv_send_creds(void);
 static void action_cancel(void);
 static void prv_reset_workout_state(void);
 static void prv_upload_done_cb(void *ctx);
+static void start_timer(void);
 
 // === AppMessage ===
 
@@ -196,6 +202,37 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
     Window *top = window_stack_get_top_window();
     if (top == s_workout_win) update_workout_display();
     else if (top == s_select_win && s_sel_gps) prv_update_gps_label();
+  }
+
+  // Response to our CMD_STATUS request (sent at app launch): restores an
+  // in-progress workout that kept running in the background while the app
+  // was closed. GPS_DISTANCE/GPS_SPEED/GPS_HAS_FIX were already applied above
+  // if present in this same message.
+  t = dict_find(iter, MESSAGE_KEY_STATUS_STATE);
+  if (t) {
+    int state = (int)t->value->int8;
+    if (state == STATUS_ACTIVE || state == STATUS_PAUSED) {
+      Tuple *sport_t   = dict_find(iter, MESSAGE_KEY_CMD_SPORT);
+      Tuple *elapsed_t = dict_find(iter, MESSAGE_KEY_STATUS_ELAPSED);
+      Tuple *hr_t      = dict_find(iter, MESSAGE_KEY_HR_BPM);
+
+      if (sport_t) s_sport = sport_t->value->int8;
+      s_elapsed_offset = elapsed_t ? (uint32_t)elapsed_t->value->int32 : 0;
+      if (hr_t) s_hr_bpm = hr_t->value->int16;
+
+      s_state     = (state == STATUS_ACTIVE) ? STATE_ACTIVE : STATE_PAUSED;
+      s_seg_start = time(NULL);
+
+      APP_LOG(APP_LOG_LEVEL_INFO, "Resumed in-progress workout: state=%d elapsed=%lus",
+              (int)s_state, (unsigned long)s_elapsed_offset);
+
+      if (window_stack_get_top_window() != s_workout_win) {
+        window_stack_push(s_workout_win, false);
+      } else {
+        update_workout_display();
+      }
+      if (s_state == STATE_ACTIVE) start_timer();
+    }
   }
 
   // Credential storage: JS sends creds after config save; watch persists them.
@@ -346,16 +383,16 @@ static void update_workout_display(void) {
 
   // Dim elapsed timer when paused — subtle state indicator
   text_layer_set_text_color(s_wk_time,
-    s_state == STATE_PAUSED ? GColorLightGray : GColorWhite);
+    s_state == STATE_PAUSED ? GColorDarkGray : GColorBlack);
 
   // SELECT hint: || when active (will pause), ▶ when paused (will resume)
   text_layer_set_text(s_wk_sel_hint,
     s_state == STATE_ACTIVE ? "||" : "\xe2\x96\xb6");
   text_layer_set_text_color(s_wk_sel_hint,
-    (s_state == STATE_UPLOADING || s_state == STATE_DONE) ? GColorDarkGray : GColorLightGray);
-  // Status text: white for done/error result, gray otherwise
+    (s_state == STATE_UPLOADING || s_state == STATE_DONE) ? GColorLightGray : GColorDarkGray);
+  // Status text: black for done/error result, gray otherwise
   text_layer_set_text_color(s_wk_status,
-    s_state == STATE_DONE ? GColorWhite : GColorLightGray);
+    s_state == STATE_DONE ? GColorBlack : GColorDarkGray);
 
   text_layer_set_text(s_wk_time,     s_wk_time_buf);
   text_layer_set_text(s_wk_dist,     s_wk_dist_buf);
@@ -442,8 +479,6 @@ static void action_resume(void) {
 }
 
 static void action_stop(void) {
-  if (s_back_timer) { app_timer_cancel(s_back_timer); s_back_timer = NULL; }
-  s_back_armed = false;
   s_elapsed_offset = get_elapsed();
   APP_LOG(APP_LOG_LEVEL_INFO, "Stopped: elapsed=%lus dist=%lum", (unsigned long)s_elapsed_offset, (unsigned long)s_distance_m);
   s_state = STATE_UPLOADING;
@@ -455,12 +490,6 @@ static void action_stop(void) {
 
 // === Double-press timers ===
 
-static void prv_back_timer_cb(void *ctx) {
-  s_back_armed = false;
-  s_back_timer = NULL;
-  if (s_state == STATE_ACTIVE || s_state == STATE_PAUSED) update_workout_display();
-}
-
 static void prv_up_timer_cb(void *ctx) {
   s_up_armed = false;
   s_up_timer = NULL;
@@ -468,8 +497,6 @@ static void prv_up_timer_cb(void *ctx) {
 }
 
 static void action_cancel(void) {
-  if (s_back_timer) { app_timer_cancel(s_back_timer); s_back_timer = NULL; }
-  s_back_armed = false;
   stop_timer();
   s_state          = STATE_SELECT;
   s_elapsed_offset = 0;
@@ -477,7 +504,7 @@ static void action_cancel(void) {
   s_speed_cms      = 0;
   s_hr_bpm         = 0;
   s_gps_fix        = false;
-  prv_send_cmd(CMD_PAUSE);  // tell JS to stop tracking without triggering upload
+  prv_send_cmd(CMD_CANCEL);  // tell phone to discard accumulated GPS/HR data, no upload
   APP_LOG(APP_LOG_LEVEL_INFO, "Workout cancelled");
   vibes_short_pulse();
   window_stack_pop(true);
@@ -518,8 +545,6 @@ static void prv_wk_up(ClickRecognizerRef r, void *ctx) {
     s_up_armed = false;
     action_stop();
   } else {
-    if (s_back_timer) { app_timer_cancel(s_back_timer); s_back_timer = NULL; }
-    s_back_armed = false;
     s_up_armed = true;
     snprintf(s_wk_status_buf, sizeof(s_wk_status_buf), "Press UP again to stop");
     text_layer_set_text(s_wk_status, s_wk_status_buf);
@@ -527,6 +552,9 @@ static void prv_wk_up(ClickRecognizerRef r, void *ctx) {
   }
 }
 
+// Short BACK during an active/paused workout: leave the app to the watchface.
+// Tracking is NOT stopped — it keeps running in the background on the phone
+// (GpsService). Reopening the app later restores this screen via CMD_STATUS.
 static void prv_wk_back(ClickRecognizerRef r, void *ctx) {
   if (s_state == STATE_DONE) {
     if (s_upload_done_timer) { app_timer_cancel(s_upload_done_timer); s_upload_done_timer = NULL; }
@@ -536,24 +564,20 @@ static void prv_wk_back(ClickRecognizerRef r, void *ctx) {
   }
   if (s_state == STATE_UPLOADING) return;
 
-  if (s_back_armed) {
-    if (s_back_timer) { app_timer_cancel(s_back_timer); s_back_timer = NULL; }
-    s_back_armed = false;
-    action_cancel();
-  } else {
-    if (s_up_timer) { app_timer_cancel(s_up_timer); s_up_timer = NULL; }
-    s_up_armed = false;
-    s_back_armed = true;
-    snprintf(s_wk_status_buf, sizeof(s_wk_status_buf), "Press BACK again to cancel");
-    text_layer_set_text(s_wk_status, s_wk_status_buf);
-    s_back_timer = app_timer_register(3000, prv_back_timer_cb, NULL);
-  }
+  APP_LOG(APP_LOG_LEVEL_INFO, "Backgrounding workout (state=%d) - tracking continues", (int)s_state);
+  window_stack_pop_all(true);
+}
+
+// Long-press BACK (2s hold) during an active/paused workout: discard it entirely.
+static void prv_wk_back_long(ClickRecognizerRef r, void *ctx) {
+  if (s_state == STATE_ACTIVE || s_state == STATE_PAUSED) action_cancel();
 }
 
 static void prv_wk_click_config(void *ctx) {
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_wk_select);
   window_single_click_subscribe(BUTTON_ID_UP,     prv_wk_up);
   window_single_click_subscribe(BUTTON_ID_BACK,   prv_wk_back);
+  window_long_click_subscribe(BUTTON_ID_BACK, 2000, prv_wk_back_long, NULL);
 }
 
 // === Click handlers — Sport select window ===
@@ -591,7 +615,7 @@ static void prv_update_gps_label(void) {
     // Companion app hasn't responded yet — guide the user
     snprintf(s_sel_gps_buf, sizeof(s_sel_gps_buf), "Open companion app");
     text_layer_set_text(s_sel_gps, s_sel_gps_buf);
-    text_layer_set_text_color(s_sel_gps, GColorDarkGray);
+    text_layer_set_text_color(s_sel_gps, GColorLightGray);
     return;
   }
 
@@ -614,7 +638,7 @@ static void prv_update_gps_label(void) {
              s_gps_fix ? "\xe2\x9c\x93" : "--");
   }
   text_layer_set_text(s_sel_gps, s_sel_gps_buf);
-  text_layer_set_text_color(s_sel_gps, GColorLightGray);
+  text_layer_set_text_color(s_sel_gps, GColorDarkGray);
 }
 
 static void prv_select_load(Window *win) {
@@ -627,7 +651,7 @@ static void prv_select_load(Window *win) {
   text_layer_set_text_alignment(s_sel_title, GTextAlignmentCenter);
   text_layer_set_font(s_sel_title, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD));
   text_layer_set_background_color(s_sel_title, GColorClear);
-  text_layer_set_text_color(s_sel_title, GColorWhite);
+  text_layer_set_text_color(s_sel_title, GColorBlack);
   layer_add_child(root, text_layer_get_layer(s_sel_title));
 
   s_sel_sport = text_layer_create(GRect(0, 88, w, 42));
@@ -652,7 +676,7 @@ static void prv_select_load(Window *win) {
   text_layer_set_text_alignment(s_sel_up_hint, GTextAlignmentCenter);
   text_layer_set_font(s_sel_up_hint, s_icon_font_14);
   text_layer_set_background_color(s_sel_up_hint, GColorClear);
-  text_layer_set_text_color(s_sel_up_hint, GColorLightGray);
+  text_layer_set_text_color(s_sel_up_hint, GColorDarkGray);
   layer_add_child(root, text_layer_get_layer(s_sel_up_hint));
 
   s_sel_sel_hint = text_layer_create(GRect(w - 20, 101, 20, 24));
@@ -660,7 +684,7 @@ static void prv_select_load(Window *win) {
   text_layer_set_text_alignment(s_sel_sel_hint, GTextAlignmentCenter);
   text_layer_set_font(s_sel_sel_hint, s_icon_font_14);
   text_layer_set_background_color(s_sel_sel_hint, GColorClear);
-  text_layer_set_text_color(s_sel_sel_hint, GColorLightGray);
+  text_layer_set_text_color(s_sel_sel_hint, GColorDarkGray);
   layer_add_child(root, text_layer_get_layer(s_sel_sel_hint));
 
   s_sel_dn_hint = text_layer_create(GRect(w - 20, 161, 20, 24));
@@ -668,7 +692,7 @@ static void prv_select_load(Window *win) {
   text_layer_set_text_alignment(s_sel_dn_hint, GTextAlignmentCenter);
   text_layer_set_font(s_sel_dn_hint, s_icon_font_14);
   text_layer_set_background_color(s_sel_dn_hint, GColorClear);
-  text_layer_set_text_color(s_sel_dn_hint, GColorLightGray);
+  text_layer_set_text_color(s_sel_dn_hint, GColorDarkGray);
   layer_add_child(root, text_layer_get_layer(s_sel_dn_hint));
 }
 
@@ -688,7 +712,7 @@ static void prv_workout_load(Window *win) {
   GRect  bounds = layer_get_bounds(root);
   int    w      = bounds.size.w;
 
-  // Layout (200×228): time(y=14) / dist(y=74) / speed(y=108) / bpm(y=142) / status(y=180)
+  // Layout (200×228): time(y=14) / dist(y=74) / speed(y=114) / bpm(y=154) / status(y=194)
   // Text layers span full w so they centre on the 200px screen.
   // The ▶ hint on the right edge is a separate layer drawn on top.
 
@@ -697,39 +721,39 @@ static void prv_workout_load(Window *win) {
   text_layer_set_text_alignment(s_wk_time, GTextAlignmentCenter);
   text_layer_set_font(s_wk_time, fonts_get_system_font(FONT_KEY_BITHAM_42_BOLD));
   text_layer_set_background_color(s_wk_time, GColorClear);
-  text_layer_set_text_color(s_wk_time, GColorWhite);
+  text_layer_set_text_color(s_wk_time, GColorBlack);
   layer_add_child(root, text_layer_get_layer(s_wk_time));
 
-  // Distance
-  s_wk_dist = text_layer_create(GRect(0, 74, w, 32));
+  // Distance — bumped from GOTHIC_28_BOLD to the larger/heavier BITHAM_30_BLACK for legibility
+  s_wk_dist = text_layer_create(GRect(0, 74, w, 36));
   text_layer_set_text_alignment(s_wk_dist, GTextAlignmentCenter);
-  text_layer_set_font(s_wk_dist, fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD));
+  text_layer_set_font(s_wk_dist, fonts_get_system_font(FONT_KEY_BITHAM_30_BLACK));
   text_layer_set_background_color(s_wk_dist, GColorClear);
-  text_layer_set_text_color(s_wk_dist, GColorWhite);
+  text_layer_set_text_color(s_wk_dist, GColorBlack);
   layer_add_child(root, text_layer_get_layer(s_wk_dist));
 
   // Speed / pace
-  s_wk_speed = text_layer_create(GRect(0, 108, w, 32));
+  s_wk_speed = text_layer_create(GRect(0, 114, w, 36));
   text_layer_set_text_alignment(s_wk_speed, GTextAlignmentCenter);
-  text_layer_set_font(s_wk_speed, fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD));
+  text_layer_set_font(s_wk_speed, fonts_get_system_font(FONT_KEY_BITHAM_30_BLACK));
   text_layer_set_background_color(s_wk_speed, GColorClear);
   text_layer_set_text_color(s_wk_speed, GColorOrange);
   layer_add_child(root, text_layer_get_layer(s_wk_speed));
 
   // Heart rate
-  s_wk_bpm = text_layer_create(GRect(0, 142, w, 32));
+  s_wk_bpm = text_layer_create(GRect(0, 154, w, 36));
   text_layer_set_text_alignment(s_wk_bpm, GTextAlignmentCenter);
-  text_layer_set_font(s_wk_bpm, fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD));
+  text_layer_set_font(s_wk_bpm, fonts_get_system_font(FONT_KEY_BITHAM_30_BLACK));
   text_layer_set_background_color(s_wk_bpm, GColorClear);
-  text_layer_set_text_color(s_wk_bpm, GColorWhite);
+  text_layer_set_text_color(s_wk_bpm, GColorBlack);
   layer_add_child(root, text_layer_get_layer(s_wk_bpm));
 
   // HRM ✓  GPS ✓ — small dimmed status row (same style as select screen)
-  s_wk_status = text_layer_create(GRect(0, 180, w, 16));
+  s_wk_status = text_layer_create(GRect(0, 194, w, 16));
   text_layer_set_text_alignment(s_wk_status, GTextAlignmentCenter);
   text_layer_set_font(s_wk_status, s_icon_font_14);
   text_layer_set_background_color(s_wk_status, GColorClear);
-  text_layer_set_text_color(s_wk_status, GColorLightGray);
+  text_layer_set_text_color(s_wk_status, GColorDarkGray);
   layer_add_child(root, text_layer_get_layer(s_wk_status));
 
   // UP hint (■ stop) — top-right, aligned with UP button (~y=42), double-press to stop+upload
@@ -738,7 +762,7 @@ static void prv_workout_load(Window *win) {
   text_layer_set_text_alignment(s_wk_up_hint, GTextAlignmentCenter);
   text_layer_set_font(s_wk_up_hint, s_icon_font_14);
   text_layer_set_background_color(s_wk_up_hint, GColorClear);
-  text_layer_set_text_color(s_wk_up_hint, GColorDarkGray);
+  text_layer_set_text_color(s_wk_up_hint, GColorLightGray);
   layer_add_child(root, text_layer_get_layer(s_wk_up_hint));
 
   // SELECT hint (▶/||) — right edge, aligned with SELECT button (~y=101)
@@ -747,7 +771,7 @@ static void prv_workout_load(Window *win) {
   text_layer_set_text_alignment(s_wk_sel_hint, GTextAlignmentCenter);
   text_layer_set_font(s_wk_sel_hint, s_icon_font_14);
   text_layer_set_background_color(s_wk_sel_hint, GColorClear);
-  text_layer_set_text_color(s_wk_sel_hint, GColorLightGray);
+  text_layer_set_text_color(s_wk_sel_hint, GColorDarkGray);
   layer_add_child(root, text_layer_get_layer(s_wk_sel_hint));
 
   // BACK hint (◀ cancel) — left edge, aligned with BACK button (~y=42), double-press to cancel
@@ -756,7 +780,7 @@ static void prv_workout_load(Window *win) {
   text_layer_set_text_alignment(s_wk_back_hint, GTextAlignmentCenter);
   text_layer_set_font(s_wk_back_hint, s_icon_font_14);
   text_layer_set_background_color(s_wk_back_hint, GColorClear);
-  text_layer_set_text_color(s_wk_back_hint, GColorDarkGray);
+  text_layer_set_text_color(s_wk_back_hint, GColorLightGray);
   layer_add_child(root, text_layer_get_layer(s_wk_back_hint));
 
   update_workout_display();
@@ -790,7 +814,7 @@ static void prv_init(void) {
   if (iv == 1) s_imperial = true;
 
   s_select_win = window_create();
-  window_set_background_color(s_select_win, GColorBlack);
+  window_set_background_color(s_select_win, GColorWhite);
   window_set_click_config_provider(s_select_win, prv_sel_click_config);
   window_set_window_handlers(s_select_win, (WindowHandlers){
     .load   = prv_select_load,
@@ -798,7 +822,7 @@ static void prv_init(void) {
   });
 
   s_workout_win = window_create();
-  window_set_background_color(s_workout_win, GColorBlack);
+  window_set_background_color(s_workout_win, GColorWhite);
   window_set_click_config_provider(s_workout_win, prv_wk_click_config);
   window_set_window_handlers(s_workout_win, (WindowHandlers){
     .load   = prv_workout_load,
@@ -809,6 +833,11 @@ static void prv_init(void) {
   app_message_register_inbox_received(prv_inbox_received);
 
   window_stack_push(s_select_win, false);
+
+  // Ask the phone whether a workout is already in progress (e.g. left running
+  // in the background). If so, prv_inbox_received() will switch to the
+  // workout window with the restored state once the response arrives.
+  prv_send_cmd(CMD_STATUS);
 }
 
 static void prv_deinit(void) {

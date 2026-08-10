@@ -25,12 +25,21 @@ object Constants {
     const val KEY_SETTINGS_GPS_ACCURACY             = 10016
     const val KEY_SETTINGS_UNITS                    = 10017
     const val KEY_SETTINGS_DOWNLOAD_SUBFOLDER       = 10018
+    const val KEY_STATUS_STATE                      = 10019
+    const val KEY_STATUS_ELAPSED                    = 10020
 
     // CMD_ACTION values
     const val CMD_START  = 0
     const val CMD_STOP   = 1
     const val CMD_PAUSE  = 2
     const val CMD_RESUME = 3
+    const val CMD_STATUS = 4   // watch -> phone: "what's the current workout status?"
+    const val CMD_CANCEL = 5   // watch -> phone: discard in-progress workout, no GPX
+
+    // STATUS_STATE values (phone -> watch, response to CMD_STATUS)
+    const val STATUS_NONE   = 0   // no workout in progress
+    const val STATUS_ACTIVE = 1
+    const val STATUS_PAUSED = 2
 
     // CMD_SPORT values (order must match the watch C defines)
     const val SPORT_CYCLING = 0

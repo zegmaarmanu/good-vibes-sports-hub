@@ -57,6 +57,26 @@ class PebbleMessenger(context: Context) {
         }
     }
 
+    // Response to CMD_STATUS — lets the watch restore an in-progress workout
+    // (started, then left running in the background) when the app reopens.
+    fun sendStatus(state: Int, sport: Int, elapsedS: Int, distanceM: Int, speedCms: Int, hrBpm: Int, hasFix: Boolean) {
+        scope.launch {
+            val dict = mutableMapOf<UInt, PebbleDictionaryItem>(
+                Constants.KEY_STATUS_STATE.toUInt()   to PebbleDictionaryItem.Int8(state.toByte()),
+                Constants.KEY_STATUS_ELAPSED.toUInt() to PebbleDictionaryItem.Int32(elapsedS),
+            )
+            if (state != Constants.STATUS_NONE) {
+                dict[Constants.KEY_CMD_SPORT.toUInt()]    = PebbleDictionaryItem.Int8(sport.toByte())
+                dict[Constants.KEY_GPS_DISTANCE.toUInt()] = PebbleDictionaryItem.Int32(distanceM)
+                dict[Constants.KEY_GPS_SPEED.toUInt()]    = PebbleDictionaryItem.Int32(speedCms)
+                dict[Constants.KEY_GPS_HAS_FIX.toUInt()]  = PebbleDictionaryItem.Int8(if (hasFix) 1 else 0)
+                if (hrBpm > 0) dict[Constants.KEY_HR_BPM.toUInt()] = PebbleDictionaryItem.Int16(hrBpm.toShort())
+            }
+            val result = sender.sendDataToPebble(Constants.APP_UUID, dict)
+            Log.d(TAG, "sendStatus state=$state elapsed=$elapsedS result=$result")
+        }
+    }
+
     fun sendCredRequest() {
         scope.launch {
             val result = sender.sendDataToPebble(Constants.APP_UUID, mapOf(
