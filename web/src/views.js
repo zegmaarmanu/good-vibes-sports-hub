@@ -222,15 +222,17 @@ export function planPage({ configured, profiles, networks, csrf }) {
     <div id="planner" class="stack" data-csrf="${csrf}">
       <div class="choices segmented" role="radiogroup" aria-label="Soort">
         <label><input type="radio" name="mode" value="point" checked><span>Naar een punt</span></label>
-        <label><input type="radio" name="mode" value="loop"><span>Rondje</span></label>
+        <label><input type="radio" name="mode" value="loop"><span>Rondrit</span></label>
         <label><input type="radio" name="mode" value="nodes"><span>Knooppunten</span></label>
       </div>
       <div class="row2">
-        <label>Soort route<select name="profile">${opt(profiles)}</select></label>
-        <label data-for="loop">Lengte (km)<input name="km" type="number" min="1" max="200" step="1" value="30" inputmode="numeric"></label>
+        <label data-for="loop">Over<select name="loopType"><option value="rcn">Fietsknooppunten</option><option value="rwn">Wandelknooppunten</option><option value="road">Gewone route</option></select></label>
+        <label id="profileField">Soort route<select name="profile">${opt(profiles)}</select></label>
+        <label data-for="loop">Lengte (km)<input name="km" type="number" min="3" max="150" step="1" value="30" inputmode="numeric"></label>
         <label data-for="nodes">Netwerk<select name="net">${opt(networks)}</select></label>
       </div>
       <label class="check"><input type="checkbox" name="fromHere" checked> Vertrek vanaf mijn locatie</label>
+      <p class="small muted" data-for="loop">Zet dit uit om een ander vertrekpunt te kiezen: tik op de kaart of op een knooppunt.</p>
       <label data-for="nodes">Knooppunten na elkaar <span class="muted small">(typ ze, of tik ze aan op de kaart)</span>
         <input name="refs" placeholder="bv. 12 34 56 12" autocomplete="off"></label>
       <p class="hint muted small" id="planhint"></p>

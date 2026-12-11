@@ -115,3 +115,29 @@ test('planner: openrouteservice request and answer', async () => {
   assert.deepEqual(n2, n1); assert.equal(calls, 1);
   await assert.rejects(networkNodes({ net: 'rwn', south: 50, west: 3, north: 51, east: 5 }, op), /Zoom/);
 });
+
+test('planner: round trip over junctions of about the asked length', async () => {
+  const { planNodeLoop } = await import('../src/planner.js');
+  process.env.ORS_API_KEY = 'k';
+  const nodes = [];
+  let ref = 1;
+  for (let la = 50.6; la < 51.4; la += 0.02) for (let lo = 3.6; lo < 5.0; lo += 0.03) nodes.push({ type: 'node', lat: la, lon: lo, tags: { rcn_ref: String(ref++ % 99) } });
+  const R = 6371000;
+  const d = (a, b) => Math.hypot((b[0] - a[0]) * Math.PI / 180, (b[1] - a[1]) * Math.PI / 180 * Math.cos(a[1] * Math.PI / 180)) * R;
+  let orsBody;
+  const fake = async (url, init) => {
+    if (String(url).includes('directions')) {
+      orsBody = JSON.parse(init.body);
+      const c = orsBody.coordinates;
+      let m = 0;
+      for (let i = 1; i < c.length; i++) m += d([c[i - 1][1], c[i - 1][0]], [c[i][1], c[i][0]]) * 1.3;
+      return new Response(JSON.stringify({ features: [{ geometry: { coordinates: c.map((x) => [...x, 5]) }, properties: { summary: { distance: m } } }] }));
+    }
+    return new Response(JSON.stringify({ elements: nodes }));
+  };
+  const r = await planNodeLoop({ net: 'rcn', start: [51.0, 4.3], km: 40, seed: 1 }, fake);
+  assert.ok(r.distanceM > 40000 * 0.8 && r.distanceM < 40000 * 1.2, `length ${r.distanceM}`);
+  assert.ok(r.refs.length >= 2);
+  const c = orsBody.coordinates;
+  assert.deepEqual(c[0], [4.3, 51.0]); assert.deepEqual(c[c.length - 1], [4.3, 51.0]);   // back to the start
+});

@@ -38,6 +38,7 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 ## Watch (Pebble Time 2, 200×228)
 
 - **Ritschermen zijn instelbaar** in de app (Instellingen › Watch-schermen): tot 5 schermen, elk met een indeling (1 groot vak, 2 of 3 of 4 rijen, 4 vakken, groot + 2) en per vak een waarde: snelheid, gem. snelheid, tempo, afstand, tijd, klok, hartslag, tot het einde, volgende afslag, kompas of routekaart. Standaard: 4 vakken (snelheid, afstand, tijd, hartslag) en een routescherm (kaart, afslag, tot het einde).
+- De watch onthoudt het laatst getoonde scherm. Open je de app opnieuw tijdens een rit (ook via een snelknop), dan kom je meteen op dat scherm.
 - In een vak: label + eenheid klein linksboven, het getal zo groot als past (Roboto 49 tot LECO 20). Rijen: label links, getal rechts. Dunne lijnen tussen de vakken.
 - Schermen met route-gegevens verschijnen alleen als je een route volgt. Van de route af: de watch springt naar een scherm met kaart of afslag.
 - Statusregel onderaan: HRM/GPS, of een limoen balk bij pauze en "nog eens UP om te stoppen"; rechts bolletjes voor het aantal schermen.
@@ -57,7 +58,7 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 - Geen internet: een melding met knoppen naar de ritten en routes op de telefoon.
 - Lijsten: één regel per item met datum, sport en de twee belangrijkste cijfers. Tik = openen, lang drukken = verwijderen (met bevestiging).
 
-- **Route plannen** gebeurt op de site (Routes › Route plannen), ook in de app: naar een punt (via extra punten), een rondje van X km of via knooppunten (fiets of wandel), per soort route (fiets, racefiets, MTB, e-bike, wandelen, trektocht). Daarna **Start op de watch**: de app haalt de route op, zet ze klaar en opent de app op de watch.
+- **Route plannen** gebeurt op de site (Routes › Route plannen), ook in de app: naar een punt (via extra punten), een **rondrit** van X km (over fietsknooppunten, wandelknooppunten of gewone wegen; vanaf je locatie, een getikt punt of een getikt knooppunt) of via zelf gekozen knooppunten (fiets of wandel), per soort route (fiets, racefiets, MTB, e-bike, wandelen, trektocht). Daarna **Start op de watch**: de app haalt de route op, zet ze klaar en opent de app op de watch.
 
 ## Web (sport.zegmaarmanu.be)
 

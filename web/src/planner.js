@@ -67,11 +67,11 @@ const nodeCache = new Map();
 const DAY = 24 * 3600 * 1000;
 
 /** Junctions of a node network inside a bounding box: [{ ref, lat, lon }]. */
-export async function networkNodes({ net, south, west, north, east }, fetchImpl = fetch) {
+export async function networkNodes({ net, south, west, north, east, maxSpan = 0.4 }, fetchImpl = fetch) {
   if (!NETWORKS[net]) throw new PlanError('Onbekend netwerk.');
   const b = [south, west, north, east].map(Number);
   if (!b.every(Number.isFinite) || b[0] >= b[2] || b[1] >= b[3]) throw new PlanError('Ongeldig gebied.');
-  if (b[2] - b[0] > 0.4 || b[3] - b[1] > 0.6) throw new PlanError('Zoom verder in om de knooppunten te zien.');
+  if (b[2] - b[0] > maxSpan || b[3] - b[1] > maxSpan * 1.5) throw new PlanError('Zoom verder in om de knooppunten te zien.');
   // Snap outwards to 0.1° tiles so nearby views share the cache.
   const s = Math.floor(b[0] * 10) / 10, w = Math.floor(b[1] * 10) / 10;
   const n = Math.ceil(b[2] * 10) / 10, e = Math.ceil(b[3] * 10) / 10;
@@ -94,4 +94,60 @@ export async function networkNodes({ net, south, west, north, east }, fetchImpl 
   if (nodeCache.size > 300) nodeCache.delete(nodeCache.keys().next().value);
   nodeCache.set(key, { at: Date.now(), nodes });
   return nodes;
+}
+
+const R_EARTH = 6371000;
+function offset([lat, lon], distM, bearingRad) {
+  const dLat = (distM * Math.cos(bearingRad)) / R_EARTH;
+  const dLon = (distM * Math.sin(bearingRad)) / (R_EARTH * Math.cos((lat * Math.PI) / 180));
+  return [lat + (dLat * 180) / Math.PI, lon + (dLon * 180) / Math.PI];
+}
+function distM(a, b) {
+  const x = ((b[1] - a[1]) * Math.PI / 180) * Math.cos(((a[0] + b[0]) / 2) * Math.PI / 180);
+  const y = (b[0] - a[0]) * Math.PI / 180;
+  return Math.sqrt(x * x + y * y) * R_EARTH;
+}
+
+/**
+ * Round trip of about km kilometres over a junction network (rcn = cycling, rwn = walking),
+ * starting and ending at start. Picks junctions on a circle through the start (direction
+ * from seed), lets openrouteservice ride between them, and corrects the circle once when
+ * the length is off by more than 15 %. Returns { points, distanceM, refs }.
+ */
+export async function planNodeLoop({ net, start, km, seed = 0 }, fetchImpl = fetch) {
+  if (!NETWORKS[net]) throw new PlanError('Onbekend netwerk.');
+  if (!validLatLon(start)) throw new PlanError('Kies een vertrekpunt.');
+  const target = Math.min(Math.max(Number(km) || 0, 3), net === 'rwn' ? 60 : 150) * 1000;
+  const profile = net === 'rwn' ? 'foot-walking' : 'cycling-regular';
+  const s0 = [+start[0], +start[1]];
+  const heading = ((seed * 137) % 360) * Math.PI / 180;     // other seed, other direction
+  let radius = target / (2 * Math.PI * 1.3);                 // roads are ~30 % longer than the circle
+  let best = null;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const center = offset(s0, radius, heading);
+    const box = [offset(center, radius * 1.5, Math.PI)[0], offset(center, radius * 1.5, -Math.PI / 2)[1],
+      offset(center, radius * 1.5, 0)[0], offset(center, radius * 1.5, Math.PI / 2)[1]];
+    const nodes = await networkNodes({ net, south: box[0], west: box[1], north: box[2], east: box[3], maxSpan: 1.2 }, fetchImpl);
+    const n = Math.min(Math.max(Math.round(target / 3500), 3), 14);
+    const back = heading + Math.PI;                          // direction from the centre to the start
+    const picked = [];
+    for (let i = 1; i < n; i++) {
+      const p = offset(center, radius, back + (2 * Math.PI * i) / n);
+      let near = null, nd = Infinity;
+      for (const nd0 of nodes) {
+        const d = distM(p, [nd0.lat, nd0.lon]);
+        if (d < nd) { nd = d; near = nd0; }
+      }
+      if (near && nd < radius * 0.6 && !picked.some((q) => q.ref === near.ref && q.lat === near.lat)) picked.push(near);
+    }
+    if (picked.length < 2) throw new PlanError('Te weinig knooppunten in de buurt voor zo\'n rondje. Kies een ander vertrekpunt of een andere lengte.');
+    const plan = await planRoute({ profile, points: [s0, ...picked.map((q) => [q.lat, q.lon]), s0] }, fetchImpl);
+    const result = { ...plan, refs: picked.map((q) => q.ref) };
+    if (!best || Math.abs(result.distanceM - target) < Math.abs(best.distanceM - target)) best = result;
+    const ratio = result.distanceM / target;
+    if (ratio > 0.85 && ratio < 1.15) break;
+    radius *= target / Math.max(result.distanceM, 1);
+  }
+  return best;
 }

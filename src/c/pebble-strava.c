@@ -23,6 +23,11 @@
 #define PERSIST_KEY_UNITS         7
 #define PERSIST_KEY_SUBFOLDER     8
 #define PERSIST_KEY_SCREENS       9
+#define PERSIST_KEY_PAGE          10  // last ride screen shown
+#define PERSIST_KEY_RIDE          11  // 0 = none, else 1 + sport (ride running on the phone)
+#define PERSIST_KEY_RIDE_PAUSED   12
+#define PERSIST_KEY_RIDE_ELAPSED  13  // seconds, at PERSIST_KEY_RIDE_SAVED_AT
+#define PERSIST_KEY_RIDE_SAVED_AT 14
 
 // Ride screens: pages of boxes, see "Ride screens" below.
 #define MAX_PAGES 5
@@ -155,6 +160,7 @@ static void prv_update_gps_label(void);
 static void prv_send_creds(void);
 static void action_cancel(void);
 static void prv_reset_workout_state(void);
+static void stop_timer(void);
 static void prv_upload_done_cb(void *ctx);
 static void start_timer(void);
 static void prv_next_page(void);
@@ -223,6 +229,12 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
         update_workout_display();
       }
       if (s_state == STATE_ACTIVE) start_timer();
+    } else if (state == STATUS_NONE && (s_state == STATE_ACTIVE || s_state == STATE_PAUSED)) {
+      // The phone has no ride (e.g. it ended while the app was closed): back to the start.
+      stop_timer();
+      prv_reset_workout_state();
+      persist_write_int(PERSIST_KEY_RIDE, 0);
+      if (window_stack_get_top_window() == s_workout_win) window_stack_pop(false);
     }
   }
 
@@ -387,6 +399,7 @@ static void action_start(void) {
 
   prv_read_hr();
   prv_send_cmd(CMD_START);
+  persist_write_int(PERSIST_KEY_RIDE, 1 + s_sport);
   start_timer();
 
   APP_LOG(APP_LOG_LEVEL_INFO, "Workout started: sport=%d", s_sport);
@@ -419,6 +432,7 @@ static void action_stop(void) {
   s_elapsed_offset = get_elapsed();
   APP_LOG(APP_LOG_LEVEL_INFO, "Stopped: elapsed=%lus dist=%lum", (unsigned long)s_elapsed_offset, (unsigned long)s_distance_m);
   s_state = STATE_UPLOADING;
+  persist_write_int(PERSIST_KEY_RIDE, 0);
   stop_timer();
   prv_send_cmd(CMD_STOP);
   update_workout_display();
@@ -441,7 +455,8 @@ static void action_cancel(void) {
   s_speed_cms      = 0;
   s_hr_bpm         = 0;
   s_gps_fix        = false;
-  prv_send_cmd(CMD_CANCEL);  // tell phone to discard accumulated GPS/HR data, no upload
+  prv_send_cmd(CMD_CANCEL);
+  persist_write_int(PERSIST_KEY_RIDE, 0);  // tell phone to discard accumulated GPS/HR data, no upload
   APP_LOG(APP_LOG_LEVEL_INFO, "Workout cancelled");
   vibes_short_pulse();
   s_nav_state = NAV_NONE;
@@ -449,6 +464,7 @@ static void action_cancel(void) {
 }
 
 static void prv_reset_workout_state(void) {
+  persist_write_int(PERSIST_KEY_RIDE, 0);
   s_state          = STATE_SELECT;
   s_nav_state      = NAV_NONE;
   s_nav_path_n     = 0;
@@ -730,7 +746,7 @@ static const char *prv_num_speed(char *buf, size_t n, uint32_t cms) {
 }
 
 static const char *prv_num_pace(char *buf, size_t n, uint32_t cms) {
-  if (cms < 30) { snprintf(buf, n, "-:--"); }
+  if (cms < 30) { snprintf(buf, n, "--:--"); }
   else {
     unsigned long s = (s_imperial ? 160934UL : 100000UL) / cms;
     if (s > 5999) s = 5999;
@@ -769,7 +785,7 @@ static void prv_field_text(int f, CellText *c) {
     }
     case F_HR:
       c->label = "HR"; c->unit = "bpm";
-      if (s_hr_bpm > 0) snprintf(c->val, n, "%d", s_hr_bpm); else snprintf(c->val, n, "-");
+      if (s_hr_bpm > 0) snprintf(c->val, n, "%d", s_hr_bpm); else snprintf(c->val, n, "--");
       break;
     case F_TO_END:
       c->label = "TO END";
@@ -794,6 +810,12 @@ static void prv_field_text(int f, CellText *c) {
 
 /** Largest number font whose text fits in w x h. */
 static GFont prv_fit_font(const char *txt, int w, int h, GSize *out) {
+  // No value yet ("-", "-:--"): the number fonts have no readable dash.
+  if (txt[0] == '-') {
+    GFont g = fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
+    *out = graphics_text_layout_get_content_size(txt, g, GRect(0, 0, 400, 120), GTextOverflowModeWordWrap, GTextAlignmentLeft);
+    return g;
+  }
   for (int i = 0; i < 7; i++) {
     GSize sz = graphics_text_layout_get_content_size(txt, s_num_fonts[i], GRect(0, 0, 400, 120),
                                                      GTextOverflowModeWordWrap, GTextAlignmentLeft);
@@ -1082,6 +1104,7 @@ static void prv_build_page(void) {
 static void prv_goto_page(int p) {
   if (p == s_page) return;
   s_page = p;
+  persist_write_int(PERSIST_KEY_PAGE, p);
   prv_build_page();
 }
 
@@ -1259,6 +1282,24 @@ static void prv_init(void) {
 
   window_stack_push(s_select_win, false);
 
+  // Opened again during a ride (e.g. quick launch): straight back to the ride screen
+  // that was shown last. The phone's answer to CMD_STATUS corrects time and state.
+  int pg = persist_read_int(PERSIST_KEY_PAGE);
+  if (pg >= 0 && pg < s_page_n) s_page = pg;
+  int ride = persist_read_int(PERSIST_KEY_RIDE);
+  if (ride >= 1 && ride <= 3) {
+    s_sport = ride - 1;
+    bool paused = persist_read_int(PERSIST_KEY_RIDE_PAUSED) == 1;
+    uint32_t el = (uint32_t)persist_read_int(PERSIST_KEY_RIDE_ELAPSED);
+    time_t at = (time_t)persist_read_int(PERSIST_KEY_RIDE_SAVED_AT);
+    if (!paused && at > 0 && time(NULL) > at) el += (uint32_t)(time(NULL) - at);
+    s_elapsed_offset = el;
+    s_seg_start = time(NULL);
+    s_state = paused ? STATE_PAUSED : STATE_ACTIVE;
+    window_stack_push(s_workout_win, false);
+    if (s_state == STATE_ACTIVE) start_timer();
+  }
+
   // Ask the phone whether a workout is already in progress (e.g. left running
   // in the background). If so, prv_inbox_received() will switch to the
   // workout window with the restored state once the response arrives.
@@ -1266,6 +1307,11 @@ static void prv_init(void) {
 }
 
 static void prv_deinit(void) {
+  if (s_state == STATE_ACTIVE || s_state == STATE_PAUSED) {
+    persist_write_int(PERSIST_KEY_RIDE_PAUSED, s_state == STATE_PAUSED ? 1 : 0);
+    persist_write_int(PERSIST_KEY_RIDE_ELAPSED, (int)get_elapsed());
+    persist_write_int(PERSIST_KEY_RIDE_SAVED_AT, (int)time(NULL));
+  }
   stop_timer();
   if (s_upload_done_timer) { app_timer_cancel(s_upload_done_timer); s_upload_done_timer = NULL; }
   window_destroy(s_select_win);

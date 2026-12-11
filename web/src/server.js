@@ -10,7 +10,7 @@ import * as V from './views.js';
 import { activityStats, ascentOf, hrPerPoint, hrZones, routeLength } from './stats.js';
 import { parseActivityGpx, parseRouteGpx, activityToGpx, routeToGpx, safeFileName } from './gpx.js';
 import { lineChart, barChart } from './charts.js';
-import { PROFILES, NETWORKS, PlanError, planRoute, networkNodes, plannerConfigured } from './planner.js';
+import { PROFILES, NETWORKS, PlanError, planRoute, planNodeLoop, networkNodes, plannerConfigured } from './planner.js';
 
 export const app = new Hono();
 const SPORT_KEYS = ['cycling', 'running', 'walking'];
@@ -298,12 +298,17 @@ web.post('/plannen', async (c) => {
   if (!b) return c.json({ error: 'Ongeldige aanvraag.' }, 400);
   const mode = ['point', 'loop', 'nodes'].includes(b.mode) ? b.mode : 'point';
   try {
-    const plan = await planRoute({ profile: b.profile, points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed: Number(b.seed) || 0 });
-    const refs = Array.isArray(b.refs) ? b.refs.map((r) => String(r).slice(0, 8)).slice(0, 50) : [];
+    const nodeLoop = mode === 'loop' && NETWORKS[b.net];
+    if (!plannerConfigured()) throw new PlanError('De routeplanner is nog niet ingesteld (ORS_API_KEY ontbreekt).');
+    const plan = nodeLoop
+      ? await planNodeLoop({ net: b.net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0 })
+      : await planRoute({ profile: b.profile, points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed: Number(b.seed) || 0 });
+    const refs = nodeLoop ? plan.refs : Array.isArray(b.refs) ? b.refs.map((r) => String(r).slice(0, 8)).slice(0, 50) : [];
     const name = String(b.name || '').trim().slice(0, 120) || (
-      mode === 'nodes' && refs.length ? `Knooppunten ${refs.join('-')}`.slice(0, 120)
-        : mode === 'loop' ? `Rondje ${Math.round(plan.distanceM / 1000)} km (${PROFILES[b.profile]})`
-          : `${PROFILES[b.profile]} ${V.km(plan.distanceM)}`);
+      nodeLoop ? `Rondrit ${Math.round(plan.distanceM / 1000)} km ${b.net === 'rwn' ? 'wandelknooppunten' : 'fietsknooppunten'} ${refs.join('-')}`.slice(0, 120)
+        : mode === 'nodes' && refs.length ? `Knooppunten ${refs.join('-')}`.slice(0, 120)
+          : mode === 'loop' ? `Rondrit ${Math.round(plan.distanceM / 1000)} km (${PROFILES[b.profile]})`
+            : `${PROFILES[b.profile]} ${V.km(plan.distanceM)}`);
     const [r] = await sql`INSERT INTO routes (name, distance_m, ascent_m, points, source)
       VALUES (${name}, ${routeLength(plan.points)}, ${ascentOf(plan.points.map((p) => p[2]))}, ${sql.json(plan.points)}, ${'plan-' + mode}) RETURNING id`;
     return c.json({ id: String(r.id) });
