@@ -27,6 +27,8 @@ Op 2026-12-11 besliste Manu dat dit project samengaat met het cockpitproject "Pe
   - Unit-tests in `android/app/src/test/` (`./gradlew testDebugUnitTest`): opslaan en teruglezen, hervatten na een kill (ook met een half geschreven regel), GPX met punt als decimaalteken onder `nl_BE`.
 - **Kompastest** (`tools/compass-test/`): aparte watchapp "GV Kompastest" die de richting, de ijkstatus en de tijd tot ijken toont. Pijl en berekening getest op de basalt-emulator; de emery-emulator heeft geen kompas.
 - **Bouwomgeving**: watch-app bouwt met `pebble build`; Android-APK bouwt lokaal met `./gradlew assembleDebug` (Android SDK in `~/Android/Sdk`, Java 17 volstaat).
+- **Werkplek verhuisd (2026-12-11)**: de ontwikkeling gaat verder op de NAS in `~/claude-code/good-vibes-sports-hub` (voor Manu: `/home/manu/NAS/claude-code/good-vibes-sports-hub`), in de Claude-sessie "Good Vibes Sports HUB". De vroegere werkmap `~/pebble-apps/pebble-strava` stond op de laptop. Op de NAS staan de Pebble-CLI, OpenJDK 17 (apt) en de Android SDK (`~/Android/Sdk`: platform-tools, platform 34, build-tools 34.0.0). `./gradlew assembleDebug testDebugUnitTest` slaagt er (5/5 tests). In deze checkout wijst `gh` naar de fork (`gh repo set-default`), niet naar upstream.
+- **Testversie**: pre-release [v2.1.0-beta.1](https://github.com/zegmaarmanu/good-vibes-sports-hub/releases/tag/v2.1.0-beta.1) (commit `4baae45`) met de debug-APK, de watch-app en de kompastest.
 
 ## Deels gebouwd
 
