@@ -41,7 +41,7 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 - Decimalen: het cijfer na de komma kleiner, achter een eigen vierkante punt (de punt van de cijferfonts is onzichtbaar).
 - De watch onthoudt het laatst getoonde scherm. Open je de app opnieuw tijdens een rit (ook via een snelknop), dan kom je meteen op dat scherm.
 - In een vak: label + eenheid klein linksboven, het getal zo groot als past (Roboto 49 tot LECO 20). Rijen: label links, getal rechts. Dunne lijnen tussen de vakken.
-- Schermen met route-gegevens verschijnen alleen als je een route volgt. Van de route af: de watch springt naar een scherm met kaart of afslag.
+- Alle schermen zijn er altijd. Zonder route tonen route-vakken (kaart, afslag, tot het einde) een doorgestreept route-icoontje. Van de route af: de watch springt naar een scherm met kaart of afslag.
 - Statusregel onderaan: HRM/GPS, of een limoen balk bij pauze en "nog eens UP om te stoppen"; rechts bolletjes voor het aantal schermen.
 - Donker of licht, ook in te stellen bij Watch-schermen.
 - **Knoppen hebben overal dezelfde rol:**

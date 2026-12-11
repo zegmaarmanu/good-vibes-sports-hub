@@ -691,18 +691,8 @@ static bool prv_page_has(int p, int f1, int f2) {
   return false;
 }
 
-// Without a route, a page is hidden only when everything on it needs the route.
-static int prv_layout_cells(int layout, GRect *r);
-static bool prv_page_visible(int p) {
-  if (s_nav_state != NAV_NONE) return true;
-  GRect r[CELLS];
-  int n = prv_layout_cells(s_pages[p].layout, r);
-  for (int i = 0; i < n; i++) {
-    int f = s_pages[p].f[i];
-    if (f != F_NONE && !prv_field_needs_route(f)) return true;
-  }
-  return false;
-}
+// Every page is shown; boxes that need a route show the "no route" icon without one.
+static bool prv_page_visible(int p) { return true; }
 
 static int prv_visible_count(void) {
   int n = 0;
@@ -797,12 +787,11 @@ static void prv_field_text(int f, CellText *c) {
       break;
     case F_TO_END:
       c->label = "TO END";
-      if (s_nav_state == NAV_NONE) { c->label = "NO ROUTE"; snprintf(c->val, n, "--"); break; }
       c->unit = prv_num_dist(c->val, n, (uint32_t)s_nav_dist_end);
       break;
     case F_NEXT_TURN:
       if (s_nav_state == NAV_NONE) {
-        c->label = "NO ROUTE"; snprintf(c->val, n, "--");
+        c->label = "NEXT TURN";
       } else if (s_nav_state == NAV_OFF_ROUTE) {
         c->label = "BACK"; c->alarm = true;
         c->unit = prv_num_dist(c->val, n, (uint32_t)s_nav_off_dist);
@@ -886,6 +875,8 @@ static void prv_draw_value(GContext *ctx, const char *txt, GRect area, bool righ
                      GTextOverflowModeFill, GTextAlignmentLeft, NULL);
 }
 
+static void prv_draw_no_route(GContext *ctx, GRect a);
+
 // --- map and compass ---
 
 static GPoint prv_map_pt(int x, int y, GPoint me, int32_t sn, int32_t cs, int px_per_map) {
@@ -962,8 +953,9 @@ static void prv_draw_compass(GContext *ctx, GRect b) {
 static void prv_draw_map(GContext *ctx, GRect b) {
   if (s_nav_state == NAV_NONE) {
     graphics_context_set_text_color(ctx, C_DIM);
-    graphics_draw_text(ctx, "NO ROUTE", fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
-                       GRect(0, b.size.h / 2 - 12, b.size.w, 24), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    graphics_draw_text(ctx, "MAP", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                       GRect(6, 2, b.size.w - 12, 18), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+    prv_draw_no_route(ctx, GRect(4, 18, b.size.w - 8, b.size.h - 20));
     return;
   }
   // Top band: route name, OFF ROUTE (lime) or FINISH (inverted).
@@ -1029,6 +1021,30 @@ static void prv_draw_map(GContext *ctx, GRect b) {
 }
 #undef ROT
 
+/** "No route" icon: a winding route line with a bold stroke through it. */
+static void prv_draw_no_route(GContext *ctx, GRect a) {
+  int sz = a.size.w < a.size.h ? a.size.w : a.size.h;
+  if (sz > 70) sz = 70;
+  int x = a.origin.x + (a.size.w - sz) / 2, y = a.origin.y + (a.size.h - sz) / 2;
+  GPoint p[] = { GPoint(x + sz / 6, y + sz * 5 / 6), GPoint(x + sz / 3, y + sz / 2), GPoint(x + sz * 2 / 3, y + sz * 2 / 3),
+                 GPoint(x + sz * 5 / 6, y + sz / 6) };
+  graphics_context_set_stroke_color(ctx, C_DIM);
+  graphics_context_set_stroke_width(ctx, sz > 40 ? 5 : 3);
+  for (int i = 1; i < 4; i++) graphics_draw_line(ctx, p[i - 1], p[i]);
+  graphics_context_set_fill_color(ctx, C_DIM);
+  graphics_fill_circle(ctx, p[0], sz > 40 ? 5 : 3);
+  graphics_context_set_stroke_color(ctx, C_FG);
+  graphics_context_set_stroke_width(ctx, sz > 40 ? 3 : 2);
+  graphics_draw_circle(ctx, p[3], sz > 40 ? 6 : 4);
+  // Strike-through, with a background-coloured edge so it stands out from the line.
+  graphics_context_set_stroke_color(ctx, C_BG);
+  graphics_context_set_stroke_width(ctx, sz > 40 ? 9 : 6);
+  graphics_draw_line(ctx, GPoint(x + sz / 8, y + sz / 8), GPoint(x + sz * 7 / 8, y + sz * 7 / 8));
+  graphics_context_set_stroke_color(ctx, C_FG);
+  graphics_context_set_stroke_width(ctx, sz > 40 ? 5 : 3);
+  graphics_draw_line(ctx, GPoint(x + sz / 8, y + sz / 8), GPoint(x + sz * 7 / 8, y + sz * 7 / 8));
+}
+
 // --- one box ---
 
 static void prv_cell_update(Layer *layer, GContext *ctx) {
@@ -1047,20 +1063,23 @@ static void prv_cell_update(Layer *layer, GContext *ctx) {
       graphics_fill_rect(ctx, b, 0, GCornerNone);
       fg = GColorBlack; dim = GColorBlack;
     }
+    bool no_route = prv_field_needs_route(f) && s_nav_state == NAV_NONE;
     char label[24];
-    snprintf(label, sizeof(label), c.unit[0] ? "%s %s" : "%s", c.label, c.unit);
+    snprintf(label, sizeof(label), c.unit[0] && !no_route ? "%s %s" : "%s", c.label, c.unit);
     if (b.size.h < 60) {
       // Row: label left, number right.
       graphics_context_set_text_color(ctx, dim);
       graphics_draw_text(ctx, label, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
                          GRect(6, b.size.h / 2 - 10, 80, 18), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-      prv_draw_value(ctx, c.val, GRect(86, 0, b.size.w - 92, b.size.h), true, fg);
+      if (no_route) prv_draw_no_route(ctx, GRect(b.size.w - 60, 4, 54, b.size.h - 8));
+      else prv_draw_value(ctx, c.val, GRect(86, 0, b.size.w - 92, b.size.h), true, fg);
     } else {
       // Box: label top left, number centred below it.
       graphics_context_set_text_color(ctx, dim);
       graphics_draw_text(ctx, label, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
                          GRect(6, 2, b.size.w - 12, 18), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-      prv_draw_value(ctx, c.val, GRect(4, 18, b.size.w - 8, b.size.h - 20), false, fg);
+      if (no_route) prv_draw_no_route(ctx, GRect(4, 20, b.size.w - 8, b.size.h - 24));
+      else prv_draw_value(ctx, c.val, GRect(4, 18, b.size.w - 8, b.size.h - 20), false, fg);
     }
   }
 
@@ -1089,8 +1108,7 @@ static void prv_status_update(Layer *layer, GContext *ctx) {
   else if (s_up_armed) { msg = "Press UP again to stop"; band = true; }
   else if (s_only_one) {
     // Say why there is nothing to switch to: no screens received, or the others need a route.
-    if (s_page_n > 1) snprintf(buf, sizeof(buf), "%d screens, others need a route", s_page_n);
-    else snprintf(buf, sizeof(buf), "1 screen - add more in the app");
+    snprintf(buf, sizeof(buf), "1 screen - add more in app");
     msg = buf; band = true;
   }
   else if (s_state == STATE_PAUSED) { msg = "PAUSED  \xe2\x96\xb6"; band = true; }

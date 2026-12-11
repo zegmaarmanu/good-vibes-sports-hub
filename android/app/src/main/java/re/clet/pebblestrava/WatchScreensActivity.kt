@@ -39,7 +39,7 @@ class WatchScreensActivity : AppCompatActivity() {
         screens = load(this)
         val page = Ui.page(this)
         page.addView(Ui.title(this, "Watch-schermen"))
-        page.addView(Ui.hint(this, "Tijdens een rit wissel je met de onderste knop van scherm. Tik een vak aan om te kiezen wat erin staat. Schermen met route-gegevens verschijnen alleen als je een route volgt."))
+        page.addView(Ui.hint(this, "Tijdens een rit wissel je met de onderste knop van scherm. Tik een vak aan om te kiezen wat erin staat. Volg je geen route, dan tonen de route-vakken (kaart, afslag, tot het einde) een doorgestreept route-icoontje."))
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         page.addView(list)
         setContentView(ScrollView(this).apply {

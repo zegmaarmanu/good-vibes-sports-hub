@@ -11,8 +11,8 @@ android {
         applicationId "re.clet.pebblestrava"
         minSdk 24
         targetSdk 34
-        versionCode 18
-        versionName "2.5.4"
+        versionCode 19
+        versionName "2.5.5"
     }
 
     // One fixed key for every build, so a new APK always installs over the previous one
