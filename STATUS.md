@@ -28,7 +28,11 @@ Op 2026-12-11 besliste Manu dat dit project samengaat met het cockpitproject "Pe
 - **Kompastest** (`tools/compass-test/`): aparte watchapp "GV Kompastest" die de richting, de ijkstatus en de tijd tot ijken toont. Pijl en berekening getest op de basalt-emulator; de emery-emulator heeft geen kompas.
 - **Bouwomgeving**: watch-app bouwt met `pebble build`; Android-APK bouwt lokaal met `./gradlew assembleDebug` (Android SDK in `~/Android/Sdk`, Java 17 volstaat).
 - **Werkplek verhuisd (2026-12-11)**: de ontwikkeling gaat verder op de NAS in `~/claude-code/good-vibes-sports-hub` (voor Manu: `/home/manu/NAS/claude-code/good-vibes-sports-hub`), in de Claude-sessie "Good Vibes Sports HUB". De vroegere werkmap `~/pebble-apps/pebble-strava` stond op de laptop. Op de NAS staan de Pebble-CLI, OpenJDK 17 (apt) en de Android SDK (`~/Android/Sdk`: platform-tools, platform 34, build-tools 34.0.0). `./gradlew assembleDebug testDebugUnitTest` slaagt er (5/5 tests). In deze checkout wijst `gh` naar de fork (`gh repo set-default`), niet naar upstream.
-- **Testversie**: pre-release [v2.1.0-beta.1](https://github.com/zegmaarmanu/good-vibes-sports-hub/releases/tag/v2.1.0-beta.1) (commit `4baae45`) met de debug-APK, de watch-app en de kompastest.
+- **Fase 3: route volgen** (commit `a2ee006`, nog niet op echte toestellen getest): de telefoon rekent de begeleiding uit (`Navigator.kt`: vereenvoudigen, afslagen vanaf 35°, van de route af boven 40 m, terug onder 25 m, finish binnen 25 m) en stuurt enkel richting en afstanden naar de watch. Routes in `RouteStore.kt` (GPX importeren, delen vanuit andere apps, ophalen van de webapp). Op de watch: DOWN tijdens een rit opent een navigatiescherm met grote pijl (kompas, anders GPS-koers), afstand tot de afslag en tot het einde, trillen bij afwijken en 60 m voor een afslag. 8 unit-tests, schermen gecontroleerd in de emulator.
+- **Nieuwe look in de Android-app**: wit, zwart, één oranje accent, grote knoppen, Nederlands, volgens [DESIGN.md](DESIGN.md). Startscherm met status (watch, locatie, batterij, online, route) en knoppen Ritten en Routes.
+- **Webapp sport.zegmaarmanu.be** (map `web/`, commit `6d0a0bf`): Node 22 + Hono + PostgreSQL. Overzicht per week, maand en jaar, ritten met kaart, hoogte, snelheid, hartslag en hartslagzones, GPX-import en -export, routes importeren, telefoon koppelen (`gvsports://pair`), instellingen. De app stuurt ritten na afloop automatisch door. 9 tests (ook tegen echte PostgreSQL), schermen gecontroleerd op telefoon- en desktopbreedte.
+- **Online op Coolify** (2026-12-11): project "Good Vibes Sports HUB" met PostgreSQL `sports-hub-db` en app `sports-hub-web` (Dockerfile uit `/web`). Draait en werkt op een tijdelijk sslip.io-adres. Wachtwoorden staan alleen in Coolify en in `~/claude-code/.secrets/sports-hub/` op de NAS.
+- **Testversie**: pre-release [v2.2.0-beta.1](https://github.com/zegmaarmanu/good-vibes-sports-hub/releases/tag/v2.2.0-beta.1) met APK en watch-app (route volgen). Eerder: pre-release [v2.1.0-beta.1](https://github.com/zegmaarmanu/good-vibes-sports-hub/releases/tag/v2.1.0-beta.1) (commit `4baae45`) met de debug-APK, de watch-app en de kompastest.
 
 ## Deels gebouwd
 
@@ -37,14 +41,12 @@ Op 2026-12-11 besliste Manu dat dit project samengaat met het cockpitproject "Pe
 
 ## Ontbreekt nog om het doel te halen
 
-Zie [ROADMAP.md](ROADMAP.md) voor de volledige fasering. Kort:
+Zie [ROADMAP.md](ROADMAP.md). Kort:
 
-1. **Fase 3:** GPX-route importeren en volgen op de watch (richtingspijl, afstand, trillen bij afwijken), wisselen tussen statistieken en navigatie. De keuze tussen kompas en GPS-koers hangt af van de kompastest.
-2. **Nieuw ontwerp:** minimalistisch, hoog contrast, makkelijk in gebruik, voor watch, app en web. Eerst richtlijnen en schetsen.
-3. **Fase 6: webapp op sport.zegmaarmanu.be** met server, database en login; de app synchroniseert ritten; dashboard met ritten, hartslag en totalen; routes importeren en opvragen.
-4. **Fase 4 en 5 als webpagina's** (ook in de app): route maken op een OSM-kaart met BRouter, en de knooppuntenmodus.
-
-Open vragen voor Manu: CC-Q-194 (stack en hosting van de webapp, rood), CC-Q-195 (routeplanner één keer als webpagina), CC-Q-196 (volgorde).
+1. **DNS-record** `sport` (A) → `128.140.115.76` bij Hostinger (Manu). Daarna zet ik het domein in Coolify en komt er een certificaat.
+2. **Testen op echte toestellen**: v2.2.0-beta.1 (route volgen, koppelen, automatisch doorsturen).
+3. **Watch-schermen herstijlen** volgens DESIGN.md (statistieken- en sportkeuzescherm).
+4. **Fase 4 en 5 als webpagina's**: route maken op een OSM-kaart met BRouter, en de knooppuntenmodus.
 
 ## Genomen beslissingen
 
@@ -59,6 +61,8 @@ Open vragen voor Manu: CC-Q-194 (stack en hosting van de webapp, rood), CC-Q-195
 - **De Strava-companion uitbreiden** tot de sport-app, niet de Brein-app (Manu, 2026-12-11).
 - **Online plannen, offline volgen** voor routes en knooppunten (Manu, 2026-12-11).
 - **Alles ook via sport.zegmaarmanu.be, en een nieuw ontwerp** (minimalistisch, hoog contrast, makkelijk in gebruik) (Manu, 2026-12-11).
+- **Navigatie op de telefoon berekenen**, niet de route naar de watch sturen: weinig geheugen en Bluetooth op de watch, en dezelfde code werkt voor elke route.
+- **Eigen webapp + PostgreSQL op Coolify** (Hetzner) in plaats van een SaaS-backend; één gebruiker, inloggen met wachtwoord, de telefoon met een eigen sleutel.
 - **Naam: Good Vibes Sports HUB** (Manu, 2026-12-11). Enkel de zichtbare naam is veranderd; de watch-UUID en de Android-package `re.clet.pebblestrava` blijven, zodat de nieuwe versie over de geïnstalleerde app heen installeert.
 
 ## Onzeker
