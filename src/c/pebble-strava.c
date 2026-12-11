@@ -104,6 +104,9 @@ static bool     s_gps_fix      = false;
 static int8_t   s_worker_status = WORKER_NONE;  // hide W until worker explicitly confirmed
 
 static bool      s_up_armed   = false;
+static bool      s_cancel_armed = false;   // BACK held once: hold again to discard the ride
+static AppTimer *s_cancel_timer = NULL;
+static void prv_cancel_disarm(void);
 static AppTimer *s_up_timer         = NULL;
 static AppTimer *s_upload_done_timer = NULL;
 
@@ -485,7 +488,8 @@ static void action_cancel(void) {
   prv_send_cmd(CMD_CANCEL);
   persist_write_int(PERSIST_KEY_RIDE, 0);  // tell phone to discard accumulated GPS/HR data, no upload
   APP_LOG(APP_LOG_LEVEL_INFO, "Workout cancelled");
-  vibes_short_pulse();
+  static const uint32_t gone[] = { 900 };   // one very long buzz: the ride is gone
+  vibes_enqueue_custom_pattern((VibePattern){ .durations = gone, .num_segments = 1 });
   s_nav_state = NAV_NONE;
   window_stack_pop(true);
 }
@@ -545,14 +549,37 @@ static void prv_wk_back(ClickRecognizerRef r, void *ctx) {
     return;
   }
   if (s_state == STATE_UPLOADING) return;
+  // Asked "discard?": a short BACK keeps the ride.
+  if (s_cancel_armed) { prv_cancel_disarm(); update_workout_display(); return; }
 
   APP_LOG(APP_LOG_LEVEL_INFO, "Backgrounding workout (state=%d) - tracking continues", (int)s_state);
   window_stack_pop_all(true);
 }
 
-// Long-press BACK (2s hold) during an active/paused workout: discard it entirely.
+static void prv_cancel_timer_cb(void *ctx) {
+  s_cancel_armed = false;
+  s_cancel_timer = NULL;
+  if (s_state == STATE_ACTIVE || s_state == STATE_PAUSED) update_workout_display();
+}
+
+static void prv_cancel_disarm(void) {
+  if (s_cancel_timer) { app_timer_cancel(s_cancel_timer); s_cancel_timer = NULL; }
+  s_cancel_armed = false;
+}
+
+// Long-press BACK (2s hold): first hold asks, a second hold within 5 s discards the ride.
+// A slip of the thumb (gloves) no longer throws a ride away.
 static void prv_wk_back_long(ClickRecognizerRef r, void *ctx) {
-  if (s_state == STATE_ACTIVE || s_state == STATE_PAUSED) action_cancel();
+  if (s_state != STATE_ACTIVE && s_state != STATE_PAUSED) return;
+  if (s_cancel_armed) {
+    prv_cancel_disarm();
+    action_cancel();
+    return;
+  }
+  s_cancel_armed = true;
+  vibes_long_pulse();
+  update_workout_display();
+  s_cancel_timer = app_timer_register(5000, prv_cancel_timer_cb, NULL);
 }
 
 // DOWN: next page of the ride screens.
@@ -1394,6 +1421,7 @@ static void prv_status_update(Layer *layer, GContext *ctx) {
   bool band = false;
 
   if (s_state == STATE_UPLOADING || s_state == STATE_DONE) msg = s_wk_status_buf;
+  else if (s_cancel_armed) { msg = "Hold BACK again: discard"; band = true; }
   else if (s_up_armed) { msg = "Press UP again to stop"; band = true; }
   else if (s_only_one) {
     // Say why there is nothing to switch to: no screens received, or the others need a route.
@@ -1603,7 +1631,8 @@ static void prv_nav_apply(DictionaryIterator *iter) {
     } else if (s_nav_state == NAV_ON_ROUTE && prev_state == NAV_OFF_ROUTE) {
       vibes_short_pulse();
     } else if (s_nav_state == NAV_FINISHED && prev_state != NAV_FINISHED) {
-      vibes_double_pulse();
+      static const uint32_t fin[] = { 500, 200, 500, 200, 500 };   // three long: finish
+      vibes_enqueue_custom_pattern((VibePattern){ .durations = fin, .num_segments = 5 });
     } else if (s_nav_state == NAV_ON_ROUTE && s_nav_dist_turn >= 0 &&
                s_nav_dist_turn < NAV_TURN_WARN_M && (prev_turn < 0 || prev_turn >= NAV_TURN_WARN_M)) {
       vibes_double_pulse();

@@ -29,7 +29,8 @@ nav.top { display: flex; gap: 4px; align-items: center; max-width: 960px; margin
 nav.top a { text-decoration: none; padding: 10px 10px; font-weight: 600; white-space: nowrap; border-bottom: 3px solid transparent; }
 nav.top a.on { border-bottom-color: var(--accent-ink); }
 nav.top .brand { font-weight: 800; margin-right: auto; padding-left: 4px; }
-nav.top .gear { font-size: 20px; }
+nav.top .gear, nav.top .themebtn { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+nav.top .gear svg, nav.top .themebtn svg { width: 22px; height: 22px; }
 nav.tabs { display: flex; gap: 6px; margin: 12px 0 4px; flex-wrap: wrap; }
 nav.tabs a { text-decoration: none; padding: 10px 16px; min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center; border: 2px solid var(--ink); border-radius: 999px; font-weight: 600; font-size: 15px; }
 nav.tabs a.on { background: var(--ink); color: var(--paper); }
@@ -70,7 +71,7 @@ input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 3px 
 button, .button { display: inline-flex; align-items: center; justify-content: center; font: inherit; font-weight: 700; font-size: 17px; min-height: 56px; padding: 0 22px; border-radius: 6px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); text-decoration: none; cursor: pointer; }
 button.primary, .button.primary { background: var(--accent); border-color: var(--accent); color: #000; }
 button.danger { border-color: var(--alarm); color: var(--alarm); margin-top: 12px; }
-button.small { min-height: 40px; font-size: 15px; padding: 0 12px; margin: 0; }
+button.small { min-height: 44px; font-size: 15px; padding: 0 12px; margin: 0; }
 button.link { border: 0; padding: 0; min-height: 44px; text-decoration: underline; font-weight: 600; margin-top: 24px; }
 .actions { margin-top: 28px; }
 .narrow .button.primary { width: 100%; margin: 8px 0 20px; }
@@ -110,14 +111,14 @@ figure.chart svg { width: 100%; height: auto; display: block; overflow: visible;
 /* Map tiles in black and white, so the lime line stands out. */
 .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(0.85) contrast(1.1); }
 .leaflet-container { background: var(--paper); }
-.leaflet-control-attribution { background: var(--paper) !important; color: var(--muted); opacity: .85; }
+.leaflet-control-attribution { background: var(--paper) !important; color: var(--muted) !important; }
 .leaflet-control-attribution a { color: var(--ink) !important; }
 :root[data-theme="light"] .leaflet-tile-pane { filter: grayscale(1) contrast(1.05); }
 @media (prefers-color-scheme: light) { :root[data-theme="auto"] .leaflet-tile-pane { filter: grayscale(1) contrast(1.05); } }
 
 /* Theme switch in the menu, and the choice buttons in settings. */
 nav.top .themeform { margin: 0; }
-nav.top .themebtn { min-height: 44px; padding: 0 10px; border: 0; background: none; color: var(--ink); font-size: 20px; }
+nav.top .themebtn { padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
 .choices { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .choices form { margin: 0; }
 
@@ -127,11 +128,12 @@ body.inapp main { padding-top: 12px; }
 /* Route planner */
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .row2 [hidden] { display: none; }
-label.check { display: flex; flex-direction: row; justify-content: flex-start; align-items: center; gap: 10px; font-weight: 600; }
+label.check { min-height: 44px; display: flex; flex-direction: row; justify-content: flex-start; align-items: center; gap: 10px; font-weight: 600; }
 label.check input { width: 24px; height: 24px; min-height: 0; padding: 0; margin: 0; accent-color: var(--accent); }
 .map.tall { height: 58vh; min-height: 320px; }
+@media (max-width: 719px) { .map.tall { height: 46vh; min-height: 280px; } }
 .linkbtn { background: none; border: 0; padding: 0 4px; color: var(--ink); text-decoration: underline; font: inherit; cursor: pointer; min-height: 44px; width: auto; }
-.leaflet-tooltip.node { background: transparent; border: 0; box-shadow: none; color: #000; font-weight: 800; font-size: 11px; padding: 0; }
+.leaflet-tooltip.node { background: transparent; border: 0; box-shadow: none; color: #000; font-weight: 800; font-size: 14px; padding: 0; }
 .leaflet-tooltip.node::before { display: none; }
 .leaflet-tooltip.pin { background: #000; color: #fff; border: 0; font-weight: 800; }
 [hidden] { display: none !important; }
@@ -156,7 +158,7 @@ fieldset.modes span { display: flex; flex-direction: column; gap: 2px; min-heigh
   border: 2px solid var(--ink); border-radius: 10px; cursor: pointer; height: 100%; }
 fieldset.modes b { font-size: 17px; }
 fieldset.modes small { font-size: 13px; color: var(--muted); line-height: 1.3; }
-fieldset.modes input:checked + span { background: var(--accent); border-color: var(--accent); color: #000; }
+fieldset.modes input:checked + span { background: var(--accent); border-color: var(--ink); color: #000; box-shadow: inset 0 0 0 1px var(--ink); }
 fieldset.modes input:checked + span small { color: #000; }
 fieldset.modes input:focus-visible + span { outline: 3px solid var(--accent-ink); outline-offset: 2px; }
 .plansum { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: -8px; }
@@ -164,10 +166,16 @@ fieldset.modes input:focus-visible + span { outline: 3px solid var(--accent-ink)
 #planner .map.tall { margin-top: 0; margin-bottom: 0; }
 
 /* Map zoom buttons big enough to tap */
-.leaflet-bar a, .leaflet-touch .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; font-size: 22px; }
+html .leaflet-bar a, html .leaflet-touch .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; font-size: 22px; }
 
 /* Junctions a route passes, as small round signs */
 .noderow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .noderow .small { flex-basis: 100%; }
 .node { display: inline-grid; place-items: center; min-width: 2.2em; height: 2.2em; padding: 0 .4em;
   border-radius: 1.1em; background: var(--accent, #AAFF00); color: #000; font-variant-numeric: tabular-nums; }
+
+/* Planned route, not saved yet */
+.planresult { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 2px solid var(--ink); }
+.planresult p { margin: 0; }
+.planresult .stats-line { display: block; color: var(--muted); font-size: 15px; margin-top: 2px; }
+.notice { padding: 12px 14px; background: var(--accent); color: #000; font-weight: 700; }

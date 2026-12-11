@@ -18,6 +18,17 @@
   var nodes = [];           // junctions of the current network in view
   var nodeLayer = L.layerGroup().addTo(map);
   var pickLayer = L.layerGroup().addTo(map);
+  var resultLayer = L.layerGroup().addTo(map);
+  var preview = null;       // planned route not saved yet: { token, name }
+
+  // Any change to the input makes a shown plan stale.
+  function dropPreview() {
+    preview = null;
+    resultLayer.clearLayers();
+    document.getElementById('planresult').hidden = true;
+    var go = document.getElementById('plango');
+    if (go && mode() !== 'target') go.textContent = 'Plan route';
+  }
 
   var mode = function () { return root.querySelector('input[name=mode]:checked').value; };
   var loopType = function () { return $('select[name=loopType]').value; };
@@ -44,6 +55,7 @@
   }
 
   function redraw() {
+    if (preview) dropPreview();
     pickLayer.clearLayers();
     var line = [];
     if (fromHere() && here) line.push([here.lat, here.lon]);
@@ -64,6 +76,7 @@
 
   function showMode() {
     var m = mode();
+    document.getElementById('planerror').hidden = true;
     root.querySelectorAll('[data-for]').forEach(function (x) { x.hidden = x.dataset.for !== m; });
     document.getElementById('planhint').textContent = HINTS[m];
     if ((m === 'loop' || m === 'target') && picked.length > 1) picked = picked.slice(-1);
@@ -112,7 +125,7 @@
         document.getElementById('planhint').textContent = HINTS[mode()];
         nodeLayer.clearLayers();
         list.forEach(function (n) {
-          L.circleMarker([n.lat, n.lon], { radius: 11, color: '#000', weight: 2, fillColor: '#fff', fillOpacity: 1 })
+          L.circleMarker([n.lat, n.lon], { radius: 17, color: '#000', weight: 2, fillColor: '#fff', fillOpacity: 1 })
             .bindTooltip(n.ref, { permanent: true, direction: 'center', className: 'node' })
             .on('click', function () {
               var p = { lat: n.lat, lon: n.lon, ref: n.ref };
@@ -206,6 +219,32 @@
   $('input[name=refs]').addEventListener('change', refsTyped);
   document.getElementById('planclear').addEventListener('click', function () { picked = []; syncRefs(); redraw(); });
 
+  document.getElementById('plansave').addEventListener('click', function () {
+    var btn = this, err = document.getElementById('planerror');
+    if (!preview) return;
+    err.hidden = true;
+    btn.disabled = true; btn.textContent = 'Bewaren…';
+    fetch('/plannen/bewaar', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', 'x-csrf': csrf },
+      body: JSON.stringify({ preview: preview.token, name: $('input[name=name]').value }),
+    }).then(function (r) { return r.json(); }).then(function (res) {
+      if (res.id) { location.href = '/routes/' + res.id; return; }
+      err.textContent = res.error || 'Bewaren lukte niet.'; err.hidden = false;
+      btn.disabled = false; btn.textContent = 'Route bewaren';
+    }).catch(function () {
+      err.textContent = 'Geen verbinding met de server.'; err.hidden = false;
+      btn.disabled = false; btn.textContent = 'Route bewaren';
+    });
+  });
+  ['sport', 'surface', 'net', 'loopType'].forEach(function (n) {
+    var x = $('select[name=' + n + ']'); if (x) x.addEventListener('change', function () { if (preview) dropPreview(); });
+  });
+  $('input[name=km]').addEventListener('change', function () { if (preview) dropPreview(); });
+  $('input[name=name]').addEventListener('input', function () {
+    if (preview) document.getElementById('planresname').textContent = this.value || preview.name;
+  });
+
   var seed = 0;
   document.getElementById('plango').addEventListener('click', function () {
     var btn = this, err = document.getElementById('planerror');
@@ -234,6 +273,24 @@
       }),
     }).then(function (r) { return r.json(); }).then(function (res) {
       if (res.id) { location.href = '/routes/' + res.id; return; }
+      if (res.preview) {
+        // Show the plan; it is only stored with "Route bewaren".
+        btn.disabled = false;
+        btn.textContent = m === 'loop' ? 'Andere rondrit' : 'Opnieuw plannen';
+        preview = { token: res.preview, name: res.name };
+        resultLayer.clearLayers();
+        var line = L.polyline(res.line, { color: '#000', weight: 9, opacity: 0.9 }).addTo(resultLayer);
+        L.polyline(res.line, { color: accent, weight: 5 }).addTo(resultLayer);
+        map.fitBounds(line.getBounds(), { padding: [24, 24] });
+        document.getElementById('planresname').textContent = $('input[name=name]').value || res.name;
+        document.getElementById('planresstats').textContent = (res.distanceM / 1000).toFixed(1).replace('.', ',') + ' km'
+          + (res.ascentM >= 1 ? ' · ' + Math.round(res.ascentM) + ' m stijgen' : '')
+          + (res.refs && res.refs.length ? ' · ' + res.refs.join(' › ') : '');
+        var box = document.getElementById('planresult');
+        box.hidden = false;
+        box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        return;
+      }
       err.textContent = res.error || 'Plannen lukte niet.'; err.hidden = false;
       btn.disabled = false; btn.textContent = label;
     }).catch(function () {

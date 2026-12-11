@@ -57,6 +57,9 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   const pr = await req('/plannen', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf': pc }, body: JSON.stringify({ mode: 'point', profile: 'cycling-regular', points: [[51, 4], [51.1, 4.1]] }) });
   assert.equal(pr.status, 400); assert.match((await pr.json()).error, /ORS_API_KEY/);
   assert.equal((await req('/plannen', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf': 'fout' }, body: '{}' })).status, 403);
+  // Saving needs a fresh preview from POST /plannen.
+  const bw = await req('/plannen/bewaar', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf': pc }, body: JSON.stringify({ preview: 'onbekend' }) });
+  assert.equal(bw.status, 400); assert.match((await bw.json()).error, /verlopen/);
   // A target (compass) needs no planner key: one point, saved as a route.
   const tr = await req('/plannen', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf': pc }, body: JSON.stringify({ mode: 'target', points: [[51.05, 3.72]], name: 'Gent' }) });
   assert.equal(tr.status, 200);

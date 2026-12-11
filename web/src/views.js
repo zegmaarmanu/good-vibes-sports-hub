@@ -47,7 +47,7 @@ export function layout({ title, active = '', body, loggedIn = true }) {
   const toggle = loggedIn && rc.csrf ? html`<form method="post" action="/weergave" class="themeform">
       <input type="hidden" name="csrf" value="${rc.csrf}"><input type="hidden" name="theme" value="${other}">
       <input type="hidden" name="next" value="${rc.path || '/'}">
-      <button class="themebtn" aria-label="${other === 'light' ? 'Lichte weergave' : 'Donkere weergave'}" title="Licht / donker">◐</button></form>` : '';
+      <button class="themebtn" aria-label="${other === 'light' ? 'Lichte weergave' : 'Donkere weergave'}" title="Licht / donker"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button></form>` : '';
   // In the Android app the tabs are native, so the web menu is left out.
   const nav = loggedIn && !rc.app ? html`<nav class="top">
     <a href="/" class="brand">Sports HUB</a>
@@ -55,7 +55,7 @@ export function layout({ title, active = '', body, loggedIn = true }) {
     <a href="/ritten" class="${active === 'ritten' ? 'on' : ''}">Ritten</a>
     <a href="/routes" class="${active === 'routes' ? 'on' : ''}">Routes</a>
     ${toggle}
-    <a href="/instellingen" class="${active === 'instellingen' ? 'on' : ''} gear" aria-label="Instellingen">⚙</a>
+    <a href="/instellingen" class="${active === 'instellingen' ? 'on' : ''} gear" aria-label="Instellingen"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94a7.07 7.07 0 0 0 .06-.94 7.07 7.07 0 0 0-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.71 8.87a.48.48 0 0 0 .12.61l2.03 1.58a7.4 7.4 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.3.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/></svg></a>
   </nav>` : '';
   return `<!doctype html>${html`<html lang="nl" data-theme="${theme}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -121,7 +121,7 @@ export function activitiesPage({ list, sport, csrf }) {
       <form method="post" action="/ritten/import" enctype="multipart/form-data" class="stack">
         <input type="hidden" name="csrf" value="${csrf}">
         <p class="muted small">Bv. oudere ritten uit de map Downloads van je telefoon, of een export uit Strava. Dubbele ritten (zelfde starttijd) worden overgeslagen.</p>
-        <input type="file" name="files" accept=".gpx,application/gpx+xml" multiple required>
+        <label>GPX-bestanden<input type="file" name="files" accept=".gpx,application/gpx+xml" multiple required></label>
         <label>Sport als het bestand het niet zegt
           <select name="sport"><option value="cycling">Fietsen</option><option value="running">Lopen</option><option value="walking">Wandelen</option></select></label>
         <button class="primary">Importeren</button>
@@ -186,11 +186,12 @@ export function routesPage({ list, csrf, error }) {
     </a></li>`)}</ul>` : html`<p class="empty">Nog geen routes.</p>`}` });
 }
 
-export function routePage({ r, chart, geo, csrf, nodes = [], net = null }) {
+export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready = false }) {
   return layout({
     title: r.name, active: 'routes', body: html`
     <p class="crumb"><a href="/routes">‹ Routes</a></p>
     <h1>${r.name}</h1>
+    ${ready ? html`<p class="notice" role="status">Staat klaar op je telefoon. Op de watch: kies je sport en druk SELECT, deze route staat bovenaan.</p>` : ''}
     <div id="map" class="map" data-geo="${JSON.stringify(geo)}" data-route="1"></div>
     ${r.points.length === 1
       ? html`<p class="muted">Doel zonder route: op de watch wijst het kompas ernaartoe en zie je de afstand in vogelvlucht.</p>`
@@ -241,6 +242,11 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
       <p class="hint muted small" id="planhint" aria-live="polite"></p>
       <div id="planmap" class="map tall"></div>
       <div class="plansum"><b id="plansummary" aria-live="polite"></b><button type="button" class="linkbtn" id="planclear">Wissen</button></div>
+      <div class="planresult" id="planresult" hidden aria-live="polite">
+        <p><b id="planresname"></b><span class="stats-line" id="planresstats"></span></p>
+        <button type="button" class="primary" id="plansave">Route bewaren</button>
+        <p class="small muted">Niet goed? Pas de punten of de keuzes aan en plan opnieuw. Pas na Bewaren staat de route in je lijst en op de watch.</p>
+      </div>
       <label class="check" id="fromHereField"><input type="checkbox" name="fromHere" checked> Vertrek vanaf mijn locatie</label>
       <p class="small muted" data-for="loop">Zet dit uit om een ander vertrekpunt te kiezen: tik op de kaart of op een knooppunt.</p>
       <div class="row2">
@@ -253,7 +259,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
       <p class="small muted" id="surfaceHint">Gemengd: vooral verharde wegen, soms een stuk onverhard. Offroad: ook zand-, grind- en bospaden.</p>
       <label data-for="nodes">Knooppunten na elkaar <span class="muted small">(typ ze, of tik ze aan op de kaart)</span>
         <input name="refs" placeholder="bv. 12 34 56 12" autocomplete="off" inputmode="numeric"></label>
-      <label>Naam (optioneel)<input name="name" maxlength="120"></label>
+      <label>Naam (optioneel)<input name="name" maxlength="120" placeholder="Wordt automatisch ingevuld"></label>
       <p class="alarm" id="planerror" role="alert" hidden></p>
       <button type="button" class="primary" id="plango">Plan route</button>
     </div>

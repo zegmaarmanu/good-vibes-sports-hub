@@ -248,9 +248,8 @@ class MainActivity : AppCompatActivity() {
                             getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE).edit()
                                 .putString(Constants.PREF_ACTIVE_ROUTE, r.id).apply()
                             if (startOnWatch) PebbleMessenger(this).startWatchApp()
-                            Toast.makeText(this,
-                                if (startOnWatch) "${r.name} staat klaar. Start je rit op de watch." else "Je watch volgt nu: ${r.name}",
-                                Toast.LENGTH_LONG).show()
+                            // Lasting confirmation on the route page itself, not only a Toast.
+                            start("/routes/$id?klaar=1")
                         }
                     }
                 }.start()

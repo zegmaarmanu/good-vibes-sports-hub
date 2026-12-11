@@ -88,3 +88,37 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 - Sportscherm: UP/DOWN kiest de sport, onder de sport staat in grijs de route die de rit volgt.
 - SELECT opent de lijst "ROUTE" als de telefoon bewaarde routes heeft: eerst "No route", dan de routes (naam, km of "Target - compass"). De laatst gekozen route staat geselecteerd; geselecteerde rij limoen met zwarte tekst. SELECT start de rit met die route.
 - Zonder bewaarde routes (of als de telefoon nog niet antwoordde) start SELECT meteen, zoals vroeger.
+
+## Volgend knooppunt (watch-vak 12)
+
+- Limoen bordje met het nummer van het volgende knooppunt (zoals de paaltjes langs de weg), de afstand erboven en "then 56" voor het knooppunt erna.
+- Breed vak: bordje links, grote pijl rechts (draait mee met kompas of GPS-koers). Smal vak: bordje in het midden met een pijltje op de rand. Rij: bordje, pijl, afstand.
+- Afstand langs de route als je erop zit, anders in vogelvlucht. 20 m voor het knooppunt springt het vak naar het volgende en trilt de watch drie keer kort.
+- Zonder route: doorgestreept route-icoon. Route zonder knooppunten: "NO NODES". Alles gehad: "ALL PASSED".
+
+## Ondergrond in de planner
+
+- Sport (Fiets, E-bike, Wandelen) en Ondergrond (Verhard, Gemengd, Offroad) samen kiezen het openrouteservice-profiel. Verhard = racefietsprofiel, Offroad = mountainbike of trektocht. Wandelen kent geen echt "alleen verhard".
+
+## Trillingen op de watch (elk event een eigen patroon)
+
+| Event | Patroon |
+|---|---|
+| Pauze, hervatten, terug op de route | 1 korte tik |
+| Afslag binnen 60 m | 2 korte tikken |
+| Knooppunt bereikt | 3 korte tikken |
+| Van de route af | 2 lange (400-150-400 ms) |
+| Finish | 3 lange (500 ms) |
+| Rit stoppen (UP twee keer) | 1 lange |
+| BACK ingedrukt houden: "weggooien?" | 1 lange, plus balk "Hold BACK again: discard" |
+| Rit weggegooid (tweede keer houden) | 1 heel lange (900 ms) |
+
+Een kort BACK na de vraag houdt de rit; na 5 s verdwijnt de vraag vanzelf.
+
+## Usability-nazicht (impeccable, december 2026)
+
+- Planner toont de route eerst (lijn op de kaart, km, stijgen, knooppunten) en bewaart pas na "Route bewaren"; opnieuw plannen voegt geen routes meer toe.
+- Routenamen beginnen met wat ze onderscheidt (knooppunten, km), omdat het routemenu op de watch maar ~20 tekens toont.
+- Na "Start op de watch" opent de app de routepagina met de balk "Staat klaar op je telefoon".
+- Tikdoelen ≥ 44 px ook voor het thema-icoon, het tandwiel, kaartzoom, "Vertrek vanaf mijn locatie" en Ontkoppelen; knooppunten op de kaart groter (34 px, cijfer 14 px).
+

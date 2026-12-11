@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Hono } from 'hono';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
@@ -315,6 +316,8 @@ web.get('/plannen/zoek', async (c) => {
   }
 });
 
+const previews = new Map();   // planned but not yet saved: token -> { at, name, points, source }
+
 web.post('/plannen', async (c) => {
   if (!auth.csrfValid(c, c.req.header('x-csrf'))) return c.json({ error: 'Pagina verlopen, laad ze opnieuw.' }, 403);
   const b = await c.req.json().catch(() => null);
@@ -339,19 +342,38 @@ web.post('/plannen', async (c) => {
     const plan = nodeLoop
       ? await planNodeLoop({ net: b.net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, surface })
       : await planRoute({ profile, points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed: Number(b.seed) || 0 });
-    const refs = nodeLoop ? plan.refs : Array.isArray(b.refs) ? b.refs.map((r) => String(r).slice(0, 8)).slice(0, 50) : [];
+    const rawRefs = nodeLoop ? plan.refs : Array.isArray(b.refs) ? b.refs.map((r) => String(r).slice(0, 8)).slice(0, 50) : [];
+    const refs = rawRefs.filter((r, i) => r !== rawRefs[i - 1]);   // 04-04 when two junctions share a number
+    const lengthM = routeLength(plan.points);
+    const kmText = `${Math.round(lengthM / 1000)} km`;
+    // The part that tells routes apart comes first: the watch menu shows only ~20 characters.
     const name = String(b.name || '').trim().slice(0, 120) || (
-      nodeLoop ? `Rondrit ${Math.round(plan.distanceM / 1000)} km ${b.net === 'rwn' ? 'wandelknooppunten' : 'fietsknooppunten'} ${refs.join('-')}`.slice(0, 120)
-        : mode === 'nodes' && refs.length ? `Knooppunten ${refs.join('-')}`.slice(0, 120)
-          : mode === 'loop' ? `Rondrit ${Math.round(plan.distanceM / 1000)} km (${label})`
-            : `${label} ${V.km(plan.distanceM)}`);
-    const [r] = await sql`INSERT INTO routes (name, distance_m, ascent_m, points, source)
-      VALUES (${name}, ${routeLength(plan.points)}, ${ascentOf(plan.points.map((p) => p[2]))}, ${sql.json(plan.points)}, ${'plan-' + mode}) RETURNING id`;
-    return c.json({ id: String(r.id) });
+      nodeLoop ? `${refs.join('-')} rondje ${kmText}`.slice(0, 120)
+        : mode === 'nodes' && refs.length ? `${refs.join('-')} ${b.net === 'rwn' ? 'wandelen' : 'fietsen'}`.slice(0, 120)
+          : mode === 'loop' ? `Rondje ${kmText} ${label.toLowerCase()}`
+            : `${label} ${V.km(lengthM)}`);
+    // Not saved yet: the planner shows it first, "Bewaren" stores it (POST /plannen/bewaar).
+    const token = crypto.randomUUID();
+    for (const [k, v] of previews) if (Date.now() - v.at > 3600_000 || previews.size > 50) previews.delete(k);
+    previews.set(token, { at: Date.now(), name, points: plan.points, source: 'plan-' + mode });
+    return c.json({ preview: token, name, distanceM: lengthM, ascentM: ascentOf(plan.points.map((p) => p[2])),
+      line: plan.points.map((p) => [p[0], p[1]]), refs });
   } catch (e) {
     if (!(e instanceof PlanError)) console.error('plan failed', e);
     return c.json({ error: e instanceof PlanError ? e.message : 'Plannen lukte niet. Probeer het zo opnieuw.' }, e instanceof PlanError ? 400 : 502);
   }
+});
+
+web.post('/plannen/bewaar', async (c) => {
+  if (!auth.csrfValid(c, c.req.header('x-csrf'))) return c.json({ error: 'Pagina verlopen, laad ze opnieuw.' }, 403);
+  const b = await c.req.json().catch(() => null);
+  const p = b && previews.get(String(b.preview));
+  if (!p) return c.json({ error: 'Deze route is verlopen. Plan ze opnieuw.' }, 400);
+  previews.delete(String(b.preview));
+  const name = String(b.name || '').trim().slice(0, 120) || p.name;
+  const [r] = await sql`INSERT INTO routes (name, distance_m, ascent_m, points, source)
+    VALUES (${name}, ${routeLength(p.points)}, ${ascentOf(p.points.map((q) => q[2]))}, ${sql.json(p.points)}, ${p.source}) RETURNING id`;
+  return c.json({ id: String(r.id) });
 });
 
 web.get(`/routes${idParam}`, async (c) => {
@@ -363,7 +385,7 @@ web.get(`/routes${idParam}`, async (c) => {
   const eles = r.points.map((p) => p[2]);
   const chart = !hasRelief(eles) ? '' : lineChart({ xs, ys: eles, title: 'Hoogte', unit: 'm', fmtX: (x) => `${Math.round(x * 10) / 10}`, fill: true });
   const { net, nodes } = await routeNodes(r.points).catch(() => ({ net: null, nodes: [] }));
-  return c.html(V.routePage({ r, chart: String(chart), geo: geoOf(r.points.map((p) => [p[0], p[1]])), csrf: csrf(c), nodes, net }));
+  return c.html(V.routePage({ r, chart: String(chart), geo: geoOf(r.points.map((p) => [p[0], p[1]])), csrf: csrf(c), nodes, net, ready: c.req.query('klaar') === '1' }));
 });
 
 web.get('/routes/:file{[0-9]+\\.gpx}', async (c) => {
