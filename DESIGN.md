@@ -151,3 +151,15 @@ Een kort BACK na de vraag houdt de rit; na 5 s verdwijnt de vraag vanzelf.
 - Schakelaar in de app bij "Watch-schermen indelen" (Uit/Aan); gaat mee als bit 1 van de vlaggen in de SCREENS-bytes, dus geen nieuw berichttype.
 - Alleen actief bij een route met knooppunten. Dan: geen dubbele tril voor elke afslag; bij de start en bij afwijken springt de watch naar het scherm met "Volgend knooppunt" (de pijl wijst de weg). Drie korte trillen bij elk bereikt knooppunt, de afwijk-tril en de finish-tril blijven.
 - Aanzetten voegt een scherm "Volgend knooppunt + tot het einde" toe als er nog geen is en er plaats is; bij vijf schermen wordt niets overschreven, de app toont dan een hint.
+
+## Eén volgende stap per scherm (mobile first, 2026-12-11)
+
+Regel: elk scherm toont bovenaan wat je er het vaakst komt doen; zeldzame dingen (GPX importeren, naam wijzigen, verwijderen) staan dichtgeklapt onderaan.
+
+- **Menu op de telefoon**: tabbalk onderaan (Overzicht, Ritten, Routes, Instellingen, met icoon), zoals de tabs in de Android-app; bovenaan alleen logo en licht/donker. Op een breed scherm blijft het menu bovenaan.
+- **Overzicht**: grote limoen kaart "Route plannen", dan deze week, de laatste 3 ritten, daarna maand, jaar en de grafiek.
+- **Routes**: kaart "Route plannen" bovenaan, dan de lijst, GPX importeren dichtgeklapt onderaan.
+- **Route (in de app)**: "Start op de watch" staat vast onderaan het scherm. In de browser: uitleg dat dit in de app gebeurt.
+- **Ritten**: filter op één rij van vier; GPX importeren onderaan.
+- **Instellingen**: zolang er geen telefoon gekoppeld is, staat "Telefoon koppelen" bovenaan.
+- **Planner**: kaart boven, keuzes eronder, resultaat en knoppen vast onderaan (boven de tabbalk).

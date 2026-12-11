@@ -27,6 +27,17 @@ test('stats skip pauses and match the phone rules', () => {
   assert.ok(Math.abs(s.ascentM - 10) < 0.5, `ascent ${s.ascentM}`);
 });
 
+test('sparse imported points (one every 15 s) still count', () => {
+  const t0 = Date.UTC(2026, 11, 6, 9, 0, 0);
+  const dLat = 75 / 111195;   // 75 m per 15 s = 5 m/s
+  const pts = [];
+  for (let i = 0; i <= 40; i++) pts.push([t0 + i * 15000, 51 + i * dLat, 4, 10]);
+  pts.push([t0 + 40 * 15000 + 60000, 51 + 40 * dLat, 4, 10]);   // a minute standing still
+  const s = activityStats(pts);
+  assert.ok(Math.abs(s.distanceM - 3000) < 30, `distance ${s.distanceM}`);
+  assert.equal(s.durationS, 600);
+});
+
 test('ascent ignores small noise', () => {
   assert.equal(ascentOf([10, 11, 10, 12, 10, 11]), 0);
   assert.equal(ascentOf([10, 20, 15, 25]), 20);

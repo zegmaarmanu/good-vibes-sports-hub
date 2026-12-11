@@ -39,6 +39,16 @@ export const tempo = (sport, ms) => (sport === 'cycling' ? speed(ms) : pace(ms))
 
 // === Layout ===
 
+const ICONS = {
+  home: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/>',
+  rides: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M2 13h4l3-7 5 13 3-6h5"/>',
+  routes: '<circle cx="6" cy="18" r="2.6" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="18" cy="6" r="2.6" fill="none" stroke="currentColor" stroke-width="2.2"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M8.6 18H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.4"/>',
+  gear: '<path fill="currentColor" d="M19.14 12.94a7.07 7.07 0 0 0 .06-.94 7.07 7.07 0 0 0-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.71 8.87a.48.48 0 0 0 .12.61l2.03 1.58a7.4 7.4 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.3.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/>',
+};
+
+// The one obvious next step on a screen: plan a ride.
+const planCta = (sub) => html`<a class="cta" href="/plannen"><span><b>Route plannen</b><span>${sub}</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="m9 5 7 7-7 7"/></svg></a>`;
+
 export function layout({ title, active = '', body, loggedIn = true }) {
   const rc = requestCtx.getStore() || {};
   const theme = THEMES[rc.theme] ? rc.theme : 'dark';
@@ -49,13 +59,14 @@ export function layout({ title, active = '', body, loggedIn = true }) {
       <input type="hidden" name="next" value="${rc.path || '/'}">
       <button class="themebtn" aria-label="${other === 'light' ? 'Lichte weergave' : 'Donkere weergave'}" title="Licht / donker"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button></form>` : '';
   // In the Android app the tabs are native, so the web menu is left out.
-  const nav = loggedIn && !rc.app ? html`<nav class="top">
+  // Phone: the four tabs sit at the bottom of the screen (like the app); wide screens: in the header.
+  const tab = (href, key, label, icon) => html`<a href="${href}" class="${active === key ? 'on' : ''}${key === 'instellingen' ? ' gear' : ''}"${active === key ? raw(' aria-current="page"') : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${raw(icon)}</svg><span>${label}</span></a>`;
+  const nav = loggedIn && !rc.app ? html`<nav class="top" aria-label="Hoofdmenu">
     <a href="/" class="brand"><img src="/static/logo.png" alt="Good Vibes" width="57" height="38"><span>Sports HUB</span></a>
-    <a href="/" class="${active === 'home' ? 'on' : ''}">Overzicht</a>
-    <a href="/ritten" class="${active === 'ritten' ? 'on' : ''}">Ritten</a>
-    <a href="/routes" class="${active === 'routes' ? 'on' : ''}">Routes</a>
+    <div class="tabbar">
+      ${tab('/', 'home', 'Overzicht', ICONS.home)}${tab('/ritten', 'ritten', 'Ritten', ICONS.rides)}${tab('/routes', 'routes', 'Routes', ICONS.routes)}${tab('/instellingen', 'instellingen', 'Instellingen', ICONS.gear)}
+    </div>
     ${toggle}
-    <a href="/instellingen" class="${active === 'instellingen' ? 'on' : ''} gear" aria-label="Instellingen"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94a7.07 7.07 0 0 0 .06-.94 7.07 7.07 0 0 0-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.71 8.87a.48.48 0 0 0 .12.61l2.03 1.58a7.4 7.4 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.3.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/></svg></a>
   </nav>` : '';
   return `<!doctype html>${html`<html lang="nl" data-theme="${theme}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -90,19 +101,20 @@ export function loginPage({ error, next }) {
 }
 
 export function dashboardPage({ periods, weeks, recent }) {
-  return layout({
-    title: 'Overzicht', active: 'home', body: html`
-    <h1>Overzicht</h1>
-    <div class="periods">${periods.map((p) => html`
-      <section class="period"><h2>${p.label}</h2>
+  const period = (p) => html`<section class="period"><h2>${p.label}</h2>
         <div class="stats">${stat(km(p.distance), 'afstand')}${stat(duration(p.duration), 'tijd')}${stat(p.count, p.count === 1 ? 'activiteit' : 'activiteiten')}</div>
         ${p.bySport.length ? html`<p class="muted small">${p.bySport.map((s, i) => html`${i ? ' · ' : ''}${sportLabel(s.sport)} ${km(s.distance)}`)}</p>` : ''}
-      </section>`)}
-    </div>
-    ${raw(weeks)}
-    <h2>Laatste activiteiten</h2>
-    ${activityList(recent)}
-    ${recent.length ? html`<p><a href="/ritten" class="more">Alle ritten ›</a></p>` : ''}` });
+      </section>`;
+  return layout({
+    title: 'Overzicht', active: 'home', body: html`
+    <h1 class="sr-mobile">Overzicht</h1>
+    ${planCta('Rondrit, knooppunten of naar een punt, en volgen op de watch')}
+    ${periods[0] ? period(periods[0]) : ''}
+    <h2>Laatste ritten</h2>
+    ${activityList(recent.slice(0, 3))}
+    ${recent.length ? html`<p><a href="/ritten" class="more">Alle ritten ›</a></p>` : ''}
+    <div class="periods">${periods.slice(1).map(period)}</div>
+    ${raw(weeks)}` });
 }
 
 function activityList(list) {
@@ -174,19 +186,20 @@ export function routesPage({ list, csrf, error }) {
   return layout({
     title: 'Routes', active: 'routes', body: html`
     <h1>Routes</h1>
-    <p><a class="button primary" href="/plannen">Route plannen</a></p>
-    <p class="muted">Plan een route of importeer een GPX. Open de route daarna in de app en tik op <b>Start op de watch</b>.</p>
-    <form method="post" action="/routes/import" enctype="multipart/form-data" class="box stack">
-      <input type="hidden" name="csrf" value="${csrf}">
-      <label>GPX-route importeren <span class="muted small">(Komoot, Strava, RideWithGPS, knooppuntenplanner…)</span>
-        <input type="file" name="files" accept=".gpx,application/gpx+xml" multiple required></label>
-      ${error ? html`<p class="alarm">${error}</p>` : ''}
-      <button class="primary">Importeren</button>
-    </form>
+    ${planCta('Kies lengte en richting, de route verschijnt meteen op de kaart')}
     ${list.length ? html`<ul class="list">${list.map((r) => html`<li><a href="/routes/${r.id}">
       <span class="main"><b>${r.name}</b><span class="muted small">toegevoegd ${dateShort(r.created_at)}</span></span>
       <span class="nums"><b>${km(r.distance_m)}</b><span class="muted small">↑ ${Math.round(r.ascent_m)} m</span></span>
-    </a></li>`)}</ul>` : html`<p class="empty">Nog geen routes.</p>`}` });
+    </a></li>`)}</ul>` : html`<p class="empty">Nog geen routes. Plan er een; open ze daarna in de app en tik op <b>Start op de watch</b>.</p>`}
+    <details class="box"${error ? raw(' open') : ''}><summary>GPX-route importeren</summary>
+      <form method="post" action="/routes/import" enctype="multipart/form-data" class="stack">
+        <input type="hidden" name="csrf" value="${csrf}">
+        <p class="muted small">Uit Komoot, Strava, RideWithGPS, een knooppuntenplanner…</p>
+        <label class="file">GPX-bestanden<input type="file" name="files" accept=".gpx,application/gpx+xml" multiple required></label>
+        ${error ? html`<p class="alarm">${error}</p>` : ''}
+        <button class="primary">Importeren</button>
+      </form>
+    </details>` });
 }
 
 export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready = false }) {
@@ -203,7 +216,7 @@ export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready =
       ${nodes.map((n, i) => html`${i ? html`<span class="muted" aria-hidden="true">›</span>` : ''}<b class="node">${n.ref}</b>`)}</p>` : ''}
     ${raw(chart)}
     <div class="actions">
-      ${(requestCtx.getStore() || {}).app ? html`<a class="button primary" href="gvsports://follow?id=${r.id}&amp;start=1">Start op de watch</a>` : ''}
+      ${(requestCtx.getStore() || {}).app ? '' : html`<p class="muted small">Op de watch volgen: open deze route in de Sports HUB-app en tik op <b>Start op de watch</b>.</p>`}
       <a class="button" href="/routes/${r.id}.gpx">GPX downloaden</a>
       <details class="box"><summary>Naam wijzigen of verwijderen</summary>
         <form method="post" action="/routes/${r.id}/naam" class="stack">
@@ -217,6 +230,7 @@ export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready =
         </form>
       </details>
     </div>
+    ${(requestCtx.getStore() || {}).app ? html`<div class="actionbar"><a class="button primary" href="gvsports://follow?id=${r.id}&amp;start=1">Start op de watch</a></div>` : ''}
     <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/map.js"></script>` });
 }
 
@@ -310,6 +324,8 @@ export function settingsPage({ maxHr, tokens, csrf, saved }) {
     title: 'Instellingen', active: 'instellingen', body: html`
     <h1>Instellingen</h1>
     ${saved ? html`<p class="ok">Opgeslagen.</p>` : ''}
+    ${tokens.some((t) => !/import/i.test(t.name)) ? '' : html`<div class="box"><p><b>Koppel eerst je telefoon.</b> Dan komen je ritten vanzelf online en staan je routes klaar voor de watch.</p>
+      <a class="button primary" href="/koppel">Telefoon koppelen</a></div>`}
     ${rc.app ? '' : html`<h2>Weergave</h2>
     <div class="choices">${Object.entries(THEMES).map(([k, label]) => html`<form method="post" action="/weergave">
       <input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="theme" value="${k}">

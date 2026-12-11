@@ -1,5 +1,8 @@
-// Ride statistics. Same rules as the Android app (RideStore.kt): GPS jumps over
-// 150 m and gaps over 10 s (pauses) do not count towards distance or moving time.
+// Ride statistics. Same rules as the Android app (RideStore.kt) for its 1-second
+// recordings: GPS jumps over 150 m and gaps over 10 s (pauses) do not count towards
+// distance or moving time. Imported files (Garmin "smart recording", Strava exports)
+// often have a point every 10-60 s while moving: such a gap counts when the speed over
+// it is plausible (walking to fast cycling), up to 2 minutes.
 
 const R = 6371000;
 const rad = (d) => (d * Math.PI) / 180;
@@ -13,6 +16,9 @@ export function haversine(lat1, lon1, lat2, lon2) {
 
 const MAX_GAP_MS = 10000;
 const MAX_JUMP_M = 150;
+const MAX_SPARSE_MS = 120000;
+const MIN_SPARSE_MS = 0.5;   // m/s: slower is standing still
+const MAX_SPARSE_MS_SPEED = 30;   // m/s: faster is a GPS jump or a car
 
 /**
  * points: [[tMs, lat, lon, ele], ...] sorted by time; hr: [[tMs, bpm], ...].
@@ -31,6 +37,10 @@ export function activityStats(points, hr = []) {
       if (step >= MAX_JUMP_M) step = 0;
       movingMs += gap;
       speed[i] = step / (gap / 1000);
+    } else if (gap > MAX_GAP_MS && gap <= MAX_SPARSE_MS) {
+      const d = haversine(points[i - 1][1], points[i - 1][2], points[i][1], points[i][2]);
+      const v = d / (gap / 1000);
+      if (v >= MIN_SPARSE_MS && v <= MAX_SPARSE_MS_SPEED) { step = d; movingMs += gap; speed[i] = v; }
     }
     distance += step;
     dist[i] = distance;
