@@ -145,3 +145,9 @@ Een kort BACK na de vraag houdt de rit; na 5 s verdwijnt de vraag vanzelf.
 - Geen dropdowns en geen typwerk voor keuzes: modus, sport, ondergrond, netwerk en "Over" zijn rijen van grote tikvlakken; de lengte van een rondrit is een slider (3–150 km, wandelen tot 60 km).
 - Rondrit: vertrekrichting kiezen met een windroos (N, NO, O, ZO, Z, ZW, W, NW of Vrij). Een stippellijn vanaf het vertrek toont de richting en hoe ver de lus reikt. Over gewone wegen gaat de lus via drie punten op een cirkel in die richting.
 - Elke wijziging plant meteen opnieuw (na 0,35 s); de oude route blijft staan tot de nieuwe er is. De planner opent in Rondrit en plant meteen een lus vanaf je locatie.
+
+## Rijden op knooppunten (watch)
+
+- Schakelaar in de app bij "Watch-schermen indelen" (Uit/Aan); gaat mee als bit 1 van de vlaggen in de SCREENS-bytes, dus geen nieuw berichttype.
+- Alleen actief bij een route met knooppunten. Dan: geen dubbele tril voor elke afslag; bij de start en bij afwijken springt de watch naar het scherm met "Volgend knooppunt" (de pijl wijst de weg). Drie korte trillen bij elk bereikt knooppunt, de afwijk-tril en de finish-tril blijven.
+- Aanzetten voegt een scherm "Volgend knooppunt + tot het einde" toe als er nog geen is en er plaats is; bij vijf schermen wordt niets overschreven, de app toont dan een hint.

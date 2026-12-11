@@ -24,6 +24,23 @@ class WatchScreensTest {
     }
 
     @Test
+    fun nodeModeFlagAndScreen() {
+        val s = WatchScreens.DEFAULT.withNodes(true)
+        assertEquals(2, s.toBytes()[1].toInt())
+        assert(s.pages.any { 12 in it.fields })
+        assertEquals(s, WatchScreens.fromJson(s.toJson()))
+        // Already a junction screen: nothing added. Switching off keeps the screens.
+        val again = s.withNodes(true)
+        assertEquals(s.pages.size, again.pages.size)
+        assertEquals(s.pages, s.withNodes(false).pages)
+        // Five screens full: none is overwritten.
+        val five = List(5) { WatchScreens.Page(5, listOf(1, 4, 5, 7)) }
+        val full = WatchScreens(false, five).withNodes(true)
+        assertEquals(five, full.pages)
+        assert(full.nodes && !full.hasNodeScreen)
+    }
+
+    @Test
     fun boxesStayOnTheScreen() {
         for (l in WatchScreens.LAYOUTS) for (b in l.boxes) {
             assert(b[0] >= 0 && b[1] >= 0 && b[0] + b[2] <= WatchScreens.W && b[1] + b[3] <= WatchScreens.H)

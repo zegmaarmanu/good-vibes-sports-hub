@@ -70,6 +70,17 @@ class WatchScreensActivity : AppCompatActivity() {
         row.addView(half(Ui.button(this, "Licht", primary = screens.light) { save(screens.copy(light = true)) }))
         list.addView(row)
 
+        list.addView(Ui.title(this, "Rijden op knooppunten"))
+        list.addView(Ui.hint(this, if (screens.nodes)
+            "Aan. Bij een route met knooppunten toont de watch steeds het volgende knooppunt, ook als je van de route afwijkt. Geen trilling voor elke afslag; wel bij elk knooppunt en als je van de route raakt."
+        else "Uit. De watch trilt voor elke afslag en toont bij afwijken de kaart."))
+        val nrow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        nrow.addView(half(Ui.button(this, "Uit", primary = !screens.nodes) { save(screens.withNodes(false)) }))
+        nrow.addView(half(Ui.button(this, "Aan", primary = screens.nodes) { save(screens.withNodes(true)) }))
+        list.addView(nrow)
+        if (screens.nodes && !screens.hasNodeScreen) list.addView(Ui.hint(this,
+            "Geen scherm met \"Volgend knooppunt\": zet dat veld op een van je schermen, anders blijft de watch op de kaart."))
+
         screens.pages.forEachIndexed { i, p ->
             list.addView(Ui.spacer(this, 12))
             list.addView(Ui.title(this, "Scherm ${i + 1}"))
@@ -87,7 +98,7 @@ class WatchScreensActivity : AppCompatActivity() {
         })
         list.addView(Ui.button(this, "Standaard herstellen") {
             AlertDialog.Builder(this).setMessage("De standaardschermen terugzetten?")
-                .setPositiveButton("Herstellen") { _, _ -> save(WatchScreens.DEFAULT.copy(light = screens.light)) }
+                .setPositiveButton("Herstellen") { _, _ -> save(WatchScreens.DEFAULT.copy(light = screens.light).withNodes(screens.nodes)) }
                 .setNegativeButton("Annuleren", null).show()
         })
         list.addView(Ui.button(this, "Opnieuw naar de watch sturen") {

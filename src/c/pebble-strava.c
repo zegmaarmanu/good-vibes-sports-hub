@@ -43,6 +43,9 @@ static Page s_pages[MAX_PAGES] = {
 static int  s_page_n = 3;
 static int  s_page   = 0;
 static bool s_light  = false;
+// Ride on junctions (set in the app): with a junction route, keep the next junction in front
+// and do not buzz before every turn.
+static bool s_nodes  = false;
 
 #define SPORT_CYCLING 0
 #define SPORT_RUNNING 1
@@ -1548,6 +1551,7 @@ static bool prv_screens_from_bytes(const uint8_t *d, int len) {
     for (int i = 0; i < CELLS; i++) if (q[1 + i] >= F_COUNT) return false;
   }
   s_light  = d[1] & 1;
+  s_nodes  = (d[1] & 2) != 0;
   s_page_n = n;
   for (int p = 0; p < n; p++) {
     const uint8_t *q = d + 3 + p * (1 + CELLS);
@@ -1579,6 +1583,9 @@ static void prv_screens_apply(DictionaryIterator *iter) {
   Window *top = window_stack_get_top_window();
   if (top) layer_mark_dirty(window_get_root_layer(top));
 }
+
+// Junction mode applies only while a route with junctions is being followed.
+static bool prv_node_mode(void) { return s_nodes && s_node_known && s_nav_state != NAV_NONE; }
 
 static void prv_nav_apply(DictionaryIterator *iter) {
   Tuple *t = dict_find(iter, MESSAGE_KEY_NAV_STATE);
@@ -1633,7 +1640,7 @@ static void prv_nav_apply(DictionaryIterator *iter) {
     } else if (s_nav_state == NAV_FINISHED && prev_state != NAV_FINISHED) {
       static const uint32_t fin[] = { 500, 200, 500, 200, 500 };   // three long: finish
       vibes_enqueue_custom_pattern((VibePattern){ .durations = fin, .num_segments = 5 });
-    } else if (s_nav_state == NAV_ON_ROUTE && s_nav_dist_turn >= 0 &&
+    } else if (!prv_node_mode() && s_nav_state == NAV_ON_ROUTE && s_nav_dist_turn >= 0 &&
                s_nav_dist_turn < NAV_TURN_WARN_M && (prev_turn < 0 || prev_turn >= NAV_TURN_WARN_M)) {
       vibes_double_pulse();
     }
@@ -1641,8 +1648,14 @@ static void prv_nav_apply(DictionaryIterator *iter) {
 
   // Route pages appear or disappear with the route.
   if ((prev_state == NAV_NONE) != (s_nav_state == NAV_NONE)) prv_build_page();
-  // Off route: jump to a page that shows the way back, if this one does not.
-  if (s_nav_state == NAV_OFF_ROUTE && prev_state != NAV_OFF_ROUTE && !prv_page_has(s_page, F_MAP, F_NEXT_TURN)) {
+  if (prv_node_mode()) {
+    // Junction route: the next junction stays in front, also off route (its arrow points the way).
+    bool start = !had_node || prev_state == NAV_NONE;
+    if ((start || (s_nav_state == NAV_OFF_ROUTE && prev_state != NAV_OFF_ROUTE)) && !prv_page_has(s_page, F_NODE, F_NODE)) {
+      for (int p = 0; p < s_page_n; p++) if (prv_page_has(p, F_NODE, F_NODE)) { prv_goto_page(p); break; }
+    }
+  } else if (s_nav_state == NAV_OFF_ROUTE && prev_state != NAV_OFF_ROUTE && !prv_page_has(s_page, F_MAP, F_NEXT_TURN)) {
+    // Off route: jump to a page that shows the way back, if this one does not.
     for (int p = 0; p < s_page_n; p++) if (prv_page_has(p, F_MAP, F_NEXT_TURN)) { prv_goto_page(p); break; }
   }
   update_workout_display();

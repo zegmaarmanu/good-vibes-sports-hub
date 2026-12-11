@@ -8,7 +8,7 @@ import org.json.JSONObject
  * with a field per box (what it shows). Stored as JSON in the preferences and sent to
  * the watch as bytes (SCREENS). The ids must match the enums in pebble-strava.c.
  */
-data class WatchScreens(val light: Boolean, val pages: List<Page>) {
+data class WatchScreens(val light: Boolean, val pages: List<Page>, val nodes: Boolean = false) {
 
     data class Page(val layout: Int, val fields: List<Int>)
 
@@ -69,21 +69,22 @@ data class WatchScreens(val light: Boolean, val pages: List<Page>) {
                 Page(layout(p.getInt("layout")).id,
                     (0 until CELLS).map { k -> if (k < f.length()) field(f.getInt(k)).id else 0 })
             }
-            if (pages.isEmpty()) DEFAULT else WatchScreens(o.optBoolean("light", false), pages)
+            if (pages.isEmpty()) DEFAULT else WatchScreens(o.optBoolean("light", false), pages, o.optBoolean("nodes", false))
         } catch (_: Exception) { DEFAULT }
     }
 
     fun toJson(): String = JSONObject().apply {
         put("light", light)
+        put("nodes", nodes)
         put("pages", JSONArray().apply {
             pages.forEach { p -> put(JSONObject().apply { put("layout", p.layout); put("f", JSONArray(p.fields)) }) }
         })
     }.toString()
 
-    /** [version 1, flags (bit 0 = light), n, (layout, f0..f3) x n] */
+    /** [version 1, flags (bit 0 = light, bit 1 = ride on junctions), n, (layout, f0..f3) x n] */
     fun toBytes(): ByteArray {
         val out = ArrayList<Byte>()
-        out.add(1); out.add(if (light) 1 else 0); out.add(pages.size.toByte())
+        out.add(1); out.add(((if (light) 1 else 0) or (if (nodes) 2 else 0)).toByte()); out.add(pages.size.toByte())
         for (p in pages) {
             out.add(p.layout.toByte())
             for (k in 0 until CELLS) out.add((p.fields.getOrElse(k) { 0 }).toByte())
@@ -91,5 +92,19 @@ data class WatchScreens(val light: Boolean, val pages: List<Page>) {
         return out.toByteArray()
     }
 
+    val hasNodeScreen get() = pages.any { 12 in it.fields }
+
     fun withPage(i: Int, p: Page) = copy(pages = pages.toMutableList().also { it[i] = p })
+
+    /**
+     * Ride on junctions: the watch keeps the "Volgend knooppunt" screen in front and does not
+     * buzz before every turn. Switching it on adds that screen when there is none yet and
+     * there is room; a full set of screens is left as it is.
+     */
+    fun withNodes(on: Boolean): WatchScreens {
+        if (!on) return copy(nodes = false)
+        if (pages.any { 12 in it.fields }) return copy(nodes = true)
+        if (pages.size >= MAX_PAGES) return copy(nodes = true)
+        return copy(nodes = true, pages = pages + Page(2, listOf(12, 8, 0, 0)))
+    }
 }
