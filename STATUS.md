@@ -31,7 +31,7 @@ Op 2026-12-11 besliste Manu dat dit project samengaat met het cockpitproject "Pe
 - **Fase 3: route volgen** (commit `a2ee006`, nog niet op echte toestellen getest): de telefoon rekent de begeleiding uit (`Navigator.kt`: vereenvoudigen, afslagen vanaf 35°, van de route af boven 40 m, terug onder 25 m, finish binnen 25 m) en stuurt enkel richting en afstanden naar de watch. Routes in `RouteStore.kt` (GPX importeren, delen vanuit andere apps, ophalen van de webapp). Op de watch: DOWN tijdens een rit opent een navigatiescherm met grote pijl (kompas, anders GPS-koers), afstand tot de afslag en tot het einde, trillen bij afwijken en 60 m voor een afslag. 8 unit-tests, schermen gecontroleerd in de emulator.
 - **Nieuwe look in de Android-app**: wit, zwart, één oranje accent, grote knoppen, Nederlands, volgens [DESIGN.md](DESIGN.md). Startscherm met status (watch, locatie, batterij, online, route) en knoppen Ritten en Routes.
 - **Webapp sport.zegmaarmanu.be** (map `web/`, commit `6d0a0bf`): Node 22 + Hono + PostgreSQL. Overzicht per week, maand en jaar, ritten met kaart, hoogte, snelheid, hartslag en hartslagzones, GPX-import en -export, routes importeren, telefoon koppelen (`gvsports://pair`), instellingen. De app stuurt ritten na afloop automatisch door. 9 tests (ook tegen echte PostgreSQL), schermen gecontroleerd op telefoon- en desktopbreedte.
-- **Online op Coolify** (2026-12-11): project "Good Vibes Sports HUB" met PostgreSQL `sports-hub-db` en app `sports-hub-web` (Dockerfile uit `/web`). Draait en werkt op een tijdelijk sslip.io-adres. Wachtwoorden staan alleen in Coolify en in `~/claude-code/.secrets/sports-hub/` op de NAS.
+- **Online op Coolify** (2026-12-11): project "Good Vibes Sports HUB" met PostgreSQL `sports-hub-db` en app `sports-hub-web` (Dockerfile uit `/web`). Live op https://sport.zegmaarmanu.be (DNS bij Hostinger, Let's Encrypt-certificaat). Wachtwoorden staan alleen in Coolify en in `~/claude-code/.secrets/sports-hub/` op de NAS.
 - **Testversie**: pre-release [v2.2.0-beta.1](https://github.com/zegmaarmanu/good-vibes-sports-hub/releases/tag/v2.2.0-beta.1) met APK en watch-app (route volgen). Eerder: pre-release [v2.1.0-beta.1](https://github.com/zegmaarmanu/good-vibes-sports-hub/releases/tag/v2.1.0-beta.1) (commit `4baae45`) met de debug-APK, de watch-app en de kompastest.
 
 ## Deels gebouwd
@@ -43,10 +43,9 @@ Op 2026-12-11 besliste Manu dat dit project samengaat met het cockpitproject "Pe
 
 Zie [ROADMAP.md](ROADMAP.md). Kort:
 
-1. **DNS-record** `sport` (A) → `128.140.115.76` bij Hostinger (Manu). Daarna zet ik het domein in Coolify en komt er een certificaat.
-2. **Testen op echte toestellen**: v2.2.0-beta.1 (route volgen, koppelen, automatisch doorsturen).
-3. **Watch-schermen herstijlen** volgens DESIGN.md (statistieken- en sportkeuzescherm).
-4. **Fase 4 en 5 als webpagina's**: route maken op een OSM-kaart met BRouter, en de knooppuntenmodus.
+1. **Testen op echte toestellen**: v2.2.0-beta.1 (route volgen, telefoon koppelen via sport.zegmaarmanu.be/koppel, ritten automatisch doorsturen).
+2. **Watch-schermen herstijlen** volgens DESIGN.md (statistieken- en sportkeuzescherm).
+3. **Fase 4 en 5 als webpagina's**: route maken op een OSM-kaart met BRouter, en de knooppuntenmodus.
 
 ## Genomen beslissingen
 
