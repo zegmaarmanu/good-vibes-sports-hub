@@ -162,4 +162,4 @@ Regel: de duim zit onderaan. Op de telefoon staat de ene volgende stap vast onde
 - **Route (in de app)**: "Start op de watch" staat vast onderaan het scherm. In de browser: uitleg dat dit in de app gebeurt.
 - **Ritten**: filter op één rij van vier; GPX importeren onderaan.
 - **Instellingen**: zolang er geen telefoon gekoppeld is, staat "Telefoon koppelen" bovenaan.
-- **Planner**: kaart boven, keuzes eronder, resultaat en knoppen vast onderaan (boven de tabbalk).
+- **Planner op de telefoon**: één scherm zonder scrollen. Kaart vult de bovenkant; onderaan vast: modus, lengte-slider, vertrekrichting als één rij (Vrij N NO O ZO Z ZW W NW), km en hoogtemeters, en de twee knoppen. Geen knooppuntnummers in de balk: die staan op de kaart. Alles wat je zelden wijzigt (Over, sport, ondergrond, vertrek vanaf locatie, zoeken, naam) zit achter **Opties**: één tik, schuift over de kaart, "Klaar" sluit. Knooppunten-modus zoomt zelf in tot de knooppunten zichtbaar zijn; "Laatste weg" haalt de laatste tik weg. Breed scherm: kaart links, alles rechts open.

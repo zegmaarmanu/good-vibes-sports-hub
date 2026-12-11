@@ -54,7 +54,7 @@
   var HINTS = {
     target: 'Tik op de kaart of zoek een adres. Geen route: op de watch wijst het kompas naar je doel.',
     point: 'Tik op de kaart waar je naartoe wilt. Tik meer punten om via die punten te gaan.',
-    loop: 'Kies lengte en richting hieronder; de rondrit past zich meteen aan. Tik op de kaart voor een ander vertrekpunt.',
+    loop: 'Tik op de kaart voor een ander vertrekpunt.',
     nodes: 'Tik de knooppunten aan in de volgorde van je tocht.',
   };
   function hint(t) { byId('planhint').textContent = t; }
@@ -73,12 +73,21 @@
     go.className = preview ? '' : 'primary';
     go.disabled = !configured && needsOrs();
     byId('plansave').hidden = !preview;
+    root.classList.toggle('has-plan', !!preview);
+    // Undo the last tap: for routes built from taps.
+    byId('planundo').hidden = !((m === 'nodes' || m === 'point') && picked.length);
+  }
+
+  // What to do next, while there is no route yet.
+  function emptyText() {
+    byId('planresstats').textContent = { loop: 'Nog geen route', nodes: 'Tik knooppunten aan', point: 'Tik je bestemming aan', target: 'Tik je doel aan' }[mode()];
   }
 
   function dropPreview() {
     preview = null;
     resultLayer.clearLayers();
-    byId('planresult').hidden = true;
+    emptyText();
+    byId('planresnote').hidden = true;
     showActions();
   }
 
@@ -93,6 +102,7 @@
     });
     if (line.length > 1 && mode() !== 'loop') L.polyline(line, { color: '#000', weight: 3, dashArray: '6 8' }).addTo(pickLayer);
     drawDirection();
+    byId('planundo').hidden = !((mode() === 'nodes' || mode() === 'point') && picked.length);
     var n = picked.length, s = start();
     byId('plansummary').textContent =
       mode() === 'loop' ? (s ? 'Vertrek: ' + (s.ref ? 'knooppunt ' + s.ref : s === here ? 'jouw locatie' : 'gekozen punt') : 'Kies een vertrekpunt.')
@@ -128,6 +138,12 @@
     byId('surfaceField').hidden = m === 'target';
     byId('surfaceHint').hidden = m === 'target';
     kmRange();
+    if (!preview) emptyText();
+    // Junctions are only shown from zoom 12: go there at once instead of asking to zoom in.
+    if (m === 'nodes' && map.getZoom() < 12) {
+      var c = start() || (here ? here : null);
+      if (c) map.setView([c.lat, c.lon], 13); else map.setZoom(13);
+    }
     if (currentNet()) loadNodes(); else { nodeLayer.clearLayers(); netLayer.clearLayers(); netKey = ''; nodes = []; }
     redraw();
     showActions();
@@ -296,9 +312,16 @@
     if (n === 'refs') refsTyped();
   });
   byId('planclear').addEventListener('click', function () { picked = []; syncRefs(); redraw(); autoPlan(); });
-  $('input[name=name]').addEventListener('input', function () {
-    if (preview) byId('planresname').textContent = this.value || preview.name;
-  });
+  byId('planundo').addEventListener('click', function () { picked.pop(); syncRefs(); redraw(); showActions(); autoPlan(); });
+  // Options: one tap away, over the map on a phone, always open on a wide screen.
+  function opts(open) {
+    root.classList.toggle('opts-open', open);
+    byId('planopts').setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) byId('planoptsdone').focus(); else byId('planopts').focus();
+  }
+  byId('planopts').addEventListener('click', function () { opts(!root.classList.contains('opts-open')); });
+  byId('planoptsdone').addEventListener('click', function () { opts(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && root.classList.contains('opts-open')) opts(false); });
 
   byId('plansave').addEventListener('click', function () {
     var btn = this, err = byId('planerror');
@@ -374,16 +397,14 @@
         // fit, so tapping junctions keeps its place on the map.
         map.invalidateSize();
         if (m === 'loop' || !map.getBounds().contains(line.getBounds())) map.fitBounds(line.getBounds(), { padding: [20, 20] });
-        byId('planresname').textContent = $('input[name=name]').value || res.name;
+        // Only what helps to decide: length and climbing. The junctions are on the map.
         byId('planresstats').textContent = (res.distanceM / 1000).toFixed(1).replace('.', ',') + ' km'
-          + (res.ascentM >= 1 ? ' · ' + Math.round(res.ascentM) + ' m stijgen' : '')
-          + (res.refs && res.refs.length ? ' · ' + res.refs.join(' › ') : '');
+          + (res.ascentM >= 1 ? ' · ↑ ' + Math.round(res.ascentM) + ' m' : '');
         var note = byId('planresnote');
-        note.textContent = res.noLinks ? 'De officiële verbindingen van dit netwerk staan niet in de kaartgegevens: de route volgt gewone wegen.'
-          : res.offNetwork ? (res.offNetwork === 1 ? 'Eén stuk' : res.offNetwork + ' stukken') + ' zonder officiële verbinding volgt gewone wegen.'
-            : res.network ? 'Volgt de officiële knooppuntenroutes.' : '';
+        // Only say something when the route leaves the signposted network.
+        note.textContent = res.noLinks ? 'Volgt gewone wegen: geen officiële verbindingen in de kaartgegevens.'
+          : res.offNetwork ? (res.offNetwork === 1 ? 'Eén stuk' : res.offNetwork + ' stukken') + ' buiten de knooppuntenroutes.' : '';
         note.hidden = !note.textContent;
-        byId('planresult').hidden = false;
         showActions();
         return;
       }
