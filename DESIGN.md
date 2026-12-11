@@ -138,3 +138,10 @@ Een kort BACK na de vraag houdt de rit; na 5 s verdwijnt de vraag vanzelf.
 - Staan de verbindingen van een netwerk niet in OpenStreetMap (bv. Hoge Kempen, wandelwissels), dan plant hij langs gewone wegen en zegt hij dat onder de route.
 - Op de plannerkaart staat het netwerk vanaf zoom 12 als dunne grijze lijn onder de knooppunten; de geplande route is lime erboven.
 - Hoogtemeters: nog niet voor netwerkroutes (de hoogtedienst van openrouteservice is op het nieuwe adres niet te vinden).
+
+## Planner op de telefoon
+
+- De kaart blijft bovenaan staan (sticky, 46% van het scherm) terwijl de keuzes eronder scrollen; onderaan staat vast een balk met de route (naam, km, knooppunten) en de knoppen "Andere rondrit"/"Opnieuw plannen" en "Route bewaren". Op een breed scherm: kaart links, keuzes rechts.
+- Geen dropdowns en geen typwerk voor keuzes: modus, sport, ondergrond, netwerk en "Over" zijn rijen van grote tikvlakken; de lengte van een rondrit is een slider (3–150 km, wandelen tot 60 km).
+- Rondrit: vertrekrichting kiezen met een windroos (N, NO, O, ZO, Z, ZW, W, NW of Vrij). Een stippellijn vanaf het vertrek toont de richting en hoe ver de lus reikt. Over gewone wegen gaat de lus via drie punten op een cirkel in die richting.
+- Elke wijziging plant meteen opnieuw (na 0,35 s); de oude route blijft staan tot de nieuwe er is. De planner opent in Rondrit en plant meteen een lus vanaf je locatie.

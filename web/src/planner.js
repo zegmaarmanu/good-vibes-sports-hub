@@ -146,23 +146,23 @@ function distM(a, b) {
  * from seed), lets openrouteservice ride between them, and corrects the circle once when
  * the length is off by more than 15 %. Returns { points, distanceM, refs }.
  */
-export async function planNodeLoop({ net, start, km, seed = 0, surface = 'mixed' }, fetchImpl = fetch) {
+export async function planNodeLoop({ net, start, km, seed = 0, heading = null, surface = 'mixed' }, fetchImpl = fetch) {
   if (!NETWORKS[net]) throw new PlanError('Onbekend netwerk.');
   if (!validLatLon(start)) throw new PlanError('Kies een vertrekpunt.');
   const target = Math.min(Math.max(Number(km) || 0, 3), net === 'rwn' ? 60 : 150) * 1000;
   const profile = profileFor(net === 'rwn' ? 'walk' : 'bike', surface);
   const s0 = [+start[0], +start[1]];
-  const heading = ((seed * 137) % 360) * Math.PI / 180;     // other seed, other direction
+  const dir = loopDir(heading, seed);                       // chosen direction, or one from the seed
   let radius = target / (2 * Math.PI * 1.3);                 // roads are ~30 % longer than the circle
   let best = null;
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const center = offset(s0, radius, heading);
+    const center = offset(s0, radius, dir);
     const box = [offset(center, radius * 1.5, Math.PI)[0], offset(center, radius * 1.5, -Math.PI / 2)[1],
       offset(center, radius * 1.5, 0)[0], offset(center, radius * 1.5, Math.PI / 2)[1]];
     const nodes = await networkNodes({ net, south: box[0], west: box[1], north: box[2], east: box[3], maxSpan: 1.2 }, fetchImpl);
     const n = Math.min(Math.max(Math.round(target / 3500), 3), 14);
-    const back = heading + Math.PI;                          // direction from the centre to the start
+    const back = dir + Math.PI;                              // direction from the centre to the start
     const picked = [];
     for (let i = 1; i < n; i++) {
       const p = offset(center, radius, back + (2 * Math.PI * i) / n);
@@ -180,6 +180,34 @@ export async function planNodeLoop({ net, start, km, seed = 0, surface = 'mixed'
     const ratio = result.distanceM / target;
     if (ratio > 0.85 && ratio < 1.15) break;
     radius *= target / Math.max(result.distanceM, 1);
+  }
+  return best;
+}
+
+function loopDir(heading, seed) {
+  const h = Number(heading);
+  if (heading !== null && heading !== '' && heading !== undefined && Number.isFinite(h)) return ((h + (((seed % 5) + 5) % 5 - 2) * 12) * Math.PI) / 180;
+  return (((seed * 137) % 360) * Math.PI) / 180;
+}
+
+/**
+ * Round trip along ordinary roads in a chosen direction: openrouteservice's own round trip
+ * cannot be steered, so this rides via three points on a circle on that side of the start.
+ */
+export async function planDirectedLoop({ profile, start, km, heading, seed = 0 }, fetchImpl = fetch) {
+  if (!validLatLon(start)) throw new PlanError('Kies een vertrekpunt.');
+  const target = Math.min(Math.max(Number(km) || 0, 1), 200) * 1000;
+  const dir = loopDir(heading, seed);
+  const s0 = [+start[0], +start[1]];
+  let radius = target / (2 * Math.PI * 1.3), best = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const center = offset(s0, radius, dir);
+    const via = [1, 2, 3].map((i) => offset(center, radius, dir + Math.PI + (2 * Math.PI * i) / 4));
+    const plan = await planRoute({ profile, points: [s0, ...via, s0] }, fetchImpl);
+    if (!best || Math.abs(plan.distanceM - target) < Math.abs(best.distanceM - target)) best = plan;
+    const ratio = plan.distanceM / target;
+    if (ratio > 0.85 && ratio < 1.15) break;
+    radius *= target / Math.max(plan.distanceM, 1);
   }
   return best;
 }

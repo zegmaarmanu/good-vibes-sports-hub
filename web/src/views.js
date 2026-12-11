@@ -221,53 +221,66 @@ export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready =
 }
 
 export function planPage({ configured, sports, surfaces, networks, csrf }) {
-  const opt = (o) => Object.entries(o).map(([k, v]) => html`<option value="${k}">${v}</option>`);
-  const mode = (value, title, sub, on) => html`<label><input type="radio" name="mode" value="${value}"${on ? ' checked' : ''}>
-    <span><b>${title}</b><small>${sub}</small></span></label>`;
+  // A row of large tap targets instead of a dropdown: one choice, always visible.
+  const seg = (name, label, options, checked) => html`<fieldset class="seg" id="${name}Field"><legend>${label}</legend>
+    <div>${Object.entries(options).map(([k, v]) => html`<label><input type="radio" name="${name}" value="${k}"${k === checked ? ' checked' : ''}><span>${v}</span></label>`)}</div></fieldset>`;
+  const mode = (value, title, on) => html`<label><input type="radio" name="mode" value="${value}"${on ? ' checked' : ''}><span>${title}</span></label>`;
+  // Departure direction of a round trip: eight compass points around "Vrij" (any direction).
+  const dirs = [['NW', 315], ['N', 0], ['NO', 45], ['W', 270], ['', ''], ['O', 90], ['ZW', 225], ['Z', 180], ['ZO', 135]];
   return layout({
     title: 'Route plannen', active: 'routes', body: html`
-    <p class="crumb"><a href="/routes">‹ Routes</a></p>
-    <h1>Route plannen</h1>
-    <div id="planner" class="stack" data-csrf="${csrf}" data-configured="${configured ? '1' : ''}">
-      ${configured ? '' : html`<p class="alarm" data-noplanner>Routes langs gewone wegen plannen kan nog niet: de sleutel van openrouteservice ontbreekt op de server. Een doel en routes over knooppunten werken wel.</p>`}
-      <fieldset class="modes">
-        <legend class="sr">Wat wil je plannen?</legend>
-        ${mode('target', 'Doel', 'Kompas wijst de richting', !configured)}
-        ${mode('point', 'Naar een punt', 'Route langs de weg', configured)}
-        ${mode('loop', 'Rondrit', 'Terug naar je vertrek', false)}
-        ${mode('nodes', 'Knooppunten', 'Fiets- of wandelnetwerk', false)}
-      </fieldset>
-      <form class="search" id="plansearch" role="search">
-        <input name="q" type="search" placeholder="Adres of plaats zoeken" autocomplete="off" aria-label="Adres of plaats zoeken" enterkeyhint="search">
-        <button type="submit">Zoek</button>
-      </form>
-      <ul class="results" id="planresults" hidden></ul>
-      <p class="hint muted small" id="planhint" aria-live="polite"></p>
-      <div id="planmap" class="map tall"></div>
-      <div class="plansum"><b id="plansummary" aria-live="polite"></b><button type="button" class="linkbtn" id="planclear">Wissen</button></div>
-      <div class="planresult" id="planresult" hidden aria-live="polite">
-        <p><b id="planresname"></b><span class="stats-line" id="planresstats"></span></p>
-        <p class="small" id="planresnote" hidden></p>
-        <button type="button" class="primary" id="plansave">Route bewaren</button>
-        <p class="small muted">Niet goed? Pas de punten of de keuzes aan en plan opnieuw. Pas na Bewaren staat de route in je lijst en op de watch.</p>
+    <p class="crumb plan-crumb"><a href="/routes">‹ Routes</a></p>
+    <h1 class="plan-title">Route plannen</h1>
+    <div id="planner" class="planner" data-csrf="${csrf}" data-configured="${configured ? '1' : ''}">
+      <div class="plan-map">
+        <div id="planmap" class="map" role="application" aria-label="Kaart: tik om punten of knooppunten te kiezen"></div>
+        <p class="maphint" id="planhint" aria-live="polite"></p>
       </div>
-      <label class="check" id="fromHereField"><input type="checkbox" name="fromHere" checked> Vertrek vanaf mijn locatie</label>
-      <p class="small muted" data-for="loop">Zet dit uit om een ander vertrekpunt te kiezen: tik op de kaart of op een knooppunt.</p>
-      <div class="row2">
-        <label data-for="loop">Over<select name="loopType"><option value="rcn">Fietsknooppunten</option><option value="rwn">Wandelknooppunten</option><option value="road">Gewone route</option></select></label>
-        <label id="profileField">Sport<select name="sport">${opt(sports)}</select></label>
-        <label id="surfaceField">Ondergrond<select name="surface">${Object.entries(surfaces).map(([k, v]) => html`<option value="${k}"${k === 'mixed' ? ' selected' : ''}>${v}</option>`)}</select></label>
-        <label data-for="loop">Lengte (km)<input name="km" type="number" min="3" max="150" step="1" value="30" inputmode="numeric"></label>
-        <label data-for="nodes">Netwerk<select name="net">${opt(networks)}</select></label>
+      <div class="plan-panel">
+        ${configured ? '' : html`<p class="alarm" data-noplanner>Routes langs gewone wegen plannen kan nog niet: de sleutel van openrouteservice ontbreekt op de server. Een doel en routes over knooppunten werken wel.</p>`}
+        <fieldset class="modes">
+          <legend class="sr">Wat wil je plannen?</legend>
+          ${mode('loop', 'Rondrit', true)}${mode('nodes', 'Knooppunten', false)}${mode('point', 'Naar punt', false)}${mode('target', 'Doel', false)}
+        </fieldset>
+        <div class="plansum"><b id="plansummary" aria-live="polite"></b><button type="button" class="linkbtn" id="planclear">Wissen</button></div>
+        <label class="check" id="fromHereField"><input type="checkbox" name="fromHere" checked> Vertrek vanaf mijn locatie</label>
+
+        <div data-for="loop" class="loopctl">
+          <label class="slider">Lengte <output id="kmOut" for="km">30 km</output>
+            <input type="range" id="km" name="km" min="3" max="150" step="1" value="30"></label>
+          <fieldset class="compass"><legend>Vertrekrichting</legend>
+            <div>${dirs.map(([t, deg]) => html`<label><input type="radio" name="dir" value="${deg}"${t === '' ? ' checked' : ''}><span>${t || 'Vrij'}</span></label>`)}</div>
+          </fieldset>
+        </div>
+        <div data-for="loop">${seg('loopType', 'Over', { rcn: 'Fietsknooppunten', rwn: 'Wandelknooppunten', road: 'Gewone wegen' }, 'rcn')}</div>
+        <div data-for="nodes">${seg('net', 'Netwerk', networks, 'rcn')}</div>
+        ${seg('sport', 'Sport', sports, 'bike')}
+        ${seg('surface', 'Ondergrond', surfaces, 'mixed')}
+        <p class="small muted" id="surfaceHint">Gemengd: vooral verhard, soms een stuk onverhard. Offroad: ook zand-, grind- en bospaden.</p>
+
+        <form class="search" id="plansearch" role="search">
+          <input name="q" type="search" placeholder="Adres of plaats zoeken" autocomplete="off" aria-label="Adres of plaats zoeken" enterkeyhint="search">
+          <button type="submit">Zoek</button>
+        </form>
+        <ul class="results" id="planresults" hidden></ul>
+        <label data-for="nodes">Knooppunten na elkaar <span class="muted small">(of tik ze aan op de kaart)</span>
+          <input name="refs" placeholder="bv. 12 34 56 12" autocomplete="off" inputmode="numeric"></label>
+        <label>Naam (optioneel)<input name="name" maxlength="120" placeholder="Wordt automatisch ingevuld"></label>
+        <p class="muted small credits">Routes: eigen knooppuntennetwerk en openrouteservice. Kaart, knooppunten en adressen: OpenStreetMap.</p>
       </div>
-      <p class="small muted" id="surfaceHint">Gemengd: vooral verharde wegen, soms een stuk onverhard. Offroad: ook zand-, grind- en bospaden.</p>
-      <label data-for="nodes">Knooppunten na elkaar <span class="muted small">(typ ze, of tik ze aan op de kaart)</span>
-        <input name="refs" placeholder="bv. 12 34 56 12" autocomplete="off" inputmode="numeric"></label>
-      <label>Naam (optioneel)<input name="name" maxlength="120" placeholder="Wordt automatisch ingevuld"></label>
-      <p class="alarm" id="planerror" role="alert" hidden></p>
-      <button type="button" class="primary" id="plango">Plan route</button>
+      <div class="plan-bar">
+        <div class="planresult" id="planresult" hidden aria-live="polite">
+          <b id="planresname"></b>
+          <span class="stats-line" id="planresstats"></span>
+          <span class="small" id="planresnote" hidden></span>
+        </div>
+        <p class="alarm" id="planerror" role="alert" hidden></p>
+        <div class="plan-actions">
+          <button type="button" id="plango">Plan route</button>
+          <button type="button" class="primary" id="plansave" hidden>Route bewaren</button>
+        </div>
+      </div>
     </div>
-    <p class="muted small credits">Routes: openrouteservice. Knooppunten en adressen: OpenStreetMap (Overpass, Nominatim).</p>
     <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/plan.js"></script>` });
 }
 

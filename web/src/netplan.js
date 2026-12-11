@@ -70,6 +70,16 @@ export async function planOnNetwork({ net, stops, profile }) {
   return { points, distanceM: lengthOf(out), refs: await refsOnPath(net, verts), offNetwork };
 }
 
+/**
+ * Direction of a round trip (radians): the chosen heading in degrees, a little different per
+ * seed so "another loop" varies; without a heading the seed picks the direction.
+ */
+export function loopHeading(heading, seed = 0) {
+  const h = Number(heading);
+  if (heading !== null && heading !== '' && Number.isFinite(h)) return ((h + (((seed % 5) + 5) % 5 - 2) * 12) * Math.PI) / 180;
+  return (((seed * 137) % 360) * Math.PI) / 180;
+}
+
 function offset([lat, lon], d, bearing) {
   const dLat = (d * Math.cos(bearing)) / 111320;
   const dLon = (d * Math.sin(bearing)) / (111320 * Math.cos(lat * Math.PI / 180));
@@ -81,12 +91,12 @@ function offset([lat, lon], d, bearing) {
  * circle through the start (direction from seed), joins them over the network while avoiding
  * links already ridden, and corrects the circle when the length is off. Null without a copy.
  */
-export async function planNetworkLoop({ net, start, km, seed = 0, profile }) {
+export async function planNetworkLoop({ net, start, km, seed = 0, heading = null, profile }) {
   if (!NETWORKS[net]) throw new PlanError('Onbekend netwerk.');
   const s0 = [+start?.[0], +start?.[1]];
   if (!Number.isFinite(s0[0]) || !Number.isFinite(s0[1])) throw new PlanError('Kies een vertrekpunt.');
   const target = Math.min(Math.max(Number(km) || 0, 3), net === 'rwn' ? 60 : 150) * 1000;
-  const heading = ((seed * 137) % 360) * Math.PI / 180;
+  const dir = loopHeading(heading, seed);
   let radius = target / (2 * Math.PI * 1.25);
   const maxR = target / 4;
   const bigBox = boxAround([offset(s0, maxR * 2.2, 0), offset(s0, maxR * 2.2, Math.PI), offset(s0, maxR * 2.2, Math.PI / 2), offset(s0, maxR * 2.2, -Math.PI / 2)], 0.01);
@@ -104,9 +114,9 @@ export async function planNetworkLoop({ net, start, km, seed = 0, profile }) {
 
   let best = null;
   for (let attempt = 0; attempt < 4; attempt++) {
-    const center = offset(s0, radius, heading);
+    const center = offset(s0, radius, dir);
     const n = Math.min(Math.max(Math.round(target / 4000), 3), 12);
-    const back = heading + Math.PI;
+    const back = dir + Math.PI;
     const picks = [home.v];
     for (let i = 1; i < n; i++) {
       const p = offset(center, radius, back + (2 * Math.PI * i) / n);

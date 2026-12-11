@@ -14,7 +14,7 @@ import { lineChart, barChart } from './charts.js';
 import { localNodes, replaceNodes, routeNodes } from './nodes.js';
 import { storeLinks, commitLinks, linesInBox } from './network.js';
 import { planOnNetwork, planNetworkLoop } from './netplan.js';
-import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, planRoute, planNodeLoop, networkNodes, plannerConfigured, searchAddress } from './planner.js';
+import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, planRoute, planNodeLoop, planDirectedLoop, networkNodes, plannerConfigured, searchAddress } from './planner.js';
 
 export const app = new Hono();
 const SPORT_KEYS = ['cycling', 'running', 'walking'];
@@ -367,15 +367,19 @@ web.post('/plannen', async (c) => {
     const net = NETWORKS[b.net] ? b.net : 'rcn';
     const netProfile = profileFor(net === 'rwn' ? 'walk' : (b.sport === 'ebike' ? 'ebike' : 'bike'), surface);
     // Junction routes follow the official links when the own copy covers the area.
+    // Departure direction of a round trip in degrees (0 = north), or null to let the seed choose.
+    const heading = b.heading === null || b.heading === undefined || b.heading === '' ? null : Number(b.heading);
     let plan = null;
     if (mode === 'nodes') plan = await planOnNetwork({ net, stops: b.points, profile: netProfile });
-    else if (nodeLoop) plan = await planNetworkLoop({ net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, profile: netProfile });
+    else if (nodeLoop) plan = await planNetworkLoop({ net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, heading, profile: netProfile });
     const wanted = mode === 'nodes' || nodeLoop;
     if (!plan) {
       if (!plannerConfigured()) throw new PlanError('De routeplanner is nog niet ingesteld (ORS_API_KEY ontbreekt).');
       plan = nodeLoop
-        ? await planNodeLoop({ net: b.net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, surface })
-        : await planRoute({ profile, points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed: Number(b.seed) || 0 });
+        ? await planNodeLoop({ net: b.net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, heading, surface })
+        : mode === 'loop' && Number.isFinite(heading)
+          ? await planDirectedLoop({ profile, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, heading, seed: Number(b.seed) || 0 })
+          : await planRoute({ profile, points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed: Number(b.seed) || 0 });
     }
     const rawRefs = plan.refs || (Array.isArray(b.refs) ? b.refs.map((r) => String(r).slice(0, 8)).slice(0, 50) : []);
     const refs = rawRefs.filter((r, i) => r !== rawRefs[i - 1]);   // 04-04 when two junctions share a number
