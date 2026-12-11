@@ -75,3 +75,10 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 - Bewaard als route met één punt. Op de telefoon volgt `TargetNavigator` het doel: richting en afstand in vogelvlucht, `turnDir = 2` zegt de watch dat het een doel is.
 - Watch: het kompasvak toont een lime pijl naar het doel en de afstand erboven; zonder kompas noord-boven ("N UP"). Vakken heten TARGET / TO TARGET, bij aankomst ARRIVED.
 - Adres zoeken werkt in alle modi: in "Naar punt" voegt het een punt toe, in "Rondrit" zet het het vertrekpunt.
+
+## UX-nazicht (december 2026)
+
+- Planner: vier modus-tegels (2 × 2 op de gsm) met een korte uitleg; daaronder zoeken, de kaart, en pas dan de opties.
+- Alles wat je aantikt is minstens 44 px hoog (terug-links, filters, "Wissen", uitklapvakken, kaartzoom).
+- Uitklapvakken krijgen een eigen pijltje dat draait; geen beweging bij "minder beweging".
+- Android: tandwiel als vectoricoon met de naam "Instellingen" voor schermlezers; tikfeedback (ripple) op alle knoppen en rijen; actieve tab gemeld als geselecteerd; scherm verwijderen vraagt bevestiging; namen in het schermvoorbeeld krimpen tot ze passen; met een schermlezer vraagt het voorbeeld welk vak je wilt wijzigen.

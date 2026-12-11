@@ -46,6 +46,7 @@ class SettingsActivity : AppCompatActivity() {
             val (row, views) = Ui.statusRow(this)
             views.first.text = label
             row.setOnClickListener { onClick() }
+            row.foreground = Ui.ripple()
             page.addView(row)
             page.addView(Ui.divider(this))
             rows[key] = views

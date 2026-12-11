@@ -73,10 +73,12 @@ class WatchScreensActivity : AppCompatActivity() {
         screens.pages.forEachIndexed { i, p ->
             list.addView(Ui.spacer(this, 12))
             list.addView(Ui.title(this, "Scherm ${i + 1}"))
-            list.addView(PagePreview(this, p, screens.light) { box -> pickField(i, box) })
+            list.addView(PagePreview(this, p, screens.light) { box -> if (box >= 0) pickField(i, box) else pickBox(i) })
             list.addView(Ui.button(this, "Indeling: ${WatchScreens.layout(p.layout).name} ›") { pickLayout(i) })
             if (screens.pages.size > 1) list.addView(Ui.button(this, "Scherm ${i + 1} verwijderen") {
-                save(screens.copy(pages = screens.pages.filterIndexed { k, _ -> k != i }))
+                AlertDialog.Builder(this).setMessage("Scherm ${i + 1} verwijderen?")
+                    .setPositiveButton("Verwijderen") { _, _ -> save(screens.copy(pages = screens.pages.filterIndexed { k, _ -> k != i })) }
+                    .setNegativeButton("Annuleren", null).show()
             })
         }
         list.addView(Ui.spacer(this, 12))
@@ -91,6 +93,14 @@ class WatchScreensActivity : AppCompatActivity() {
         list.addView(Ui.button(this, "Opnieuw naar de watch sturen") {
             send(this); Toast.makeText(this, "Verstuurd. Open de app op de watch als hij dicht is.", Toast.LENGTH_SHORT).show()
         })
+    }
+
+    private fun pickBox(page: Int) {
+        val p = screens.pages[page]
+        val n = WatchScreens.layout(p.layout).boxes.size
+        val items = (0 until n).map { "Vak ${it + 1}: " + WatchScreens.field(p.fields.getOrElse(it) { 0 }).name }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Welk vak?").setItems(items) { _, which -> pickField(page, which) }
+            .setNegativeButton("Annuleren", null).show()
     }
 
     private fun pickField(page: Int, box: Int) {
@@ -131,7 +141,8 @@ class WatchScreensActivity : AppCompatActivity() {
 
         init {
             layoutParams = LinearLayout.LayoutParams(wPx, hPx).apply { bottomMargin = Ui.dp(c, 12) }
-            contentDescription = "Voorbeeld van het scherm"
+            contentDescription = "Voorbeeld: " + boxes.indices.joinToString(", ") { "vak ${it + 1} " + WatchScreens.field(page.fields.getOrElse(it) { 0 }).name } +
+                ". Tik een vak aan om het te wijzigen."
             isClickable = true
         }
 
@@ -150,7 +161,10 @@ class WatchScreensActivity : AppCompatActivity() {
                 p.color = if (f.id == 0) dim else fg
                 p.isFakeBoldText = true
                 p.textAlign = Paint.Align.CENTER
+                // Shrink long names (e.g. "Volgende afslag") so they stay inside small boxes.
                 p.textSize = 14 * s
+                val room = r.width() - 12 * s
+                if (p.measureText(f.name) > room) p.textSize = maxOf(9 * s, p.textSize * room / p.measureText(f.name))
                 canvas.drawText(f.name, r.centerX(), r.centerY() + 5 * s, p)
                 p.textSize = 10 * s; p.color = dim; p.textAlign = Paint.Align.LEFT
                 canvas.drawText("${i + 1}", r.left + 5 * s, r.top + 13 * s, p)
@@ -165,11 +179,18 @@ class WatchScreensActivity : AppCompatActivity() {
                 val s = width / 200f
                 val x = e.x / s; val y = e.y / s
                 val i = boxes.indexOfFirst { x >= it[0] && x < it[0] + it[2] && y >= it[1] && y < it[1] + it[3] }
-                if (i >= 0) { performClick(); onBox(i) }
+                if (i >= 0) { touching = true; performClick(); touching = false; onBox(i) }
             }
             return true
         }
 
-        override fun performClick(): Boolean { super.performClick(); return true }
+        private var touching = false
+
+        // Screen reader double-tap (no touch position): ask which box.
+        override fun performClick(): Boolean {
+            super.performClick()
+            if (!touching) onBox(-1)
+            return true
+        }
     }
 }

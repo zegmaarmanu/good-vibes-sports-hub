@@ -52,6 +52,11 @@ object Ui {
 
     fun dp(c: Context, v: Int) = (v * c.resources.displayMetrics.density).toInt()
 
+    /** Touch feedback for custom buttons and rows (drawn on top, layout unchanged). */
+    fun ripple() = android.graphics.drawable.RippleDrawable(
+        android.content.res.ColorStateList.valueOf(if (isLight) 0x33000000 else 0x40FFFFFF), null,
+        android.graphics.drawable.ColorDrawable(Color.WHITE))
+
     fun page(c: Context) = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(PAPER)
@@ -80,6 +85,13 @@ object Ui {
         textSize = 18f
         setTypeface(Typeface.DEFAULT, Typeface.BOLD)
         minHeight = dp(c, 60)
+        foreground = ripple()
+        isClickable = true
+        accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info); info.className = android.widget.Button::class.java.name
+            }
+        }
         setTextColor(if (primary) Color.BLACK else INK)
         background = GradientDrawable().apply {
             cornerRadius = dp(c, 6).toFloat()

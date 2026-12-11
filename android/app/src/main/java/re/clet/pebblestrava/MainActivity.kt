@@ -94,6 +94,16 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(Ui.MUTED)
                 minHeight = Ui.dp(this@MainActivity, 60)
                 setOnClickListener { onClick() }
+                foreground = Ui.ripple()
+                if (key == "gear") {
+                    // A vector gear with a spoken name instead of the "⚙" character.
+                    text = ""
+                    contentDescription = "Instellingen"
+                    val icon = androidx.core.content.ContextCompat.getDrawable(this@MainActivity, R.drawable.ic_settings)!!.mutate()
+                    icon.setTint(Ui.MUTED)
+                    setCompoundDrawablesWithIntrinsicBounds(null, icon, null, null)
+                    setPadding(0, Ui.dp(this@MainActivity, 16), 0, 0)
+                }
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, if (key == "gear") 0.6f else 1f)
             }
             tabs[key] = t
@@ -175,6 +185,7 @@ class MainActivity : AppCompatActivity() {
         for ((k, t) in tabs) {
             val on = k == key
             t.setTextColor(if (on) Ui.INK else Ui.MUTED)
+            t.isSelected = on   // TalkBack: "selected"
             t.background = if (on) android.graphics.drawable.LayerDrawable(arrayOf(
                 android.graphics.drawable.ColorDrawable(Ui.ACCENT_INK))).apply {
                 setLayerInset(0, Ui.dp(this@MainActivity, 18), 0, Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 56))
