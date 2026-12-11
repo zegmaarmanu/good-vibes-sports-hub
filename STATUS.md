@@ -33,6 +33,10 @@ Op 2026-12-11 besliste Manu dat dit project samengaat met het cockpitproject "Pe
 - **Webapp sport.zegmaarmanu.be** (map `web/`, commit `6d0a0bf`): Node 22 + Hono + PostgreSQL. Overzicht per week, maand en jaar, ritten met kaart, hoogte, snelheid, hartslag en hartslagzones, GPX-import en -export, routes importeren, telefoon koppelen (`gvsports://pair`), instellingen. De app stuurt ritten na afloop automatisch door. 9 tests (ook tegen echte PostgreSQL), schermen gecontroleerd op telefoon- en desktopbreedte.
 - **Online op Coolify** (2026-12-11): project "Good Vibes Sports HUB" met PostgreSQL `sports-hub-db` en app `sports-hub-web` (Dockerfile uit `/web`). Live op https://sport.zegmaarmanu.be (DNS bij Hostinger, Let's Encrypt-certificaat). Wachtwoorden staan alleen in Coolify en in `~/claude-code/.secrets/sports-hub/` op de NAS.
 - **Routekaartje en nieuwe kleuren** (commit `93cc837`, v2.3.0-beta.1, nog niet op de watch getest): de telefoon stuurt het routestuk rond de rijder mee (`NAV_PATH`, tot 40 punten van 120 m achter tot 500 m voor je). De watch tekent het als dikke limoen lijn, gedraaid met de kijkrichting, met een wit driehoekje voor jou en een klein kompas naar het noorden. Watch, app en site zijn nu zwart, wit en limoengroen (`#AAFF00`); geen rood of oranje meer.
+- **v2.5.0-beta.1** (commit `1b9eb77`, nog niet getest op watch en telefoon):
+  - **Routes plannen** op de site en in de app (Routes › Route plannen): naar een punt, rondje van X km, knooppunten (fiets/wandel). Zes soorten route. openrouteservice (sleutel `ORS_API_KEY` op de server, **nog niet ingesteld**) en Overpass voor de knooppunten.
+  - **Start op de watch** op een routepagina in de app: route ophalen, actief zetten, app op de watch openen.
+  - **Watch-schermen zelf indelen** (app: ⚙ › Watch-schermen indelen): tot 5 schermen, 7 indelingen, 11 waarden, donker/licht. Vervangt de voorstellen A–D en het aparte navigatievenster; DOWN = volgend scherm.
 - **App = dezelfde schermen als de site** (commit `62d7380`, v2.4.0-beta.1, nog niet op de telefoon getest): tabs Overzicht, Ritten, Routes tonen sport.zegmaarmanu.be in de app (WebView, inloggen met de sleutel van de telefoon via `/app-login`, zonder webmenu). ⚙ = native instellingen met de vroegere startpagina, Weergave en de ritten/routes op de telefoon. Op een routepagina: **Volg op de watch** (`gvsports://follow`).
 - **Licht/donker** in app en site: Donker (standaard), Licht, Zoals het toestel; ◐ in het webmenu.
 - **Voorstellen cijferscherm watch** (A snelheid groot, B vier vakken, C rijen, D één focuswaarde; donker en licht) naar Manu gestuurd, wacht op zijn keuze.
@@ -48,8 +52,8 @@ Op 2026-12-11 besliste Manu dat dit project samengaat met het cockpitproject "Pe
 
 Zie [ROADMAP.md](ROADMAP.md). Kort:
 
-1. **Keuze cijferscherm watch** (Manu: A, B, C of D) en dan bouwen, met licht/donker op de watch.
-2. **Testen**: v2.3.0 op de watch (routekaartje) en v2.4.0 op de telefoon (tabs, Volg op de watch, licht/donker).
+1. **Sleutel openrouteservice** (Manu maakt ze aan), daarna `ORS_API_KEY` in Coolify zetten.
+2. **Testen** v2.5.0 op watch en telefoon: watch-schermen, plannen, Start op de watch.
 3. **Fase 4 en 5 als webpagina's**: route maken op een OSM-kaart met BRouter, en de knooppuntenmodus.
 
 ## Genomen beslissingen
