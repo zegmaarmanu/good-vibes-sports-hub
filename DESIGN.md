@@ -82,3 +82,9 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 - Alles wat je aantikt is minstens 44 px hoog (terug-links, filters, "Wissen", uitklapvakken, kaartzoom).
 - Uitklapvakken krijgen een eigen pijltje dat draait; geen beweging bij "minder beweging".
 - Android: tandwiel als vectoricoon met de naam "Instellingen" voor schermlezers; tikfeedback (ripple) op alle knoppen en rijen; actieve tab gemeld als geselecteerd; scherm verwijderen vraagt bevestiging; namen in het schermvoorbeeld krimpen tot ze passen; met een schermlezer vraagt het voorbeeld welk vak je wilt wijzigen.
+
+## Routes kiezen op de watch
+
+- Sportscherm: UP/DOWN kiest de sport, onder de sport staat in grijs de route die de rit volgt.
+- SELECT opent de lijst "ROUTE" als de telefoon bewaarde routes heeft: eerst "No route", dan de routes (naam, km of "Target - compass"). De laatst gekozen route staat geselecteerd; geselecteerde rij limoen met zwarte tekst. SELECT start de rit met die route.
+- Zonder bewaarde routes (of als de telefoon nog niet antwoordde) start SELECT meteen, zoals vroeger.

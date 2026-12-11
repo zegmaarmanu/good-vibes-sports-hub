@@ -33,6 +33,16 @@ class PebbleMessenger(context: Context) {
         }
     }
 
+    /** The saved routes for the watch's route menu, see WatchRoutes. */
+    fun sendRoutes(routes: String) {
+        scope.launch {
+            val result = sender.sendDataToPebble(Constants.APP_UUID, mapOf(
+                Constants.KEY_ROUTES.toUInt() to PebbleDictionaryItem.Text(routes),
+            ))
+            Log.d(TAG, "sendRoutes ${routes.length} chars result=$result")
+        }
+    }
+
     fun sendGpsFix(hasFix: Boolean) {
         scope.launch {
             val result = sender.sendDataToPebble(Constants.APP_UUID, mapOf(
@@ -77,7 +87,7 @@ class PebbleMessenger(context: Context) {
     // Response to CMD_STATUS — lets the watch restore an in-progress workout
     // (started, then left running in the background) when the app reopens.
     fun sendStatus(state: Int, sport: Int, elapsedS: Int, distanceM: Int, speedCms: Int, hrBpm: Int, hasFix: Boolean,
-                   screens: ByteArray? = null) {
+                   screens: ByteArray? = null, routes: String? = null) {
         scope.launch {
             val dict = mutableMapOf<UInt, PebbleDictionaryItem>(
                 Constants.KEY_STATUS_STATE.toUInt()   to PebbleDictionaryItem.Int8(state.toByte()),
@@ -85,6 +95,7 @@ class PebbleMessenger(context: Context) {
             )
             // Ride screens travel with the status answer: the watch has just started and listens.
             if (screens != null) dict[Constants.KEY_SCREENS.toUInt()] = PebbleDictionaryItem.Bytes(screens)
+            if (routes != null) dict[Constants.KEY_ROUTES.toUInt()] = PebbleDictionaryItem.Text(routes)
             if (state != Constants.STATUS_NONE) {
                 dict[Constants.KEY_CMD_SPORT.toUInt()]    = PebbleDictionaryItem.Int8(sport.toByte())
                 dict[Constants.KEY_GPS_DISTANCE.toUInt()] = PebbleDictionaryItem.Int32(distanceM)

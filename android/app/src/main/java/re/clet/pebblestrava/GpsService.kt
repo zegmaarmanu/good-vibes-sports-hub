@@ -61,6 +61,7 @@ class GpsService : Service() {
         const val EXTRA_GPS_ACCURACY       = "gps_accuracy"
         const val EXTRA_UNITS              = "units"
         const val EXTRA_DOWNLOAD_SUBFOLDER = "download_subfolder"
+        const val EXTRA_ROUTE_PICK         = "route_pick"
 
         // Mirrors the instance-level workout state so PebbleListenerService (a separate
         // Service instance, same process) can decide whether to keep this service alive
@@ -201,6 +202,11 @@ class GpsService : Service() {
                 if (accVal == 15 || accVal == 25 || accVal == 50) gpsAccuracy = accVal.toFloat()
                 val unitsVal = intent.getIntExtra(EXTRA_UNITS, -1)
                 if (unitsVal == 0 || unitsVal == 1) imperial = (unitsVal == 1)
+                // Route chosen in the watch's route menu ("" = ride without a route).
+                if (cmdAction == Constants.CMD_START) intent.getStringExtra(EXTRA_ROUTE_PICK)?.let { pick ->
+                    val id = if (pick.isNotEmpty() && RouteStore(this).load(pick) != null) pick else ""
+                    prefs().edit().putString(Constants.PREF_ACTIVE_ROUTE, id).apply()
+                }
                 handleCmd(cmdAction, sportVal)
             }
             val hr = intent.getIntExtra(EXTRA_HR_BPM, 0)
@@ -432,7 +438,9 @@ class GpsService : Service() {
                     hrBpm     = lastHr,
                     hasFix    = lastGpsFix ?: false,
                     screens   = WatchScreensActivity.load(this).toBytes(),
+                    routes    = watchRoutes(),
                 )
+                syncNewRoutes()
                 // The watch app was (re)opened: resend the route name with the next guidance.
                 navNameSent = false
             }
@@ -440,6 +448,35 @@ class GpsService : Service() {
     }
 
     // === Route following ===
+
+    private fun watchRoutes(): String = WatchRoutes.encode(
+        WatchRoutes.fromStore(RouteStore(this).list()),
+        prefs().getString(Constants.PREF_ACTIVE_ROUTE, "") ?: "")
+
+    @Volatile private var routeSyncing = false
+
+    /**
+     * Fetches routes saved on the site that the phone does not have yet, so they show up
+     * in the watch's route menu. Sends the new list to the watch when something was added.
+     */
+    private fun syncNewRoutes() {
+        if (routeSyncing) return
+        val server = ServerClient(this)
+        if (!server.isPaired) return
+        routeSyncing = true
+        Thread {
+            try {
+                val have = RouteStore(this).list().map { it.remoteId }.toSet()
+                val added = server.listRoutes().filter { it.id !in have }
+                    .count { server.downloadRoute(it.id, it.name) != null }
+                if (added > 0) messenger.sendRoutes(watchRoutes())
+            } catch (e: Exception) {
+                Log.w(TAG, "route sync failed: ${e.message}")
+            } finally {
+                routeSyncing = false
+            }
+        }.start()
+    }
 
     /** Loads the route picked in the app (RoutesActivity), if any. */
     private fun loadActiveRoute() {

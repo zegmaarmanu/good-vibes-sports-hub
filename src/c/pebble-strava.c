@@ -140,6 +140,19 @@ static int  s_nav_course    = -1;    // GPS course from the phone, -1 = unknown 
 static int  s_compass_deg   = -1;    // heading the watch top points to, -1 = no usable compass
 static bool s_compass_on    = false;
 static char s_nav_name[25]  = "";
+
+// Saved routes from the phone (message ROUTES), for the route menu before a ride.
+#define ROUTES_MAX 10
+typedef struct { char id[16]; char name[48]; int16_t km10; } RouteItem;  // km10 -1 = target
+static RouteItem s_routes[ROUTES_MAX];
+static int   s_route_n      = 0;
+static bool  s_routes_known = false;   // false until the phone sent its list
+static char  s_route_active[16] = "";  // id of the route the phone follows, "" = none
+static bool  s_route_picked = false;   // send ROUTE_PICK with the next CMD_START
+static Window    *s_route_win;
+static MenuLayer *s_route_menu;
+static TextLayer *s_sel_route;
+static char s_sel_route_buf[56];
 static int16_t s_nav_path[NAV_PATH_MAX * 2];   // x east, y north, metres from the rider
 static int  s_nav_path_n    = 0;
 
@@ -168,6 +181,8 @@ static void start_timer(void);
 static void prv_next_page(void);
 static void prv_screens_apply(DictionaryIterator *iter);
 static void prv_nav_apply(DictionaryIterator *iter);
+static void prv_routes_apply(const char *text);
+static void prv_update_route_label(void);
 
 // === AppMessage ===
 
@@ -242,6 +257,9 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
 
   // Credential storage: JS sends creds after config save; watch persists them.
   // On fresh install, JS sends CRED_REQUEST and watch sends them back.
+  t = dict_find(iter, MESSAGE_KEY_ROUTES);
+  if (t && t->type == TUPLE_CSTRING) prv_routes_apply(t->value->cstring);
+
   t = dict_find(iter, MESSAGE_KEY_CRED_URL);
   if (t) persist_write_string(PERSIST_KEY_URL, t->value->cstring);
   t = dict_find(iter, MESSAGE_KEY_CRED_SECRET);
@@ -340,6 +358,7 @@ static void prv_send_cmd(int action) {
     dict_write_int8(iter, MESSAGE_KEY_CMD_SPORT,            (int8_t)s_sport);
     dict_write_int8(iter, MESSAGE_KEY_SETTINGS_GPS_ACCURACY,(int8_t)s_gps_accuracy);
     dict_write_int8(iter, MESSAGE_KEY_SETTINGS_UNITS,       s_imperial ? 1 : 0);
+    if (s_route_picked) dict_write_cstring(iter, MESSAGE_KEY_ROUTE_PICK, s_route_active);
   }
   app_message_outbox_send();
 }
@@ -544,6 +563,120 @@ static void prv_wk_click_config(void *ctx) {
   window_long_click_subscribe(BUTTON_ID_BACK, 2000, prv_wk_back_long, NULL);
 }
 
+// === Route menu ===
+// SELECT on the sport screen opens this list when the phone has saved routes:
+// "No route" first, then the routes (the one followed last is preselected).
+
+/** Copies at most n bytes of src (up to a tab or newline) without cutting a UTF-8 character. */
+static const char *prv_copy_field(char *dst, size_t size, const char *src) {
+  size_t i = 0;
+  while (src[i] && src[i] != '\t' && src[i] != '\n') i++;
+  size_t n = i < size - 1 ? i : size - 1;
+  while (n > 0 && n < i && ((uint8_t)src[n] & 0xC0) == 0x80) n--;  // back to a character start
+  memcpy(dst, src, n);
+  dst[n] = 0;
+  return src + i;
+}
+
+static void prv_routes_apply(const char *text) {
+  const char *p = prv_copy_field(s_route_active, sizeof(s_route_active), text);
+  if (*p == '\n') p++;
+  s_route_n = 0;
+  while (*p && s_route_n < ROUTES_MAX) {
+    RouteItem *r = &s_routes[s_route_n];
+    char num[8];
+    p = prv_copy_field(r->id, sizeof(r->id), p);   if (*p != '\t') break; p++;
+    p = prv_copy_field(num, sizeof(num), p);       if (*p != '\t') break; p++;
+    p = prv_copy_field(r->name, sizeof(r->name), p);
+    r->km10 = (int16_t)atoi(num);
+    if (r->id[0]) s_route_n++;
+    while (*p && *p != '\n') p++;
+    if (*p == '\n') p++;
+  }
+  s_routes_known = true;
+  prv_update_route_label();
+  if (s_route_menu) menu_layer_reload_data(s_route_menu);
+}
+
+static int prv_route_index(const char *id) {
+  for (int i = 0; i < s_route_n; i++) if (strcmp(s_routes[i].id, id) == 0) return i;
+  return -1;
+}
+
+static uint16_t prv_route_rows(MenuLayer *m, uint16_t section, void *ctx) { return s_route_n + 1; }
+
+static int16_t prv_route_header_h(MenuLayer *m, uint16_t section, void *ctx) { return 28; }
+
+static void prv_route_header(GContext *ctx, const Layer *cell, uint16_t section, void *data) {
+  GRect b = layer_get_bounds(cell);
+  graphics_context_set_text_color(ctx, C_DIM);
+  graphics_draw_text(ctx, "ROUTE", fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+                     GRect(0, 2, b.size.w, 24), GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentCenter, NULL);
+}
+
+static int16_t prv_route_row_h(MenuLayer *m, MenuIndex *idx, void *ctx) { return 52; }
+
+static void prv_route_row(GContext *ctx, const Layer *cell, MenuIndex *idx, void *data) {
+  static char sub[24];
+  if (idx->row == 0) {
+    menu_cell_basic_draw(ctx, cell, "No route", "Record only", NULL);
+    return;
+  }
+  RouteItem *r = &s_routes[idx->row - 1];
+  if (r->km10 < 0) snprintf(sub, sizeof(sub), "Target - compass");
+  else if (s_imperial) {
+    int mi10 = (r->km10 * 1000 + 804) / 1609;
+    snprintf(sub, sizeof(sub), "%d.%d mi", mi10 / 10, mi10 % 10);
+  } else snprintf(sub, sizeof(sub), "%d.%d km", r->km10 / 10, r->km10 % 10);
+  menu_cell_basic_draw(ctx, cell, r->name, sub, NULL);
+}
+
+static void prv_route_pick(MenuLayer *m, MenuIndex *idx, void *ctx) {
+  if (idx->row == 0) s_route_active[0] = 0;
+  else snprintf(s_route_active, sizeof(s_route_active), "%s", s_routes[idx->row - 1].id);
+  s_route_picked = true;
+  prv_update_route_label();
+  window_stack_remove(s_route_win, false);
+  action_start();
+}
+
+static void prv_route_load(Window *win) {
+  Layer *root = window_get_root_layer(win);
+  s_route_menu = menu_layer_create(layer_get_bounds(root));
+  menu_layer_set_callbacks(s_route_menu, NULL, (MenuLayerCallbacks){
+    .get_num_rows      = prv_route_rows,
+    .get_header_height = prv_route_header_h,
+    .draw_header       = prv_route_header,
+    .get_cell_height   = prv_route_row_h,
+    .draw_row          = prv_route_row,
+    .select_click      = prv_route_pick,
+  });
+  menu_layer_set_normal_colors(s_route_menu, C_BG, C_FG);
+  menu_layer_set_highlight_colors(s_route_menu, C_LIME, GColorBlack);
+  menu_layer_set_click_config_onto_window(s_route_menu, win);
+  int i = prv_route_index(s_route_active);
+  menu_layer_set_selected_index(s_route_menu, MenuIndex(0, i + 1), MenuRowAlignCenter, false);
+  layer_add_child(root, menu_layer_get_layer(s_route_menu));
+}
+
+static void prv_route_unload(Window *win) {
+  menu_layer_destroy(s_route_menu);
+  s_route_menu = NULL;
+}
+
+/** Route line on the sport screen: what the next ride will follow. */
+static void prv_update_route_label(void) {
+  if (!s_sel_route) return;
+  if (!s_routes_known || s_route_n == 0) {
+    text_layer_set_text(s_sel_route, "");
+    return;
+  }
+  int i = prv_route_index(s_route_active);
+  snprintf(s_sel_route_buf, sizeof(s_sel_route_buf), "%s", i >= 0 ? s_routes[i].name : "No route");
+  text_layer_set_text(s_sel_route, s_sel_route_buf);
+}
+
 // === Click handlers — Sport select window ===
 
 static void prv_update_sport_label(void) {
@@ -563,7 +696,10 @@ static void prv_sel_down(ClickRecognizerRef r, void *ctx) {
 }
 
 static void prv_sel_select(ClickRecognizerRef r, void *ctx) {
-  action_start();
+  // Saved routes: choose one first. Without a list (phone not answered yet) the phone
+  // keeps the route set in the app.
+  if (s_routes_known && s_route_n > 0) window_stack_push(s_route_win, true);
+  else { s_route_picked = false; action_start(); }
 }
 
 static void prv_sel_click_config(void *ctx) {
@@ -626,6 +762,16 @@ static void prv_select_load(Window *win) {
   text_layer_set_text_color(s_sel_sport, C_ACCENT);
   layer_add_child(root, text_layer_get_layer(s_sel_sport));
 
+  // Route the next ride follows (only when the phone has saved routes)
+  s_sel_route = text_layer_create(GRect(4, 134, w - 28, 24));
+  text_layer_set_text_alignment(s_sel_route, GTextAlignmentCenter);
+  text_layer_set_font(s_sel_route, fonts_get_system_font(FONT_KEY_GOTHIC_18));
+  text_layer_set_overflow_mode(s_sel_route, GTextOverflowModeTrailingEllipsis);
+  text_layer_set_background_color(s_sel_route, GColorClear);
+  text_layer_set_text_color(s_sel_route, C_DIM);
+  layer_add_child(root, text_layer_get_layer(s_sel_route));
+  prv_update_route_label();
+
   // HRM + GPS status — bottom of screen, dimmed
   s_sel_gps = text_layer_create(GRect(0, 196, w, 18));
   prv_update_gps_label();
@@ -663,6 +809,8 @@ static void prv_select_load(Window *win) {
 static void prv_select_unload(Window *win) {
   text_layer_destroy(s_sel_title);
   text_layer_destroy(s_sel_sport);
+  text_layer_destroy(s_sel_route);
+  s_sel_route = NULL;
   text_layer_destroy(s_sel_gps);
   text_layer_destroy(s_sel_up_hint);
   text_layer_destroy(s_sel_sel_hint);
@@ -1406,6 +1554,13 @@ static void prv_init(void) {
     .unload = prv_select_unload,
   });
 
+  s_route_win = window_create();
+  window_set_background_color(s_route_win, C_BG);
+  window_set_window_handlers(s_route_win, (WindowHandlers){
+    .load   = prv_route_load,
+    .unload = prv_route_unload,
+  });
+
   s_workout_win = window_create();
   window_set_background_color(s_workout_win, C_BG);
   window_set_click_config_provider(s_workout_win, prv_wk_click_config);
@@ -1416,7 +1571,7 @@ static void prv_init(void) {
     .unload    = prv_workout_unload,
   });
 
-  app_message_open(512, 512);
+  app_message_open(1024, 512);   // inbox: status answer with screens and the route list
   app_message_register_inbox_received(prv_inbox_received);
 
   window_stack_push(s_select_win, false);
@@ -1454,6 +1609,7 @@ static void prv_deinit(void) {
   stop_timer();
   if (s_upload_done_timer) { app_timer_cancel(s_upload_done_timer); s_upload_done_timer = NULL; }
   window_destroy(s_select_win);
+  window_destroy(s_route_win);
   window_destroy(s_workout_win);
   prv_compass_stop();
   fonts_unload_custom_font(s_icon_font_14);

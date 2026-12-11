@@ -1,7 +1,7 @@
 {
   "name": "good-vibes-sports-hub",
   "author": "clet",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "keywords": ["pebble-app"],
   "private": true,
   "dependencies": {},
@@ -60,7 +60,9 @@
       "NAV_OFF_DIST",
       "NAV_ROUTE_NAME",
       "NAV_PATH",
-      "SCREENS"
+      "SCREENS",
+      "ROUTES",
+      "ROUTE_PICK"
     ],
     "resources": {
       "media": [

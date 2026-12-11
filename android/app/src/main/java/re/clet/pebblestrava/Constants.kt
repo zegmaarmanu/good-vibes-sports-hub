@@ -37,6 +37,8 @@ object Constants {
     const val KEY_NAV_ROUTE_NAME                    = 10028
     const val KEY_NAV_PATH                          = 10029   // bytes: route piece around the rider
     const val KEY_SCREENS                           = 10030   // bytes: ride screens, see WatchScreens
+    const val KEY_ROUTES                            = 10031   // string: saved routes, see WatchRoutes
+    const val KEY_ROUTE_PICK                        = 10032   // string: route id chosen on the watch, "" = none
 
     // NAV_STATE values (phone -> watch)
     const val NAV_NONE      = 0   // no route active

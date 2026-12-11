@@ -37,6 +37,9 @@ class PebbleListenerService : BasePebbleListenerService() {
                 getInt(data, Constants.KEY_SETTINGS_GPS_ACCURACY)?.let { acc ->
                     putExtra(GpsService.EXTRA_GPS_ACCURACY, acc)
                 }
+                getText(data, Constants.KEY_ROUTE_PICK)?.let { r ->
+                    putExtra(GpsService.EXTRA_ROUTE_PICK, r)
+                }
                 getInt(data, Constants.KEY_SETTINGS_UNITS)?.let { u ->
                     putExtra(GpsService.EXTRA_UNITS, u)
                 }
