@@ -83,6 +83,7 @@ object Constants {
     const val PREF_ACTIVE_ROUTE         = "active_route_id"      // id of the route to follow, "" = none
     const val PREF_SERVER_URL           = "server_url"           // e.g. https://sport.zegmaarmanu.be
     const val PREF_SERVER_TOKEN         = "server_token"         // API token from the web app
+    const val PREF_THEME                = "theme"                // dark | light | auto
 
     const val NOTIF_CHANNEL_ID = "gps_tracking"
     const val NOTIF_ID         = 1

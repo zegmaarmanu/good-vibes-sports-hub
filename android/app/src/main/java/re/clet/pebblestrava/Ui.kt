@@ -11,15 +11,44 @@ import android.widget.TextView
 
 /**
  * Design tokens and small view builders, following DESIGN.md:
- * white on black, one lime accent, big numbers, big tap targets.
+ * black, white and one lime accent (dark by default, light inverts), big numbers, big tap targets.
  */
 object Ui {
-    val INK    = Color.parseColor("#FFFFFF")   // text
-    val PAPER  = Color.parseColor("#000000")   // background
-    val MUTED  = Color.parseColor("#A8A8A8")
-    val LINE   = Color.parseColor("#333333")
-    val ACCENT = Color.parseColor("#AAFF00")   // lime
-    val ALARM  = ACCENT                         // only black, white and lime
+    val LIME = Color.parseColor("#AAFF00")
+    val ACCENT = LIME                       // fills (black text on it)
+
+    // Set by apply() for the chosen theme. Dark is the default; light inverts it.
+    var INK    = Color.WHITE                // text
+    var PAPER  = Color.BLACK                // background
+    var MUTED  = Color.parseColor("#A8A8A8")
+    var LINE   = Color.parseColor("#333333")
+    var ACCENT_INK = LIME                   // accent as text or line: lime on black, black on white
+    var isLight = false
+
+    val THEMES = linkedMapOf("dark" to "Donker", "light" to "Licht", "auto" to "Zoals het toestel")
+
+    fun theme(c: Context): String =
+        c.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE).getString(Constants.PREF_THEME, "dark") ?: "dark"
+
+    /** Call at the start of onCreate, before building views. */
+    fun apply(a: android.app.Activity) {
+        val t = theme(a)
+        val night = (a.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        isLight = t == "light" || (t == "auto" && !night)
+        INK = if (isLight) Color.BLACK else Color.WHITE
+        PAPER = if (isLight) Color.WHITE else Color.BLACK
+        MUTED = Color.parseColor(if (isLight) "#555555" else "#A8A8A8")
+        LINE = Color.parseColor(if (isLight) "#D4D4D4" else "#333333")
+        ACCENT_INK = if (isLight) Color.BLACK else LIME
+        a.window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(PAPER))
+        a.window.statusBarColor = PAPER
+        a.window.navigationBarColor = PAPER
+        androidx.core.view.WindowInsetsControllerCompat(a.window, a.window.decorView).apply {
+            isAppearanceLightStatusBars = isLight
+            isAppearanceLightNavigationBars = isLight
+        }
+    }
 
     fun dp(c: Context, v: Int) = (v * c.resources.displayMetrics.density).toInt()
 

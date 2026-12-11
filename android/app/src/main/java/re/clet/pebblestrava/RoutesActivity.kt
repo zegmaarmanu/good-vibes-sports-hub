@@ -30,6 +30,7 @@ class RoutesActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Ui.apply(this)
         store = RouteStore(this)
 
         val page = Ui.page(this)
@@ -91,7 +92,7 @@ class RoutesActivity : AppCompatActivity() {
             })
             row.addView(TextView(this).apply {
                 text = if (isActive) "${Ui.km(r.distanceM)}  ● volgen" else Ui.km(r.distanceM)
-                setTextColor(if (isActive) Ui.ACCENT else Ui.MUTED)
+                setTextColor(if (isActive) Ui.ACCENT_INK else Ui.MUTED)
                 textSize = 16f
                 setTypeface(Typeface.DEFAULT, Typeface.BOLD)
             })

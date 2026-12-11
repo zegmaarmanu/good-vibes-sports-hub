@@ -50,6 +50,17 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   // Phone API with the token.
   const auth = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
   assert.equal((await req('/api/ping', { headers: auth })).status, 200);
+
+  // The app's WebView logs in with the token and gets the page without the web menu.
+  const saved0 = cookie; cookie = '';
+  const al = await req('/app-login?next=/routes', { headers: { authorization: `Bearer ${token}` } });
+  assert.equal(al.status, 302); assert.equal(al.headers.get('location'), '/routes');
+  cookie = `${al.headers.get('set-cookie').split(';')[0]}; gvs_app=1`;
+  const inApp = await (await req('/routes')).text();
+  assert.match(inApp, /class="inapp"/); assert.doesNotMatch(inApp, /<nav class="top">/);
+  cookie = '';
+  assert.equal((await req('/app-login', { headers: { authorization: 'Bearer nope' } })).headers.get('location'), '/login');
+  cookie = saved0;
   const t0 = Date.UTC(2026, 11, 11, 9, 0, 0);
   const points = Array.from({ length: 120 }, (_, i) => [t0 + i * 1000, 51 + i * 5 / 111195, 4, 10]);
   const hr = points.map((p, i) => [p[0], 120 + (i % 20)]);
@@ -67,6 +78,17 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   assert.match(page, /Hartslag/);
   const home = await (await req('/')).text();
   assert.match(home, /Deze week/);
+
+  // Theme: dark by default, the switch sets a cookie and the page follows it.
+  assert.match(home, /data-theme="dark"/);
+  const sw = await req('/weergave', form({ theme: 'light', next: '/ritten', csrf: await csrfFrom('/') }));
+  assert.equal(sw.status, 302);
+  assert.equal(sw.headers.get('location'), '/ritten');
+  const themeCookie = sw.headers.get('set-cookie').split(';')[0];
+  assert.equal(themeCookie, 'gvs_theme=light');
+  const saved = cookie; cookie = `${cookie}; ${themeCookie}`;
+  assert.match(await (await req('/')).text(), /data-theme="light"/);
+  cookie = saved;
   const gpx = await (await req(`/ritten/${id}.gpx`)).text();
   assert.match(gpx, /<gpxtpx:hr>/);
 

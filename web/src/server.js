@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { bodyLimit } from 'hono/body-limit';
+import { getCookie, setCookie } from 'hono/cookie';
 import { secureHeaders } from 'hono/secure-headers';
 import { sql, migrate, getSetting, setSetting } from './db.js';
 import * as auth from './auth.js';
@@ -30,6 +31,14 @@ app.use('*', bodyLimit({ maxSize: 25 * 1024 * 1024, onError: (c) => c.text('Best
 app.use('/static/leaflet/*', serveStatic({ root: './node_modules/leaflet/dist', rewriteRequestPath: (p) => p.replace(/^\/static\/leaflet/, '') }));
 app.use('/static/*', serveStatic({ root: './public', rewriteRequestPath: (p) => p.replace(/^\/static/, '') }));
 
+// Theme (per device, in a cookie) and CSRF token for the layout.
+app.use('*', (c, next) => {
+  const t = getCookie(c, 'gvs_theme');
+  const theme = t === 'light' || t === 'auto' ? t : 'dark';
+  const app = getCookie(c, 'gvs_app') === '1';
+  return V.requestCtx.run({ theme, app, csrf: auth.hasSession(c) ? auth.csrfToken(c) : '', path: c.req.path }, next);
+});
+
 app.get('/healthz', async (c) => { await sql`SELECT 1`; return c.text('ok'); });
 
 const ip = (c) => (c.req.header('x-forwarded-for') || '').split(',')[0].trim() || 'local';
@@ -49,6 +58,19 @@ app.post('/login', async (c) => {
   auth.startSession(c);
   return c.redirect(next);
 });
+// The Android app opens the site in a WebView: its first request carries the phone's
+// bearer token, which starts a normal web session.
+app.get('/app-login', async (c) => {
+  if (!(await auth.tokenValid(c.req.header('authorization')))) return c.redirect('/login');
+  auth.startSession(c);
+  return c.redirect(safeNext(c.req.query('next')));
+});
+/** True when the elevations differ by at least 1 m (a GPX without elevation has all zeros). */
+function hasRelief(eles) {
+  let lo = Infinity, hi = -Infinity;
+  for (const e of eles) { if (e < lo) lo = e; if (e > hi) hi = e; }
+  return hi - lo >= 1;
+}
 function safeNext(n) { return typeof n === 'string' && /^\/(?!\/)/.test(n) ? n : '/'; }
 
 // === API for the phone (bearer token) ===
@@ -124,7 +146,7 @@ function defaultName(sport, t) {
 const web = new Hono();
 web.use('*', async (c, next) => {
   // Mounted at '/': let public paths through (they have their own handlers above).
-  if (/^\/(login|healthz|static\/|api\/)/.test(c.req.path)) return next();
+  if (/^\/(login|app-login|healthz|static\/|api\/)/.test(c.req.path)) return next();
   if (!auth.hasSession(c)) {
     if (c.req.method !== 'GET') return c.text('Niet ingelogd', 401);
     return c.redirect(`/login?next=${encodeURIComponent(c.req.path)}`);
@@ -205,7 +227,7 @@ web.get(`/ritten${idParam}`, async (c) => {
   const xs = s.series.dist.map((d) => d / 1000);
   const fmtKm = (x) => `${Math.round(x * 10) / 10}`;
   const charts = [
-    lineChart({ xs, ys: a.points.map((p) => p[3]), title: 'Hoogte', unit: 'm', fmtX: fmtKm, fill: true }),
+    hasRelief(a.points.map((p) => p[3])) ? lineChart({ xs, ys: a.points.map((p) => p[3]), title: 'Hoogte', unit: 'm', fmtX: fmtKm, fill: true }) : '',
     lineChart({ xs, ys: s.series.speed.map((v) => v * 3.6), title: 'Snelheid', unit: 'km/u', fmtX: fmtKm }),
     a.hr.length ? lineChart({ xs, ys: hrPerPoint(a.points, a.hr), title: 'Hartslag', unit: 'bpm', fmtX: fmtKm, accent: true }) : '',
   ].filter(Boolean).map(String);
@@ -261,7 +283,9 @@ web.get(`/routes${idParam}`, async (c) => {
   if (!r) return c.html(V.notFoundPage(true), 404);
   const xs = [0];
   for (let i = 1; i < r.points.length; i++) xs.push(xs[i - 1] + routeLength([r.points[i - 1], r.points[i]]) / 1000);
-  const chart = lineChart({ xs, ys: r.points.map((p) => p[2]), title: 'Hoogte', unit: 'm', fmtX: (x) => `${Math.round(x * 10) / 10}`, fill: true });
+  // No elevation in the GPX (all the same): leave the chart out.
+  const eles = r.points.map((p) => p[2]);
+  const chart = !hasRelief(eles) ? '' : lineChart({ xs, ys: eles, title: 'Hoogte', unit: 'm', fmtX: (x) => `${Math.round(x * 10) / 10}`, fill: true });
   return c.html(V.routePage({ r, chart: String(chart), geo: geoOf(r.points.map((p) => [p[0], p[1]])), csrf: csrf(c) }));
 });
 
@@ -293,6 +317,12 @@ web.post('/koppel', async (c) => {
   return c.html(V.pairPage({ link, token, csrf: csrf(c) }));
 });
 
+web.post('/weergave', (c) => {
+  const body = c.get('body') || {};
+  const theme = V.THEMES[body.theme] ? body.theme : 'dark';
+  setCookie(c, 'gvs_theme', theme, { path: '/', maxAge: 400 * 86400, sameSite: 'Lax', httpOnly: true, secure: process.env.NODE_ENV === 'production' });
+  return c.redirect(safeNext(body.next));
+});
 web.get('/instellingen', async (c) => {
   const tokens = await sql`SELECT id, name, created_at, last_used_at FROM api_tokens ORDER BY created_at DESC`;
   return c.html(V.settingsPage({ maxHr: await getSetting('maxHr', 190), tokens, csrf: csrf(c), saved: c.req.query('ok') }));

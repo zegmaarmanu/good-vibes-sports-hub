@@ -1,10 +1,13 @@
 /* Sports HUB — minimal, high contrast. Tokens from DESIGN.md. */
 :root {
-  /* Only black, white and lime. */
+  /* Only black, white and lime. Dark is the default; light inverts it.
+     --accent is for fills (black text on it); --accent-ink for text and lines. */
   --ink: #fff; --paper: #000; --muted: #a8a8a8; --line: #333;
-  --accent: #aaff00; --alarm: #aaff00; --soft: #161616;
+  --accent: #aaff00; --accent-ink: #aaff00; --alarm: #aaff00; --soft: #161616;
   color-scheme: dark;
 }
+:root[data-theme="light"] { --ink: #000; --paper: #fff; --muted: #555; --line: #d4d4d4; --accent: #aaff00; --accent-ink: #000; --alarm: #000; --soft: #f0f0f0; color-scheme: light; }
+@media (prefers-color-scheme: light) { :root[data-theme="auto"] { --ink: #000; --paper: #fff; --muted: #555; --line: #d4d4d4; --accent: #aaff00; --accent-ink: #000; --alarm: #000; --soft: #f0f0f0; color-scheme: light; } }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
@@ -24,7 +27,7 @@ p { margin: 0 0 12px; }
 /* Top navigation */
 nav.top { display: flex; gap: 4px; align-items: center; max-width: 960px; margin: 0 auto; padding: 8px 12px; border-bottom: 2px solid var(--ink); overflow-x: auto; }
 nav.top a { text-decoration: none; padding: 10px 10px; font-weight: 600; white-space: nowrap; border-bottom: 3px solid transparent; }
-nav.top a.on { border-bottom-color: var(--accent); }
+nav.top a.on { border-bottom-color: var(--accent-ink); }
 nav.top .brand { font-weight: 800; margin-right: auto; padding-left: 4px; }
 nav.top .gear { font-size: 20px; }
 nav.tabs { display: flex; gap: 6px; margin: 12px 0 4px; flex-wrap: wrap; }
@@ -58,7 +61,7 @@ details.box[open] > summary { margin-bottom: 12px; }
 label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
 input, select { font: inherit; color: var(--ink); background: var(--paper); border: 2px solid var(--ink); border-radius: 6px; padding: 12px; min-height: 52px; }
 input[type=file] { padding: 10px; }
-input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 2px; }
 button, .button { display: inline-flex; align-items: center; justify-content: center; font: inherit; font-weight: 700; font-size: 17px; min-height: 56px; padding: 0 22px; border-radius: 6px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); text-decoration: none; cursor: pointer; }
 button.primary, .button.primary { background: var(--accent); border-color: var(--accent); color: #000; }
 button.danger { border-color: var(--alarm); color: var(--alarm); margin-top: 12px; }
@@ -77,10 +80,10 @@ figure.chart svg { width: 100%; height: auto; display: block; overflow: visible;
 .chart .axis { fill: var(--muted); font-size: 13px; }
 .chart .ctitle { fill: var(--ink); font-size: 15px; font-weight: 700; }
 .chart .line { fill: none; stroke: var(--ink); stroke-width: 2.2; stroke-linejoin: round; }
-.chart .line.accent { stroke: var(--accent); }
+.chart .line.accent { stroke: var(--accent-ink); }
 .chart .area { fill: var(--soft); }
 .chart .bar { fill: var(--ink); }
-.chart .bar.accent { fill: var(--accent); }
+.chart .bar.accent { fill: var(--accent); stroke: var(--ink); stroke-width: 1.5; }
 
 /* Heart-rate zones: grey steps, the hardest zone in the accent colour */
 .zones .zone { display: grid; grid-template-columns: 36px 1fr 72px; gap: 10px; align-items: center; min-height: 34px; }
@@ -101,6 +104,17 @@ figure.chart svg { width: 100%; height: auto; display: block; overflow: visible;
 
 /* Map tiles in black and white, so the lime line stands out. */
 .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(0.85) contrast(1.1); }
-.leaflet-container { background: #000; }
-.leaflet-control-attribution { background: rgba(0,0,0,.7) !important; color: #a8a8a8; }
-.leaflet-control-attribution a { color: #fff !important; }
+.leaflet-container { background: var(--paper); }
+.leaflet-control-attribution { background: var(--paper) !important; color: var(--muted); opacity: .85; }
+.leaflet-control-attribution a { color: var(--ink) !important; }
+:root[data-theme="light"] .leaflet-tile-pane { filter: grayscale(1) contrast(1.05); }
+@media (prefers-color-scheme: light) { :root[data-theme="auto"] .leaflet-tile-pane { filter: grayscale(1) contrast(1.05); } }
+
+/* Theme switch in the menu, and the choice buttons in settings. */
+nav.top .themeform { margin: 0; }
+nav.top .themebtn { min-height: 44px; padding: 0 10px; border: 0; background: none; color: var(--ink); font-size: 20px; }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.choices form { margin: 0; }
+
+/* Inside the Android app: no web menu (the app has tabs), a little more room on top. */
+body.inapp main { padding-top: 12px; }

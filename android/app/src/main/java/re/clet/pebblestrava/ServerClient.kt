@@ -32,7 +32,7 @@ class ServerClient(private val context: Context) {
     private fun prefs() = context.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
 
     val serverUrl: String get() = (prefs().getString(Constants.PREF_SERVER_URL, "") ?: "").trimEnd('/')
-    private val token: String get() = prefs().getString(Constants.PREF_SERVER_TOKEN, "") ?: ""
+    val token: String get() = prefs().getString(Constants.PREF_SERVER_TOKEN, "") ?: ""
     val isPaired: Boolean get() = serverUrl.isNotEmpty() && token.isNotEmpty()
 
     fun pair(server: String, token: String) {
@@ -132,21 +132,19 @@ class ServerClient(private val context: Context) {
         }
     }
 
-    /** Downloads all server routes into the local RouteStore. Returns how many. */
-    fun downloadRoutes(): Int {
-        val routes = RouteStore(context)
-        var n = 0
-        for (r in listRoutes()) {
-            val (code, text) = request("GET", "/api/routes/${r.id}")
-            if (code != 200) continue
-            val o = JSONObject(text)
-            val arr = o.getJSONArray("points")
-            val pts = (0 until arr.length()).map {
-                val p = arr.getJSONArray(it)
-                Navigator.GeoPoint(p.getDouble(0), p.getDouble(1), p.optDouble(2, 0.0))
-            }
-            if (pts.size >= 2) { routes.save(o.optString("name", r.name), pts, r.id); n++ }
+    /** Downloads one server route into the local RouteStore (replaces an older copy). */
+    fun downloadRoute(id: String, fallbackName: String = "Route"): RouteStore.Route? {
+        val (code, text) = request("GET", "/api/routes/$id")
+        if (code != 200) return null
+        val o = JSONObject(text)
+        val arr = o.getJSONArray("points")
+        val pts = (0 until arr.length()).map {
+            val p = arr.getJSONArray(it)
+            Navigator.GeoPoint(p.getDouble(0), p.getDouble(1), p.optDouble(2, 0.0))
         }
-        return n
+        return if (pts.size >= 2) RouteStore(context).save(o.optString("name", fallbackName), pts, id) else null
     }
+
+    /** Downloads all server routes into the local RouteStore. Returns how many. */
+    fun downloadRoutes(): Int = listRoutes().count { downloadRoute(it.id, it.name) != null }
 }

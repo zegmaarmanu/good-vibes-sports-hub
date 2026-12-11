@@ -1,195 +1,271 @@
 package re.clet.pebblestrava
 
-import android.Manifest
+import android.annotation.SuppressLint
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.graphics.Typeface
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
-import android.os.PowerManager
-import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 
 /**
- * Start screen: a short status list (each row says what to do when something is
- * missing) and two big buttons, Rides and Routes. See DESIGN.md.
+ * Start screen: the same screens as sport.zegmaarmanu.be (Overview, Rides, Routes),
+ * shown from the site in a WebView, with native tabs at the bottom. The gear tab opens
+ * the native settings. Recording and following a route stay native (they must work
+ * offline). Also handles the pairing link gvsports://pair from the site.
  */
 class MainActivity : AppCompatActivity() {
 
     companion object {
-        private const val REQ_PERMS = 1001
         const val DEFAULT_SERVER = "https://sport.zegmaarmanu.be"
+        const val EXTRA_PATH = "path"
     }
 
     private lateinit var server: ServerClient
-    private val rows = mutableMapOf<String, Pair<TextView, TextView>>()
-    private var serverOnline: Boolean? = null
+    private lateinit var web: WebView
+    private lateinit var offline: LinearLayout
+    private val tabs = mutableMapOf<String, TextView>()
+    private var loadedTheme = ""
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
 
+    private val pickFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res.resultCode, res.data))
+        fileCallback = null
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Ui.apply(this)
         server = ServerClient(this)
 
-        val page = Ui.page(this)
-        page.addView(Ui.title(this, "Sports HUB"))
-        page.addView(Ui.hint(this, "Start een rit op je Pebble. Hier zie je of alles klaarstaat."))
-
-        fun addRow(key: String, label: String, onClick: () -> Unit) {
-            val (row, views) = Ui.statusRow(this)
-            views.first.text = label
-            row.setOnClickListener { onClick() }
-            page.addView(row)
-            page.addView(Ui.divider(this))
-            rows[key] = views
-        }
-        addRow("watch", "Watch-app") { }
-        addRow("location", "Locatie") { if (!allPermissionsGranted()) requestPermissions() else openAppSettings() }
-        addRow("battery", "Batterij") {
-            if (!isBatteryOptimizationExempted()) startActivity(
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(Uri.parse("package:$packageName")))
-        }
-        addRow("server", "Online") {
-            if (!server.isPaired) {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$DEFAULT_SERVER/koppel")))
-            } else {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(server.serverUrl)))
-            }
-        }
-        addRow("route", "Route") { startActivity(Intent(this, RoutesActivity::class.java)) }
-
-        page.addView(Ui.spacer(this, 24))
-        page.addView(Ui.button(this, "Ritten", primary = true) {
-            startActivity(Intent(this, RidesActivity::class.java))
-        })
-        page.addView(Ui.button(this, "Routes") {
-            startActivity(Intent(this, RoutesActivity::class.java))
-        })
-
-        setContentView(ScrollView(this).apply {
+        web = WebView(this).apply {
+            settings.javaScriptEnabled = true      // the site's own scripts (map, confirm dialogs)
+            settings.domStorageEnabled = true
             setBackgroundColor(Ui.PAPER)
-            addView(page, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT))
+            webViewClient = Client()
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(v: WebView, cb: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
+                    fileCallback?.onReceiveValue(null)
+                    fileCallback = cb
+                    return try { pickFile.launch(p.createIntent()); true } catch (_: Exception) { fileCallback = null; false }
+                }
+            }
+            setDownloadListener { url, ua, disposition, mime, _ -> download(url, ua, disposition, mime) }
+        }
+        offline = Ui.page(this).apply { visibility = View.GONE }
+
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Ui.PAPER)
+        }
+        fun tab(key: String, label: String, onClick: () -> Unit) {
+            val t = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                textSize = 15f
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(Ui.MUTED)
+                minHeight = Ui.dp(this@MainActivity, 60)
+                setOnClickListener { onClick() }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, if (key == "gear") 0.6f else 1f)
+            }
+            tabs[key] = t
+            bar.addView(t)
+        }
+        tab("home", "Overzicht") { open("/") }
+        tab("ritten", "Ritten") { open("/ritten") }
+        tab("routes", "Routes") { open("/routes") }
+        tab("gear", "⚙") { startActivity(Intent(this, SettingsActivity::class.java)) }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Ui.PAPER)
+            addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(offline, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(Ui.divider(this@MainActivity))
+            addView(bar)
+        }
+        setContentView(root)
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (web.canGoBack()) web.goBack() else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
+            }
         })
 
-        handlePairIntent(intent)
+        if (!handleIntent(intent)) start(intent?.getStringExtra(EXTRA_PATH) ?: "/")
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handlePairIntent(intent)
-    }
-
-    /** gvsports://pair?server=https://sport.zegmaarmanu.be&token=... (from the web app). */
-    private fun handlePairIntent(intent: Intent?) {
-        val data = intent?.data ?: return
-        if (data.scheme != "gvsports" || data.host != "pair") return
-        val url = data.getQueryParameter("server") ?: DEFAULT_SERVER
-        val token = data.getQueryParameter("token") ?: return
-        if (!url.startsWith("https://") && !url.startsWith("http://")) return
-        server.pair(url, token)
-        serverOnline = null
-        Toast.makeText(this, "Gekoppeld met $url", Toast.LENGTH_LONG).show()
-        refreshServer()
+        if (!handleIntent(intent)) intent.getStringExtra(EXTRA_PATH)?.let { open(it) }
     }
 
     override fun onResume() {
         super.onResume()
-        // The GPS service itself is started by the watch app (PebbleListenerService.onAppOpened).
-        updateUi()
-        refreshServer()
-    }
-
-    /** Checks the server and uploads rides that are still waiting, off the main thread. */
-    private fun refreshServer() {
-        if (!server.isPaired) { updateUi(); return }
-        Thread {
-            val ok = server.ping()
-            val n = if (ok) try { server.syncRides() } catch (_: Exception) { 0 } else 0
-            Handler(Looper.getMainLooper()).post {
-                serverOnline = ok
-                updateUi()
-                if (n > 0) Toast.makeText(this, "$n rit(ten) online gezet", Toast.LENGTH_SHORT).show()
+        // Theme changed in the settings: rebuild with the new colours.
+        if (loadedTheme.isNotEmpty() && loadedTheme != Ui.theme(this)) { recreate(); return }
+        if (!server.isPaired) showNotPaired()
+        // Upload rides that are still waiting (also done after each ride).
+        if (server.isPaired) Thread {
+            val n = try { server.syncRides() } catch (_: Exception) { 0 }
+            if (n > 0) Handler(Looper.getMainLooper()).post {
+                Toast.makeText(this, "$n rit(ten) online gezet", Toast.LENGTH_SHORT).show()
+                web.reload()
             }
         }.start()
     }
 
-    private fun set(key: String, ok: Boolean, text: String) {
-        rows[key]?.second?.apply {
-            this.text = text
-            setTextColor(if (ok) Ui.INK else Ui.ACCENT)
+    /** First load: log in with the phone's key, set theme and "in the app" cookies. */
+    private fun start(path: String) {
+        loadedTheme = Ui.theme(this)
+        if (!server.isPaired) { showNotPaired(); return }
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        cm.setCookie(server.serverUrl, "gvs_theme=${Ui.theme(this)}; path=/")
+        cm.setCookie(server.serverUrl, "gvs_app=1; path=/")
+        cm.flush()
+        showWeb()
+        web.loadUrl("${server.serverUrl}/app-login?next=${Uri.encode(path)}",
+            mapOf("Authorization" to "Bearer ${server.token}"))
+        markTab(path)
+    }
+
+    private fun open(path: String) {
+        if (!server.isPaired) { showNotPaired(); return }
+        showWeb()
+        web.loadUrl(server.serverUrl + path)
+        markTab(path)
+    }
+
+    private fun markTab(path: String) {
+        val key = when {
+            path.startsWith("/ritten") -> "ritten"
+            path.startsWith("/routes") -> "routes"
+            path == "/" || path.isEmpty() -> "home"
+            else -> ""
+        }
+        for ((k, t) in tabs) {
+            val on = k == key
+            t.setTextColor(if (on) Ui.INK else Ui.MUTED)
+            t.background = if (on) android.graphics.drawable.LayerDrawable(arrayOf(
+                android.graphics.drawable.ColorDrawable(Ui.ACCENT_INK))).apply {
+                setLayerInset(0, Ui.dp(this@MainActivity, 18), 0, Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 56))
+            } else null
         }
     }
 
-    private fun updateUi() {
-        val watchOpen = prefs().getLong(Constants.PREF_LAST_APP_OPENED, 0L) > 0L
-        set("watch", watchOpen,
-            when {
-                !isCoreAppInstalled() -> "Pebble-app ontbreekt"
-                watchOpen -> "open ✓"
-                else -> "open hem op de watch"
-            })
-        set("location", allPermissionsGranted(), if (allPermissionsGranted()) "✓" else "Toestaan ›")
-        set("battery", isBatteryOptimizationExempted(),
-            if (isBatteryOptimizationExempted()) "✓" else "Uitzetten ›")
-        set("server", server.isPaired && serverOnline != false, when {
-            !server.isPaired -> "Koppelen ›"
-            serverOnline == null -> "…"
-            serverOnline == true -> "✓"
-            else -> "geen verbinding"
-        })
-        val routeId = prefs().getString(Constants.PREF_ACTIVE_ROUTE, "") ?: ""
-        val route = if (routeId.isEmpty()) null else RouteStore(this).load(routeId)
-        set("route", true, route?.name?.take(22) ?: "geen ›")
+    private fun showWeb() { web.visibility = View.VISIBLE; offline.visibility = View.GONE }
+
+    private fun showMessage(title: String, text: String, buttons: List<Pair<String, () -> Unit>>) {
+        web.visibility = View.GONE
+        offline.visibility = View.VISIBLE
+        offline.removeAllViews()
+        offline.addView(Ui.title(this, title))
+        offline.addView(Ui.hint(this, text))
+        buttons.forEachIndexed { i, (label, action) -> offline.addView(Ui.button(this, label, primary = i == 0, onClick = action)) }
     }
 
-    // === Checks ===
+    private fun showNotPaired() = showMessage("Sports HUB",
+        "Koppel deze telefoon met sport.zegmaarmanu.be om je ritten, routes en totalen te zien.",
+        listOf(
+            "Koppelen" to { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$DEFAULT_SERVER/koppel"))) },
+            "Ritten op deze telefoon" to { startActivity(Intent(this, RidesActivity::class.java)) },
+        ))
 
-    private fun isBatteryOptimizationExempted(): Boolean =
-        (getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
+    private fun showOffline() = showMessage("Geen verbinding",
+        "sport.zegmaarmanu.be is niet bereikbaar. Je ritten blijven op de telefoon en gaan later online.",
+        listOf(
+            "Opnieuw proberen" to { showWeb(); web.reload() },
+            "Ritten op deze telefoon" to { startActivity(Intent(this, RidesActivity::class.java)) },
+            "Routes op deze telefoon" to { startActivity(Intent(this, RoutesActivity::class.java)) },
+        ))
 
-    private fun isCoreAppInstalled(): Boolean = try {
-        packageManager.getPackageInfo("coredevices.coreapp", 0); true
-    } catch (e: PackageManager.NameNotFoundException) { false }
-
-    private fun allPermissionsGranted(): Boolean {
-        fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
-        val fine = granted(Manifest.permission.ACCESS_FINE_LOCATION)
-        val background = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-        val notif = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || granted(Manifest.permission.POST_NOTIFICATIONS)
-        return fine && background && notif
+    /** gvsports://pair (from /koppel) and gvsports://follow?id= (button on a route page). */
+    private fun handleIntent(intent: Intent?): Boolean {
+        val data = intent?.data ?: return false
+        return handleAppLink(data)
     }
 
-    private fun requestPermissions() {
-        val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) perms.add(Manifest.permission.POST_NOTIFICATIONS)
-        ActivityCompat.requestPermissions(this, perms.toTypedArray(), REQ_PERMS)
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, results)
-        if (requestCode == REQ_PERMS) {
-            val fineGranted = results.getOrNull(0) == PackageManager.PERMISSION_GRANTED
-            if (fineGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ActivityCompat.requestPermissions(this,
-                    arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), REQ_PERMS + 1)
+    private fun handleAppLink(data: Uri): Boolean {
+        if (data.scheme != "gvsports") return false
+        when (data.host) {
+            "pair" -> {
+                val url = data.getQueryParameter("server") ?: DEFAULT_SERVER
+                val token = data.getQueryParameter("token") ?: return true
+                if (!url.startsWith("https://") && !url.startsWith("http://")) return true
+                server.pair(url, token)
+                Toast.makeText(this, "Gekoppeld met $url", Toast.LENGTH_LONG).show()
+                start("/")
+            }
+            "follow" -> {
+                val id = data.getQueryParameter("id")?.takeIf { it.all(Char::isDigit) } ?: return true
+                Thread {
+                    val r = try { server.downloadRoute(id) } catch (_: Exception) { null }
+                    Handler(Looper.getMainLooper()).post {
+                        if (r == null) {
+                            Toast.makeText(this, "Route ophalen lukte niet", Toast.LENGTH_LONG).show()
+                        } else {
+                            getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE).edit()
+                                .putString(Constants.PREF_ACTIVE_ROUTE, r.id).apply()
+                            Toast.makeText(this, "Je watch volgt nu: ${r.name}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.start()
             }
         }
-        updateUi()
+        return true
     }
 
-    private fun openAppSettings() {
-        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-            data = Uri.fromParts("package", packageName, null)
-        })
+    private fun download(url: String, ua: String, disposition: String?, mime: String?) {
+        val name = URLUtil.guessFileName(url, disposition, mime)
+        val req = DownloadManager.Request(Uri.parse(url))
+            .addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url) ?: "")
+            .addRequestHeader("User-Agent", ua)
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+        (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+        Toast.makeText(this, "$name wordt gedownload", Toast.LENGTH_SHORT).show()
     }
 
-    private fun prefs() = getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
+    private inner class Client : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val uri = request.url
+            if (uri.scheme == "gvsports") return handleAppLink(uri)
+            val host = Uri.parse(server.serverUrl).host
+            if (uri.host == host) return false
+            startActivity(Intent(Intent.ACTION_VIEW, uri))   // other sites open in the browser
+            return true
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            markTab(Uri.parse(url).path ?: "")
+            // Session gone (e.g. phone unpaired on the site): log in again with the key.
+            if (Uri.parse(url).path == "/login" && server.isPaired) start("/")
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame) showOffline()
+        }
+    }
 }

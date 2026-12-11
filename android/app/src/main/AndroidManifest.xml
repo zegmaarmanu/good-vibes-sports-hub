@@ -44,6 +44,11 @@
         </activity>
 
         <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:label="Instellingen" />
+
+        <activity
             android:name=".RidesActivity"
             android:exported="false"
             android:label="Ritten" />

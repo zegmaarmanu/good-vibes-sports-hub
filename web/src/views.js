@@ -1,4 +1,9 @@
 // HTML views. The `html` tag escapes every value unless it is wrapped in raw().
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+/** Per request: { theme: 'dark'|'light'|'auto', csrf, path, app } (app = shown inside the Android app). Set by a middleware in server.js. */
+export const requestCtx = new AsyncLocalStorage();
+export const THEMES = { dark: 'Donker', light: 'Licht', auto: 'Zoals het toestel' };
 
 class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
 export const raw = (s) => new Raw(String(s));
@@ -35,21 +40,31 @@ export const tempo = (sport, ms) => (sport === 'cycling' ? speed(ms) : pace(ms))
 // === Layout ===
 
 export function layout({ title, active = '', body, loggedIn = true }) {
-  const nav = loggedIn ? html`<nav class="top">
+  const rc = requestCtx.getStore() || {};
+  const theme = THEMES[rc.theme] ? rc.theme : 'dark';
+  // Quick switch in the menu: dark <-> light (the setting also offers "like the device").
+  const other = theme === 'light' ? 'dark' : 'light';
+  const toggle = loggedIn && rc.csrf ? html`<form method="post" action="/weergave" class="themeform">
+      <input type="hidden" name="csrf" value="${rc.csrf}"><input type="hidden" name="theme" value="${other}">
+      <input type="hidden" name="next" value="${rc.path || '/'}">
+      <button class="themebtn" aria-label="${other === 'light' ? 'Lichte weergave' : 'Donkere weergave'}" title="Licht / donker">◐</button></form>` : '';
+  // In the Android app the tabs are native, so the web menu is left out.
+  const nav = loggedIn && !rc.app ? html`<nav class="top">
     <a href="/" class="brand">Sports HUB</a>
     <a href="/" class="${active === 'home' ? 'on' : ''}">Overzicht</a>
     <a href="/ritten" class="${active === 'ritten' ? 'on' : ''}">Ritten</a>
     <a href="/routes" class="${active === 'routes' ? 'on' : ''}">Routes</a>
+    ${toggle}
     <a href="/instellingen" class="${active === 'instellingen' ? 'on' : ''} gear" aria-label="Instellingen">⚙</a>
   </nav>` : '';
-  return `<!doctype html>${html`<html lang="nl"><head>
+  return `<!doctype html>${html`<html lang="nl" data-theme="${theme}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>${title} · Sports HUB</title>
 <link rel="stylesheet" href="/static/app.css">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <script src="/static/app.js" defer></script>
-</head><body>${nav}<main>${body}</main></body></html>`}`;
+</head><body class="${rc.app ? 'inapp' : ''}">${nav}<main>${body}</main></body></html>`}`;
 }
 
 const stat = (value, label) => html`<div class="stat"><b>${value}</b><span>${label}</span></div>`;
@@ -179,6 +194,7 @@ export function routePage({ r, chart, geo, csrf }) {
     <div class="stats big">${stat(km(r.distance_m), 'afstand')}${stat(`${Math.round(r.ascent_m)} m`, 'stijgen')}</div>
     ${raw(chart)}
     <div class="actions">
+      ${(requestCtx.getStore() || {}).app ? html`<a class="button primary" href="gvsports://follow?id=${r.id}">Volg op de watch</a>` : ''}
       <a class="button" href="/routes/${r.id}.gpx">GPX downloaden</a>
       <details class="box"><summary>Naam wijzigen of verwijderen</summary>
         <form method="post" action="/routes/${r.id}/naam" class="stack">
@@ -215,10 +231,18 @@ export function pairPage({ link, token, csrf }) {
 }
 
 export function settingsPage({ maxHr, tokens, csrf, saved }) {
+  const rc = requestCtx.getStore() || {};
+  const current = rc.theme || 'dark';
   return layout({
     title: 'Instellingen', active: 'instellingen', body: html`
     <h1>Instellingen</h1>
     ${saved ? html`<p class="ok">Opgeslagen.</p>` : ''}
+    ${rc.app ? '' : html`<h2>Weergave</h2>
+    <div class="choices">${Object.entries(THEMES).map(([k, label]) => html`<form method="post" action="/weergave">
+      <input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="theme" value="${k}">
+      <input type="hidden" name="next" value="/instellingen">
+      <button class="${k === current ? 'primary' : ''}" aria-pressed="${k === current ? 'true' : 'false'}">${label}</button></form>`)}</div>`}
+    <h2>Hartslag</h2>
     <form method="post" action="/instellingen" class="box stack">
       <input type="hidden" name="csrf" value="${csrf}">
       <label>Maximale hartslag <span class="muted small">(voor de hartslagzones)</span>

@@ -8,7 +8,7 @@ Doel: **minimalistisch, hoog contrast, heel bruikbaar en makkelijk in gebruik**,
 
 1. **Eén ding per scherm.** Elk scherm heeft één hoofdactie of één hoofdgegeven. Geen menu's in menu's.
 2. **Cijfers eerst.** Waarden zijn groot en vet; labels zijn klein of weg als de eenheid al zegt wat het is (`24.3 km/h`, `142 bpm`).
-3. **Contrast boven kleur.** Wit op zwart, overal. Kleur draagt nooit alleen betekenis.
+3. **Contrast boven kleur.** Standaard wit op zwart; **licht** keert dat om (zwart op wit), te kiezen in de instellingen van app en site (Donker / Licht / Zoals het toestel) en met ◐ in het webmenu. Kleur draagt nooit alleen betekenis.
 4. **Drie kleuren: zwart, wit, limoengroen.** Limoen `#AAFF00` voor de hoofdactie, de belangrijkste waarde, de route en alarm. Geen rood of oranje; alarm herken je aan een limoen balk plus trillen. Grijs enkel voor hulptekst.
 5. **Groot aantikken.** Tikvlakken minstens 56 px hoog in app en web; knoppen over de volle breedte op de telefoon.
 6. **Rust.** Geen schaduwen, verlopen of decoratie. Dunne lijnen (1 px, donkergrijs `#333333`) om te scheiden, veel ruimte.
@@ -22,7 +22,10 @@ Doel: **minimalistisch, hoog contrast, heel bruikbaar en makkelijk in gebruik**,
 | `paper` | `#000000` | achtergrond |
 | `muted` | `#A8A8A8` | labels, hulptekst |
 | `line` | `#333333` | scheidingslijnen |
-| `accent` | `#AAFF00` | hoofdactie, kerngegeven, route, alarm (tekst erop zwart) |
+| `accent` | `#AAFF00` | vlakken: hoofdactie, kerngegeven, route, alarm (tekst erop zwart) |
+| `accent-ink` | `#AAFF00` donker / `#000000` licht | accent als tekst of lijn (limoen op wit is onleesbaar) |
+
+Licht: `ink` `#000`, `paper` `#FFF`, `muted` `#555`, `line` `#D4D4D4`; het accent blijft een limoen **vlak** met zwarte tekst.
 
 Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColorSpringBud` (limoen accent), `GColorLightGray` (labels, knophints), `GColorDarkGray` (uitgeschakeld).
 
@@ -46,7 +49,9 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 
 ## Android-app
 
-- Startscherm: één grote knop voor de belangrijkste stap (bv. toestemming geven, of "Ritten"), daaronder een korte statuslijst (watch, GPS, server) met ✓ of een actie.
+- Dezelfde schermen als de site: onderaan tabs **Overzicht · Ritten · Routes · ⚙**. De drie eerste tonen sport.zegmaarmanu.be in de app (zonder webmenu), zodat app en web altijd gelijk zijn. Op een routepagina staat in de app een knop **Volg op de watch**.
+- ⚙ Instellingen (native): statuslijst (watch, locatie, batterij, online, route) met ✓ of een actie, Weergave, en "Op deze telefoon": ritten en routes die ook zonder internet werken.
+- Geen internet: een melding met knoppen naar de ritten en routes op de telefoon.
 - Lijsten: één regel per item met datum, sport en de twee belangrijkste cijfers. Tik = openen, lang drukken = verwijderen (met bevestiging).
 
 ## Web (sport.zegmaarmanu.be)
