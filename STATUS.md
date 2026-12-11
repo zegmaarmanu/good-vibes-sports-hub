@@ -33,18 +33,18 @@ Op 2026-12-11 besliste Manu dat dit project samengaat met het cockpitproject "Pe
 ## Deels gebouwd
 
 - De opnamekant is door Manu op zijn echte watch en telefoon getest en werkt (bevestigd 2026-12-11).
-- Fase 2 is gebouwd en de unit-tests slagen, maar ze is nog niet getest met een echte rit. Ritten van vóór deze versie staan niet in de lijst (enkel in `Downloads/`).
-- Het kompas van de echte PT2 is nog niet getest: Manu moet de kompastest op zijn watch draaien.
+- Fase 2 en de kompastest zijn door Manu getest met pre-release v2.1.0-beta.1 en werken (2026-12-11). Ritten van vóór fase 2 staan niet in de lijst (enkel in `Downloads/`). De ijktijd van het kompas en de afwijking t.o.v. een telefoonkompas zijn niet apart gemeten.
 
 ## Ontbreekt nog om het doel te halen
 
 Zie [ROADMAP.md](ROADMAP.md) voor de volledige fasering. Kort:
 
-1. **Fase 2 testen:** een echte rit opnemen, de rit in "My rides" terugvinden en de GPX delen.
-2. **Kompastest op de PT2:** werkt het kompas, hoe snel is het geijkt, en klopt het met een telefoonkompas?
-3. **Fase 3:** GPX-route importeren en volgen op de watch (richtingspijl, afstand, trillen bij afwijken), wisselen tussen statistieken en navigatie. De keuze tussen kompas en GPS-koers hangt af van de kompastest.
-4. **Fase 4:** route maken op een OSM-kaart met BRouter (online plannen).
-5. **Fase 5:** knooppuntenmodus voor wandelen en fietsen (OSM `rwn_ref`/`rcn_ref`).
+1. **Fase 3:** GPX-route importeren en volgen op de watch (richtingspijl, afstand, trillen bij afwijken), wisselen tussen statistieken en navigatie. De keuze tussen kompas en GPS-koers hangt af van de kompastest.
+2. **Nieuw ontwerp:** minimalistisch, hoog contrast, makkelijk in gebruik, voor watch, app en web. Eerst richtlijnen en schetsen.
+3. **Fase 6: webapp op sport.zegmaarmanu.be** met server, database en login; de app synchroniseert ritten; dashboard met ritten, hartslag en totalen; routes importeren en opvragen.
+4. **Fase 4 en 5 als webpagina's** (ook in de app): route maken op een OSM-kaart met BRouter, en de knooppuntenmodus.
+
+Open vragen voor Manu: CC-Q-194 (stack en hosting van de webapp, rood), CC-Q-195 (routeplanner één keer als webpagina), CC-Q-196 (volgorde).
 
 ## Genomen beslissingen
 
@@ -58,6 +58,7 @@ Zie [ROADMAP.md](ROADMAP.md) voor de volledige fasering. Kort:
 - **Geen GPS via de Pebble-app (PebbleKit JS)**: die stopt als de watchapp sluit, en upstream vond de GPS daarin onbetrouwbaar op Android (commits `9554efd`, `405608b`).
 - **De Strava-companion uitbreiden** tot de sport-app, niet de Brein-app (Manu, 2026-12-11).
 - **Online plannen, offline volgen** voor routes en knooppunten (Manu, 2026-12-11).
+- **Alles ook via sport.zegmaarmanu.be, en een nieuw ontwerp** (minimalistisch, hoog contrast, makkelijk in gebruik) (Manu, 2026-12-11).
 - **Naam: Good Vibes Sports HUB** (Manu, 2026-12-11). Enkel de zichtbare naam is veranderd; de watch-UUID en de Android-package `re.clet.pebblestrava` blijven, zodat de nieuwe versie over de geïnstalleerde app heen installeert.
 
 ## Onzeker

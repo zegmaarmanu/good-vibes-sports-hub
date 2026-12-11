@@ -43,6 +43,43 @@ Eén app, twee delen:
 - Knooppunten aantikken op de kaart of nummers intypen (bv. 12 → 34 → 56); BRouter routeert tussen opeenvolgende knooppunten en verkiest het netwerk.
 - Watch toont tijdens het volgen het volgende knooppuntnummer groot in beeld.
 
+## Uitbreiding 2026-12-11: webapp en nieuw ontwerp
+
+Manu, 2026-12-11: alles moet ook bereikbaar zijn via **sport.zegmaarmanu.be**: routes maken, opvragen en importeren, en alle gegevens bekijken (ritten, sportactiviteiten, hartslag…). Daarnaast krijgt de app een nieuwe look: **minimalistisch, hoog contrast, heel bruikbaar en makkelijk in gebruik**.
+
+### Hoe het in elkaar past (voorstel)
+
+```
+Watch (C)  ⇄ Bluetooth ⇄  Android-app  ⇄ internet ⇄  sport.zegmaarmanu.be
+opnemen, navigeren         GPS, opslag, sync           webapp + API + database
+```
+
+- **De server wordt de centrale opslag.** De telefoon blijft tijdens een rit de bron (werkt zonder bereik, zoals nu) en synchroniseert na de rit: punten, hartslag, sport, duur. Routes leven op de server; de telefoon haalt ze op en bewaart ze offline voor de watch.
+- **De routeplanner bouwen we één keer, als webpagina.** De Android-app toont dezelfde planner (WebView, ingelogd). Zo bestaan fase 4 en 5 niet twee keer (Kotlin én web) en zien app en site er hetzelfde uit. Opnemen, ritten bewaren en de watch-verbinding blijven native in de app.
+- **Privé.** Ritten tonen waar Manu woont en traint: alles achter een login, gehost in de EU (Hetzner/Coolify, zoals de andere projecten). De telefoon praat met de API via een eigen token.
+
+### Fase 6: webapp en sync (nieuw)
+- Server: API + database op Coolify, domein sport.zegmaarmanu.be, login.
+- Android: ritten na afloop uploaden (ook de ritten die al op de telefoon staan), opnieuw proberen als er geen bereik is.
+- Web: overzicht van alle ritten; per rit kaart, hoogteprofiel, snelheid en hartslag over tijd, hartslagzones; totalen per week/maand en per sport. GPX downloaden.
+- Web: routes importeren (GPX) en opvragen; de telefoon haalt routes op voor de watch.
+
+### Fase 4 en 5 verschuiven naar de webapp
+Route maken op de OSM-kaart (BRouter) en de knooppuntenmodus worden webpagina's op sport.zegmaarmanu.be, die ook in de Android-app openen.
+
+### Ontwerp: minimalistisch en hoog contrast
+- Eén ontwerptaal voor watch, app en site: zwart op wit (of omgekeerd), één accentkleur, grote cijfers, weinig tekst, grote tikvlakken.
+- Watch: maximaal 3 waarden per scherm, leesbaar in volle zon en tijdens het fietsen; knoppen hebben op elk scherm dezelfde rol.
+- App en site: één duidelijke hoofdactie per scherm (bv. "Start", "Plan route"), geen menu's in menu's.
+- Eerst ontwerprichtlijnen en schermschetsen ter goedkeuring door Manu, daarna bouwen.
+
+### Voorgestelde volgorde
+1. Fase 3: route volgen op de watch (GPX-import op de telefoon, zoals gepland). Die is onafhankelijk van de server.
+2. Ontwerprichtlijnen + schetsen (watch, app, web), goedkeuring door Manu.
+3. Fase 6: server, sync en het web-dashboard voor ritten, meteen in het nieuwe ontwerp.
+4. Routeplanner (fase 4) en knooppunten (fase 5) als webpagina's, ook in de app.
+5. Watch en Android-app herstijlen volgens de richtlijnen.
+
 ## Risico's en open punten
 - **Publieke servers:** brouter.de, Overpass en OSM-kaarttegels hebben een fair-use-beleid. Voor persoonlijk gebruik volstaat dat; bij intensief gebruik een eigen BRouter-instantie of een betaalde tegelprovider.
 - **Geheugen op de watch:** ~120 KB vrij. Een route van 500 punten is ~4 KB; dat past ruim.
