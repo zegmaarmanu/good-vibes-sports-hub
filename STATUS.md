@@ -49,6 +49,8 @@ Zie [ROADMAP.md](ROADMAP.md). Kort:
 
 ## Genomen beslissingen
 
+- **Eén vaste ondertekeningssleutel voor de APK** (2026-12-11): v2.1.0 (laptop) en v2.2.0 (NAS) hadden een andere sleutel, waardoor Android de update weigerde; Manu heeft de app opnieuw geïnstalleerd. Vanaf nu tekent `android/app/build.gradle` met de sleutel uit `GVS_KEYSTORE` of `~/claude-code/.secrets/sports-hub/signing.keystore` op de NAS (SHA-256 `81d1fa9e…`). Niet in de repo. Bouwen op een andere machine: die sleutel eerst kopiëren.
+
 - **Fork in plaats van eigen app**: de upstream-app deed al bijna alles; enkel de levenscyclus moest anders.
 - **Telefoon is de bron van waarheid**: een watchapp kan op Pebble niet in de achtergrond draaien, dus de workout-status leeft in `GpsService` en de watch vraagt die op bij het openen.
 - **BACK-gebaren** (door Manu goedgekeurd): kort = wegnavigeren en doorlopen, lang ingedrukt = annuleren. Vervangt het oude "2× BACK = annuleren".
