@@ -33,8 +33,11 @@ Op 2026-12-11 besliste Manu dat dit project samengaat met het cockpitproject "Pe
 - **Webapp sport.zegmaarmanu.be** (map `web/`, commit `6d0a0bf`): Node 22 + Hono + PostgreSQL. Overzicht per week, maand en jaar, ritten met kaart, hoogte, snelheid, hartslag en hartslagzones, GPX-import en -export, routes importeren, telefoon koppelen (`gvsports://pair`), instellingen. De app stuurt ritten na afloop automatisch door. 9 tests (ook tegen echte PostgreSQL), schermen gecontroleerd op telefoon- en desktopbreedte.
 - **Online op Coolify** (2026-12-11): project "Good Vibes Sports HUB" met PostgreSQL `sports-hub-db` en app `sports-hub-web` (Dockerfile uit `/web`). Live op https://sport.zegmaarmanu.be (DNS bij Hostinger, Let's Encrypt-certificaat). Wachtwoorden staan alleen in Coolify en in `~/claude-code/.secrets/sports-hub/` op de NAS.
 - **Routekaartje en nieuwe kleuren** (commit `93cc837`, v2.3.0-beta.1, nog niet op de watch getest): de telefoon stuurt het routestuk rond de rijder mee (`NAV_PATH`, tot 40 punten van 120 m achter tot 500 m voor je). De watch tekent het als dikke limoen lijn, gedraaid met de kijkrichting, met een wit driehoekje voor jou en een klein kompas naar het noorden. Watch, app en site zijn nu zwart, wit en limoengroen (`#AAFF00`); geen rood of oranje meer.
+- **App = dezelfde schermen als de site** (commit `62d7380`, v2.4.0-beta.1, nog niet op de telefoon getest): tabs Overzicht, Ritten, Routes tonen sport.zegmaarmanu.be in de app (WebView, inloggen met de sleutel van de telefoon via `/app-login`, zonder webmenu). ⚙ = native instellingen met de vroegere startpagina, Weergave en de ritten/routes op de telefoon. Op een routepagina: **Volg op de watch** (`gvsports://follow`).
+- **Licht/donker** in app en site: Donker (standaard), Licht, Zoals het toestel; ◐ in het webmenu.
+- **Voorstellen cijferscherm watch** (A snelheid groot, B vier vakken, C rijen, D één focuswaarde; donker en licht) naar Manu gestuurd, wacht op zijn keuze.
 - **Getest door Manu (2026-12-11):** app geïnstalleerd, telefoon gekoppeld met sport.zegmaarmanu.be, ritten komen online, kompas werkt.
-- **Testversie**: pre-release [v2.3.0-beta.1](https://github.com/zegmaarmanu/good-vibes-sports-hub/releases/tag/v2.3.0-beta.1). Eerder: [v2.2.0-beta.1](https://github.com/zegmaarmanu/good-vibes-sports-hub/releases/tag/v2.2.0-beta.1) met APK en watch-app (route volgen). Eerder: pre-release [v2.1.0-beta.1](https://github.com/zegmaarmanu/good-vibes-sports-hub/releases/tag/v2.1.0-beta.1) (commit `4baae45`) met de debug-APK, de watch-app en de kompastest.
+- **Testversie**: pre-release [v2.3.0-beta.1](https://github.com/zegmaarmanu/good-vibes-sports-hub/releases/tag/v2.3.0-beta.1). Nieuwste: [v2.4.0-beta.1](https://github.com/zegmaarmanu/good-vibes-sports-hub/releases/tag/v2.4.0-beta.1) (alleen de APK). Eerder: [v2.2.0-beta.1](https://github.com/zegmaarmanu/good-vibes-sports-hub/releases/tag/v2.2.0-beta.1) met APK en watch-app (route volgen). Eerder: pre-release [v2.1.0-beta.1](https://github.com/zegmaarmanu/good-vibes-sports-hub/releases/tag/v2.1.0-beta.1) (commit `4baae45`) met de debug-APK, de watch-app en de kompastest.
 
 ## Deels gebouwd
 
@@ -45,8 +48,9 @@ Op 2026-12-11 besliste Manu dat dit project samengaat met het cockpitproject "Pe
 
 Zie [ROADMAP.md](ROADMAP.md). Kort:
 
-1. **Testen op de watch**: v2.3.0-beta.1, route volgen met het kaartje (kijkrichting, afslagen, van de route af).
-2. **Fase 4 en 5 als webpagina's**: route maken op een OSM-kaart met BRouter, en de knooppuntenmodus.
+1. **Keuze cijferscherm watch** (Manu: A, B, C of D) en dan bouwen, met licht/donker op de watch.
+2. **Testen**: v2.3.0 op de watch (routekaartje) en v2.4.0 op de telefoon (tabs, Volg op de watch, licht/donker).
+3. **Fase 4 en 5 als webpagina's**: route maken op een OSM-kaart met BRouter, en de knooppuntenmodus.
 
 ## Genomen beslissingen
 
@@ -64,6 +68,7 @@ Zie [ROADMAP.md](ROADMAP.md). Kort:
 - **Online plannen, offline volgen** voor routes en knooppunten (Manu, 2026-12-11).
 - **Alles ook via sport.zegmaarmanu.be, en een nieuw ontwerp** (minimalistisch, hoog contrast, makkelijk in gebruik) (Manu, 2026-12-11).
 - **Navigatie op de telefoon berekenen**; de watch krijgt alleen getallen plus een klein routestuk rond de rijder (voor het kaartje), nooit de hele route: weinig geheugen en Bluetooth op de watch, en dezelfde code werkt voor elke route.
+- **App toont de site voor Overzicht, Ritten en Routes** (WebView) in plaats van die schermen native na te bouwen: één code, altijd gelijk; opnemen en route volgen blijven native en werken offline.
 - **Eigen webapp + PostgreSQL op Coolify** (Hetzner) in plaats van een SaaS-backend; één gebruiker, inloggen met wachtwoord, de telefoon met een eigen sleutel.
 - **Naam: Good Vibes Sports HUB** (Manu, 2026-12-11). Enkel de zichtbare naam is veranderd; de watch-UUID en de Android-package `re.clet.pebblestrava` blijven, zodat de nieuwe versie over de geïnstalleerde app heen installeert.
 
