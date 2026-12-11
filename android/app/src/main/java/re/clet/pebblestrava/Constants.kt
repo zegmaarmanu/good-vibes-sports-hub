@@ -27,6 +27,20 @@ object Constants {
     const val KEY_SETTINGS_DOWNLOAD_SUBFOLDER       = 10018
     const val KEY_STATUS_STATE                      = 10019
     const val KEY_STATUS_ELAPSED                    = 10020
+    const val KEY_NAV_STATE                         = 10021
+    const val KEY_NAV_BEARING                       = 10022
+    const val KEY_NAV_DIST_TURN                     = 10023
+    const val KEY_NAV_TURN_DIR                      = 10024
+    const val KEY_NAV_DIST_END                      = 10025
+    const val KEY_NAV_COURSE                        = 10026
+    const val KEY_NAV_OFF_DIST                      = 10027
+    const val KEY_NAV_ROUTE_NAME                    = 10028
+
+    // NAV_STATE values (phone -> watch)
+    const val NAV_NONE      = 0   // no route active
+    const val NAV_ON_ROUTE  = 1
+    const val NAV_OFF_ROUTE = 2
+    const val NAV_FINISHED  = 3
 
     // CMD_ACTION values
     const val CMD_START  = 0
@@ -65,6 +79,9 @@ object Constants {
     const val PREF_GPS_ACCURACY         = "gps_accuracy"         // 15 / 25 / 50 m
     const val PREF_UNITS                = "units"                 // 0 = metric, 1 = imperial
     const val PREF_DOWNLOAD_SUBFOLDER   = "download_subfolder"   // subfolder name under Downloads/
+    const val PREF_ACTIVE_ROUTE         = "active_route_id"      // id of the route to follow, "" = none
+    const val PREF_SERVER_URL           = "server_url"           // e.g. https://sport.zegmaarmanu.be
+    const val PREF_SERVER_TOKEN         = "server_token"         // API token from the web app
 
     const val NOTIF_CHANNEL_ID = "gps_tracking"
     const val NOTIF_ID         = 1

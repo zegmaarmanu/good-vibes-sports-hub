@@ -1,0 +1,152 @@
+package re.clet.pebblestrava
+
+import android.content.Context
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * Talks to the web app (sport.zegmaarmanu.be): uploads finished rides and downloads
+ * routes. Blocking calls: run them off the main thread.
+ *
+ * The phone is paired once from the web app ("Koppel deze telefoon"), which opens
+ * gvsports://pair?server=...&token=... and stores both in the preferences.
+ */
+class ServerClient(private val context: Context) {
+
+    companion object {
+        private const val TAG = "ServerClient"
+        @Volatile private var syncing = false
+
+        fun sportName(sport: Int) = when (sport) {
+            Constants.SPORT_CYCLING -> "cycling"
+            Constants.SPORT_RUNNING -> "running"
+            else -> "walking"
+        }
+    }
+
+    data class RemoteRoute(val id: String, val name: String, val distanceM: Double)
+
+    private fun prefs() = context.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
+
+    val serverUrl: String get() = (prefs().getString(Constants.PREF_SERVER_URL, "") ?: "").trimEnd('/')
+    private val token: String get() = prefs().getString(Constants.PREF_SERVER_TOKEN, "") ?: ""
+    val isPaired: Boolean get() = serverUrl.isNotEmpty() && token.isNotEmpty()
+
+    fun pair(server: String, token: String) {
+        prefs().edit()
+            .putString(Constants.PREF_SERVER_URL, server.trimEnd('/'))
+            .putString(Constants.PREF_SERVER_TOKEN, token)
+            .apply()
+    }
+
+    fun unpair() {
+        prefs().edit().remove(Constants.PREF_SERVER_URL).remove(Constants.PREF_SERVER_TOKEN).apply()
+    }
+
+    private fun request(method: String, path: String, body: String? = null): Pair<Int, String> {
+        val conn = URL(serverUrl + path).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = method
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 60_000
+            conn.setRequestProperty("Authorization", "Bearer $token")
+            conn.setRequestProperty("Accept", "application/json")
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            val text = (if (code < 400) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() } ?: ""
+            return code to text
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** True when the server answers and accepts our token. */
+    fun ping(): Boolean = try {
+        isPaired && request("GET", "/api/ping").first == 200
+    } catch (e: Exception) {
+        false
+    }
+
+    /**
+     * Uploads every finished ride that is not on the server yet. Returns the number
+     * uploaded; failures are left for the next attempt.
+     */
+    fun syncRides(): Int {
+        if (!isPaired || syncing) return 0
+        syncing = true
+        var n = 0
+        try {
+            val store = RideStore(context)
+            for (ride in store.list()) {
+                if (ride.state == RideStore.STATE_RECORDING || ride.syncedAt > 0) continue
+                val data = store.readData(ride.id)
+                if (data.points.isEmpty()) continue
+                val pts = JSONArray()
+                for (p in data.points) pts.put(JSONArray().put(p.time).put(p.lat).put(p.lon).put(p.alt))
+                val hr = JSONArray()
+                for (h in data.hr) hr.put(JSONArray().put(h.ts).put(h.hr))
+                val body = JSONObject()
+                    .put("clientId", "android-${ride.id}")
+                    .put("sport", sportName(ride.sport))
+                    .put("name", ride.name)
+                    .put("startedAt", ride.id)
+                    .put("interrupted", ride.state == RideStore.STATE_INTERRUPTED)
+                    .put("points", pts)
+                    .put("hr", hr)
+                    .toString()
+                try {
+                    val (code, text) = request("POST", "/api/activities", body)
+                    if (code in 200..299) {
+                        store.markSynced(ride.id)
+                        n++
+                    } else {
+                        Log.w(TAG, "Upload of ride ${ride.id} failed: HTTP $code $text")
+                        if (code == 401) break
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Upload of ride ${ride.id} failed", e)
+                    break   // probably offline: try again later
+                }
+            }
+        } finally {
+            syncing = false
+        }
+        return n
+    }
+
+    fun listRoutes(): List<RemoteRoute> {
+        val (code, text) = request("GET", "/api/routes")
+        if (code != 200) throw Exception("HTTP $code")
+        val arr = JSONArray(text)
+        return (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            RemoteRoute(o.get("id").toString(), o.optString("name", "Route"), o.optDouble("distanceM", 0.0))
+        }
+    }
+
+    /** Downloads all server routes into the local RouteStore. Returns how many. */
+    fun downloadRoutes(): Int {
+        val routes = RouteStore(context)
+        var n = 0
+        for (r in listRoutes()) {
+            val (code, text) = request("GET", "/api/routes/${r.id}")
+            if (code != 200) continue
+            val o = JSONObject(text)
+            val arr = o.getJSONArray("points")
+            val pts = (0 until arr.length()).map {
+                val p = arr.getJSONArray(it)
+                Navigator.GeoPoint(p.getDouble(0), p.getDouble(1), p.optDouble(2, 0.0))
+            }
+            if (pts.size >= 2) { routes.save(o.optString("name", r.name), pts, r.id); n++ }
+        }
+        return n
+    }
+}

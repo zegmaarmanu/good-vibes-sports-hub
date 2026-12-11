@@ -77,6 +77,26 @@ class PebbleMessenger(context: Context) {
         }
     }
 
+    /** Route guidance for the watch's navigation screen. name is sent only when non-null. */
+    fun sendNav(g: Navigator.Guidance?, courseDeg: Int, name: String?) {
+        scope.launch {
+            val dict = mutableMapOf<UInt, PebbleDictionaryItem>(
+                Constants.KEY_NAV_STATE.toUInt() to PebbleDictionaryItem.Int8((g?.state ?: Constants.NAV_NONE).toByte()),
+            )
+            if (g != null) {
+                dict[Constants.KEY_NAV_BEARING.toUInt()]   = PebbleDictionaryItem.Int16(g.bearingDeg.toShort())
+                dict[Constants.KEY_NAV_DIST_TURN.toUInt()] = PebbleDictionaryItem.Int32(g.distTurnM)
+                dict[Constants.KEY_NAV_TURN_DIR.toUInt()]  = PebbleDictionaryItem.Int8(g.turnDir.toByte())
+                dict[Constants.KEY_NAV_DIST_END.toUInt()]  = PebbleDictionaryItem.Int32(g.distEndM)
+                dict[Constants.KEY_NAV_OFF_DIST.toUInt()]  = PebbleDictionaryItem.Int32(g.offDistM)
+                dict[Constants.KEY_NAV_COURSE.toUInt()]    = PebbleDictionaryItem.Int16(courseDeg.toShort())
+            }
+            if (name != null) dict[Constants.KEY_NAV_ROUTE_NAME.toUInt()] = PebbleDictionaryItem.Text(name.take(24))
+            val result = sender.sendDataToPebble(Constants.APP_UUID, dict)
+            Log.d(TAG, "sendNav state=${g?.state} bearing=${g?.bearingDeg} turn=${g?.distTurnM} result=$result")
+        }
+    }
+
     fun sendCredRequest() {
         scope.launch {
             val result = sender.sendDataToPebble(Constants.APP_UUID, mapOf(

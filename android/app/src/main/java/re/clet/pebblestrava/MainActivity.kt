@@ -4,200 +4,172 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.ColorStateList
-import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
-import android.text.SpannableStringBuilder
-import android.text.style.ForegroundColorSpan
-import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
+/**
+ * Start screen: a short status list (each row says what to do when something is
+ * missing) and two big buttons, Rides and Routes. See DESIGN.md.
+ */
 class MainActivity : AppCompatActivity() {
-
-    private lateinit var tvStatus: TextView
-    private lateinit var tvWorker: TextView
-    private lateinit var tvLastGps: TextView
-    private lateinit var btnService: Button
-    private lateinit var btnPermissions: Button
-    private lateinit var btnBattery: Button
 
     companion object {
         private const val REQ_PERMS = 1001
-
-        private val GREEN  = Color.parseColor("#4CAF50")
-        private val ORANGE = Color.parseColor("#FC4C02")
-        private val RED    = Color.parseColor("#EF5350")
-        private val GRAY   = Color.parseColor("#666666")
+        const val DEFAULT_SERVER = "https://sport.zegmaarmanu.be"
     }
+
+    private lateinit var server: ServerClient
+    private val rows = mutableMapOf<String, Pair<TextView, TextView>>()
+    private var serverOnline: Boolean? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
+        server = ServerClient(this)
 
-        tvStatus    = findViewById(R.id.tv_status)
-        tvWorker    = findViewById(R.id.tv_worker)
-        tvLastGps   = findViewById(R.id.tv_last_gps)
-        btnService  = findViewById(R.id.btn_service)
-        btnPermissions = findViewById(R.id.btn_permissions)
-        btnBattery  = findViewById(R.id.btn_battery)
+        val page = Ui.page(this)
+        page.addView(Ui.title(this, "Sports HUB"))
+        page.addView(Ui.hint(this, "Start een rit op je Pebble. Hier zie je of alles klaarstaat."))
 
-        btnService.setOnClickListener {
-            if (isServiceRunning()) stopGpsService() else startGpsService()
-            updateUi()
+        fun addRow(key: String, label: String, onClick: () -> Unit) {
+            val (row, views) = Ui.statusRow(this)
+            views.first.text = label
+            row.setOnClickListener { onClick() }
+            page.addView(row)
+            page.addView(Ui.divider(this))
+            rows[key] = views
         }
-
-        btnPermissions.setOnClickListener {
-            if (allPermissionsGranted()) openAppSettings() else requestPermissions()
+        addRow("watch", "Watch-app") { }
+        addRow("location", "Locatie") { if (!allPermissionsGranted()) requestPermissions() else openAppSettings() }
+        addRow("battery", "Batterij") {
+            if (!isBatteryOptimizationExempted()) startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(Uri.parse("package:$packageName")))
         }
+        addRow("server", "Online") {
+            if (!server.isPaired) {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$DEFAULT_SERVER/koppel")))
+            } else {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(server.serverUrl)))
+            }
+        }
+        addRow("route", "Route") { startActivity(Intent(this, RoutesActivity::class.java)) }
 
-        findViewById<Button>(R.id.btn_rides).setOnClickListener {
+        page.addView(Ui.spacer(this, 24))
+        page.addView(Ui.button(this, "Ritten", primary = true) {
             startActivity(Intent(this, RidesActivity::class.java))
-        }
+        })
+        page.addView(Ui.button(this, "Routes") {
+            startActivity(Intent(this, RoutesActivity::class.java))
+        })
 
-        btnBattery.setOnClickListener {
-            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                data = Uri.parse("package:$packageName")
-            })
-        }
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(Ui.PAPER)
+            addView(page, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT))
+        })
+
+        handlePairIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handlePairIntent(intent)
+    }
+
+    /** gvsports://pair?server=https://sport.zegmaarmanu.be&token=... (from the web app). */
+    private fun handlePairIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme != "gvsports" || data.host != "pair") return
+        val url = data.getQueryParameter("server") ?: DEFAULT_SERVER
+        val token = data.getQueryParameter("token") ?: return
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return
+        server.pair(url, token)
+        serverOnline = null
+        Toast.makeText(this, "Gekoppeld met $url", Toast.LENGTH_LONG).show()
+        refreshServer()
     }
 
     override fun onResume() {
         super.onResume()
+        // The GPS service itself is started by the watch app (PebbleListenerService.onAppOpened).
         updateUi()
+        refreshServer()
+    }
+
+    /** Checks the server and uploads rides that are still waiting, off the main thread. */
+    private fun refreshServer() {
+        if (!server.isPaired) { updateUi(); return }
+        Thread {
+            val ok = server.ping()
+            val n = if (ok) try { server.syncRides() } catch (_: Exception) { 0 } else 0
+            Handler(Looper.getMainLooper()).post {
+                serverOnline = ok
+                updateUi()
+                if (n > 0) Toast.makeText(this, "$n rit(ten) online gezet", Toast.LENGTH_SHORT).show()
+            }
+        }.start()
+    }
+
+    private fun set(key: String, ok: Boolean, text: String) {
+        rows[key]?.second?.apply {
+            this.text = text
+            setTextColor(if (ok) Ui.INK else Ui.ACCENT)
+        }
     }
 
     private fun updateUi() {
-        val serviceRunning = isServiceRunning()
-        val permsOk        = allPermissionsGranted()
-        val batteryOk      = isBatteryOptimizationExempted()
-        val coreInstalled  = isCoreAppInstalled()
-
-        // Colored status rows
-        val sb = SpannableStringBuilder()
-        fun row(label: String, ok: Boolean, okText: String, failText: String) {
-            sb.append("$label  ")
-            val start = sb.length
-            sb.append(if (ok) okText else failText)
-            sb.setSpan(ForegroundColorSpan(if (ok) GREEN else ORANGE), start, sb.length, 0)
-            sb.append("\n")
-        }
-        val lastAppOpened = prefs().getLong(Constants.PREF_LAST_APP_OPENED, 0L)
-        val watchConnected = lastAppOpened > 0L
-        row("Pebble app", coreInstalled, "installed", "not found")
-        row("Watch app",  watchConnected, "open ✓", "not open — open Good Vibes Sports HUB on your Pebble")
-        row("Permissions", permsOk, "granted", "tap button below")
-        row("Battery opt", batteryOk, "exempted", "tap button below")
-        row("GPS service", serviceRunning, "running", "stopped")
-        tvStatus.text = sb
-
-        // Worker info
-        val workerUrl = prefs().getString(Constants.PREF_WORKER_URL, "") ?: ""
-        tvWorker.text = if (workerUrl.isNotEmpty()) "Worker: $workerUrl"
-                        else "Worker: not configured — open Good Vibes Sports HUB on your Pebble"
-
-        // Last GPS fix
-        val lastGpsTime = prefs().getLong(Constants.PREF_LAST_GPS_TIME, 0L)
-        val lastGpsAcc  = prefs().getFloat(Constants.PREF_LAST_GPS_ACC, -1f)
-        tvLastGps.text = if (lastGpsTime > 0L) {
-            val age = (System.currentTimeMillis() - lastGpsTime) / 1000
-            val ts  = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(lastGpsTime))
-            val acc = if (lastGpsAcc >= 0) " · ±${lastGpsAcc.toInt()}m" else ""
-            "Last GPS fix: $ts (${age}s ago)$acc"
-        } else {
-            "Last GPS fix: none yet"
-        }
-
-        // Service button
-        btnService.text = if (serviceRunning) "Stop GPS Service" else "Start GPS Service"
-        btnService.isEnabled = permsOk
-        btnService.backgroundTintList = ColorStateList.valueOf(
+        val watchOpen = prefs().getLong(Constants.PREF_LAST_APP_OPENED, 0L) > 0L
+        set("watch", watchOpen,
             when {
-                !permsOk       -> Color.parseColor("#1A1A1A")
-                serviceRunning -> Color.parseColor("#1E3A1E")
-                else           -> ORANGE
-            }
-        )
-
-        // Permissions button
-        btnPermissions.text = if (permsOk) "Location Permissions  ✓" else "Grant Location Permissions"
-        btnPermissions.isEnabled = !permsOk
-        btnPermissions.backgroundTintList = ColorStateList.valueOf(
-            if (permsOk) Color.parseColor("#1A1A1A") else Color.parseColor("#2A2A2A")
-        )
-
-        // Battery button
-        btnBattery.text = if (batteryOk) "Battery Optimization  ✓" else "Disable Battery Optimization"
-        btnBattery.isEnabled = !batteryOk
-        btnBattery.backgroundTintList = ColorStateList.valueOf(
-            if (batteryOk) Color.parseColor("#1A1A1A") else Color.parseColor("#2A2A2A")
-        )
+                !isCoreAppInstalled() -> "Pebble-app ontbreekt"
+                watchOpen -> "open ✓"
+                else -> "open hem op de watch"
+            })
+        set("location", allPermissionsGranted(), if (allPermissionsGranted()) "✓" else "Toestaan ›")
+        set("battery", isBatteryOptimizationExempted(),
+            if (isBatteryOptimizationExempted()) "✓" else "Uitzetten ›")
+        set("server", server.isPaired && serverOnline != false, when {
+            !server.isPaired -> "Koppelen ›"
+            serverOnline == null -> "…"
+            serverOnline == true -> "✓"
+            else -> "geen verbinding"
+        })
+        val routeId = prefs().getString(Constants.PREF_ACTIVE_ROUTE, "") ?: ""
+        val route = if (routeId.isEmpty()) null else RouteStore(this).load(routeId)
+        set("route", true, route?.name?.take(22) ?: "geen ›")
     }
 
-    // === GPS service lifecycle ===
+    // === Checks ===
 
-    private fun startGpsService() {
-        ContextCompat.startForegroundService(this, Intent(this, GpsService::class.java))
-    }
-
-    private fun stopGpsService() {
-        stopService(Intent(this, GpsService::class.java))
-    }
-
-    private fun isServiceRunning(): Boolean {
-        val manager = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-        @Suppress("DEPRECATION")
-        return manager.getRunningServices(Int.MAX_VALUE)
-            .any { it.service.className == GpsService::class.java.name }
-    }
-
-    // === Battery optimization ===
-
-    private fun isBatteryOptimizationExempted(): Boolean {
-        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        return pm.isIgnoringBatteryOptimizations(packageName)
-    }
-
-    // === Pebble app detection ===
+    private fun isBatteryOptimizationExempted(): Boolean =
+        (getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
 
     private fun isCoreAppInstalled(): Boolean = try {
-        packageManager.getPackageInfo("coredevices.coreapp", 0)
-        true
+        packageManager.getPackageInfo("coredevices.coreapp", 0); true
     } catch (e: PackageManager.NameNotFoundException) { false }
 
-    // === Permissions ===
-
     private fun allPermissionsGranted(): Boolean {
-        val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
-                   PackageManager.PERMISSION_GRANTED
-        val background = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
-        } else true
-        val notif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
-        } else true
+        fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
+        val fine = granted(Manifest.permission.ACCESS_FINE_LOCATION)
+        val background = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        val notif = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || granted(Manifest.permission.POST_NOTIFICATIONS)
         return fine && background && notif
     }
 
     private fun requestPermissions() {
-        val perms = mutableListOf(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION,
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            perms.add(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) perms.add(Manifest.permission.POST_NOTIFICATIONS)
         ActivityCompat.requestPermissions(this, perms.toTypedArray(), REQ_PERMS)
     }
 
@@ -206,16 +178,11 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == REQ_PERMS) {
             val fineGranted = results.getOrNull(0) == PackageManager.PERMISSION_GRANTED
             if (fineGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ActivityCompat.requestPermissions(
-                    this,
-                    arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
-                    REQ_PERMS + 1
-                )
+                ActivityCompat.requestPermissions(this,
+                    arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), REQ_PERMS + 1)
             }
-            updateUi()
-        } else if (requestCode == REQ_PERMS + 1) {
-            updateUi()
         }
+        updateUi()
     }
 
     private fun openAppSettings() {

@@ -36,6 +36,15 @@
 #define WORKER_ERROR   2
 #define WORKER_NONE    3  // no worker configured
 
+// NAV_STATE values (phone -> watch). The phone computes the route guidance;
+// the watch only shows it and turns the arrow with the compass.
+#define NAV_NONE      0
+#define NAV_ON_ROUTE  1
+#define NAV_OFF_ROUTE 2
+#define NAV_FINISHED  3
+
+#define NAV_TURN_WARN_M 60   // vibrate once when the next turn comes within this distance
+
 // === App state ===
 
 typedef enum {
@@ -91,6 +100,29 @@ static TextLayer *s_wk_status;
 static TextLayer *s_wk_up_hint;
 static TextLayer *s_wk_sel_hint;
 static TextLayer *s_wk_back_hint;
+
+// Navigation window (phase 3)
+static Window    *s_nav_win;
+static Layer     *s_nav_arrow;
+static TextLayer *s_nav_top;
+static TextLayer *s_nav_dist;
+static TextLayer *s_nav_info;
+static TextLayer *s_nav_north;
+static TextLayer *s_wk_down_hint;
+
+static int  s_nav_state     = NAV_NONE;
+static int  s_nav_bearing   = 0;     // absolute direction to steer to, degrees from north
+static int  s_nav_dist_turn = -1;    // metres to the next turn, -1 = none ahead
+static int  s_nav_turn_dir  = 0;     // -1 left, +1 right
+static int  s_nav_dist_end  = 0;
+static int  s_nav_off_dist  = 0;
+static int  s_nav_course    = -1;    // GPS course from the phone, -1 = unknown (standing still)
+static int  s_compass_deg   = -1;    // heading the watch top points to, -1 = no usable compass
+static bool s_compass_on    = false;
+static char s_nav_name[25]  = "";
+static char s_nav_top_buf[32];
+static char s_nav_dist_buf[20];
+static char s_nav_info_buf[40];
 
 // Persistent display buffers (TextLayer holds pointer, not a copy)
 static char s_sel_sport_buf[16];
@@ -172,6 +204,8 @@ static void action_cancel(void);
 static void prv_reset_workout_state(void);
 static void prv_upload_done_cb(void *ctx);
 static void start_timer(void);
+static void update_nav_display(void);
+static void prv_nav_apply(DictionaryIterator *iter);
 
 // === AppMessage ===
 
@@ -203,6 +237,8 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
     if (top == s_workout_win) update_workout_display();
     else if (top == s_select_win && s_sel_gps) prv_update_gps_label();
   }
+
+  prv_nav_apply(iter);
 
   // Response to our CMD_STATUS request (sent at app launch): restores an
   // in-progress workout that kept running in the background while the app
@@ -479,6 +515,7 @@ static void action_resume(void) {
 }
 
 static void action_stop(void) {
+  if (window_stack_get_top_window() == s_nav_win) window_stack_pop(false);
   s_elapsed_offset = get_elapsed();
   APP_LOG(APP_LOG_LEVEL_INFO, "Stopped: elapsed=%lus dist=%lum", (unsigned long)s_elapsed_offset, (unsigned long)s_distance_m);
   s_state = STATE_UPLOADING;
@@ -507,11 +544,14 @@ static void action_cancel(void) {
   prv_send_cmd(CMD_CANCEL);  // tell phone to discard accumulated GPS/HR data, no upload
   APP_LOG(APP_LOG_LEVEL_INFO, "Workout cancelled");
   vibes_short_pulse();
+  s_nav_state = NAV_NONE;
+  if (window_stack_contains_window(s_nav_win)) window_stack_remove(s_nav_win, false);
   window_stack_pop(true);
 }
 
 static void prv_reset_workout_state(void) {
   s_state          = STATE_SELECT;
+  s_nav_state      = NAV_NONE;
   s_elapsed_offset = 0;
   s_distance_m     = 0;
   s_speed_cms      = 0;
@@ -573,7 +613,14 @@ static void prv_wk_back_long(ClickRecognizerRef r, void *ctx) {
   if (s_state == STATE_ACTIVE || s_state == STATE_PAUSED) action_cancel();
 }
 
+// DOWN: switch to the route screen (only when a route is being followed).
+static void prv_wk_down(ClickRecognizerRef r, void *ctx) {
+  if (s_nav_state == NAV_NONE || (s_state != STATE_ACTIVE && s_state != STATE_PAUSED)) return;
+  window_stack_push(s_nav_win, false);
+}
+
 static void prv_wk_click_config(void *ctx) {
+  window_single_click_subscribe(BUTTON_ID_DOWN,   prv_wk_down);
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_wk_select);
   window_single_click_subscribe(BUTTON_ID_UP,     prv_wk_up);
   window_single_click_subscribe(BUTTON_ID_BACK,   prv_wk_back);
@@ -783,10 +830,22 @@ static void prv_workout_load(Window *win) {
   text_layer_set_text_color(s_wk_back_hint, GColorLightGray);
   layer_add_child(root, text_layer_get_layer(s_wk_back_hint));
 
+  // DOWN hint (▼ route) — only shown while a route is followed
+  s_wk_down_hint = text_layer_create(GRect(w - 20, 161, 20, 24));
+  text_layer_set_text(s_wk_down_hint, "\xe2\x96\xbc");  // ▼ U+25BC
+  text_layer_set_text_alignment(s_wk_down_hint, GTextAlignmentCenter);
+  text_layer_set_font(s_wk_down_hint, s_icon_font_14);
+  text_layer_set_background_color(s_wk_down_hint, GColorClear);
+  text_layer_set_text_color(s_wk_down_hint, GColorDarkGray);
+  layer_set_hidden(text_layer_get_layer(s_wk_down_hint), s_nav_state == NAV_NONE);
+  layer_add_child(root, text_layer_get_layer(s_wk_down_hint));
+
   update_workout_display();
 }
 
 static void prv_workout_unload(Window *win) {
+  text_layer_destroy(s_wk_down_hint);
+  s_wk_down_hint = NULL;
   text_layer_destroy(s_wk_time);
   text_layer_destroy(s_wk_dist);
   text_layer_destroy(s_wk_speed);
@@ -795,6 +854,224 @@ static void prv_workout_unload(Window *win) {
   text_layer_destroy(s_wk_up_hint);
   text_layer_destroy(s_wk_sel_hint);
   text_layer_destroy(s_wk_back_hint);
+}
+
+
+// === Navigation window (phase 3) ===
+
+static int prv_heading_deg(void) {
+  if (s_compass_deg >= 0) return s_compass_deg;
+  return s_nav_course;   // -1 when unknown
+}
+
+static void prv_compass_handler(CompassHeadingData data) {
+  int prev = s_compass_deg;
+  if (data.compass_status >= CompassStatusCalibrating) {
+    // magnetic_heading grows counter-clockwise (north is at +heading on screen, see
+    // tools/compass-test), so the direction the watch top points to is 360 - heading.
+    int mh = (int)TRIGANGLE_TO_DEG(data.magnetic_heading);
+    s_compass_deg = (360 - mh) % 360;
+  } else {
+    s_compass_deg = -1;
+  }
+  if (s_compass_deg != prev && s_nav_arrow) layer_mark_dirty(s_nav_arrow);
+}
+
+static void prv_compass_start(void) {
+  if (s_compass_on) return;
+  compass_service_set_heading_filter(TRIG_MAX_ANGLE / 72);   // 5 degrees
+  compass_service_subscribe(prv_compass_handler);
+  s_compass_on = true;
+}
+
+static void prv_compass_stop(void) {
+  if (!s_compass_on) return;
+  compass_service_unsubscribe();
+  s_compass_on = false;
+  s_compass_deg = -1;
+}
+
+static void prv_nav_arrow_update(Layer *layer, GContext *ctx) {
+  if (s_nav_state == NAV_NONE) return;
+  GRect  b = layer_get_bounds(layer);
+  GPoint c = grect_center_point(&b);
+  int    r = b.size.h / 2 - 6;
+
+  if (s_nav_state == NAV_FINISHED) {
+    graphics_context_set_fill_color(ctx, GColorOrange);
+    graphics_fill_circle(ctx, c, r / 2);
+    return;
+  }
+
+  int heading = prv_heading_deg();
+  int screen_deg = heading >= 0 ? s_nav_bearing - heading : s_nav_bearing;   // north-up without heading
+  int32_t a = DEG_TO_TRIGANGLE(((screen_deg % 360) + 360) % 360);
+
+  #define ROT(rad, ang) (GPoint){ c.x + sin_lookup(ang) * (rad) / TRIG_MAX_RATIO, \
+                                  c.y - cos_lookup(ang) * (rad) / TRIG_MAX_RATIO }
+  GPoint pts[] = {
+    ROT(r, a),                                   // tip
+    ROT(r * 3 / 4, a + TRIG_MAX_ANGLE * 3 / 8),  // right wing
+    ROT(r / 4, a + TRIG_MAX_ANGLE / 2),          // notch
+    ROT(r * 3 / 4, a - TRIG_MAX_ANGLE * 3 / 8),  // left wing
+  };
+  #undef ROT
+  GPathInfo info = { .num_points = 4, .points = pts };
+  GPath *path = gpath_create(&info);
+  graphics_context_set_fill_color(ctx, s_nav_state == NAV_OFF_ROUTE ? GColorRed : GColorBlack);
+  gpath_draw_filled(ctx, path);
+  gpath_destroy(path);
+}
+
+static void update_nav_display(void) {
+  if (!s_nav_top) return;
+
+  if (s_nav_state == NAV_OFF_ROUTE) {
+    snprintf(s_nav_top_buf, sizeof(s_nav_top_buf), "OFF ROUTE");
+    text_layer_set_background_color(s_nav_top, GColorRed);
+  } else if (s_nav_state == NAV_FINISHED) {
+    snprintf(s_nav_top_buf, sizeof(s_nav_top_buf), "FINISH");
+    text_layer_set_background_color(s_nav_top, GColorOrange);
+  } else {
+    snprintf(s_nav_top_buf, sizeof(s_nav_top_buf), "%s", s_nav_name[0] ? s_nav_name : "ROUTE");
+    text_layer_set_background_color(s_nav_top, GColorBlack);
+  }
+  text_layer_set_text(s_nav_top, s_nav_top_buf);
+
+  char end_buf[16];
+  fmt_dist(end_buf, sizeof(end_buf), (uint32_t)s_nav_dist_end);
+  if (s_nav_state == NAV_OFF_ROUTE) {
+    fmt_dist(s_nav_dist_buf, sizeof(s_nav_dist_buf), (uint32_t)s_nav_off_dist);
+    snprintf(s_nav_info_buf, sizeof(s_nav_info_buf), "back to route");
+  } else if (s_nav_state == NAV_FINISHED) {
+    fmt_dist(s_nav_dist_buf, sizeof(s_nav_dist_buf), s_distance_m);
+    snprintf(s_nav_info_buf, sizeof(s_nav_info_buf), "route done");
+  } else if (s_nav_dist_turn >= 0) {
+    fmt_dist(s_nav_dist_buf, sizeof(s_nav_dist_buf), (uint32_t)s_nav_dist_turn);
+    snprintf(s_nav_info_buf, sizeof(s_nav_info_buf), "%s  \xc2\xb7  %s left",
+             s_nav_turn_dir < 0 ? "turn LEFT" : "turn RIGHT", end_buf);
+  } else {
+    fmt_dist(s_nav_dist_buf, sizeof(s_nav_dist_buf), (uint32_t)s_nav_dist_end);
+    snprintf(s_nav_info_buf, sizeof(s_nav_info_buf), "to finish");
+  }
+  text_layer_set_text(s_nav_dist, s_nav_dist_buf);
+  text_layer_set_text(s_nav_info, s_nav_info_buf);
+  text_layer_set_text_color(s_nav_dist, s_nav_state == NAV_OFF_ROUTE ? GColorRed : GColorBlack);
+  layer_set_hidden(text_layer_get_layer(s_nav_north), prv_heading_deg() >= 0 || s_nav_state == NAV_FINISHED);
+  layer_mark_dirty(s_nav_arrow);
+}
+
+static void prv_nav_apply(DictionaryIterator *iter) {
+  Tuple *t = dict_find(iter, MESSAGE_KEY_NAV_STATE);
+  if (!t) return;
+  int prev_state = s_nav_state;
+  int prev_turn  = s_nav_dist_turn;
+  s_nav_state = t->value->int8;
+
+  if ((t = dict_find(iter, MESSAGE_KEY_NAV_BEARING)))    s_nav_bearing   = t->value->int16;
+  if ((t = dict_find(iter, MESSAGE_KEY_NAV_DIST_TURN)))  s_nav_dist_turn = t->value->int32;
+  if ((t = dict_find(iter, MESSAGE_KEY_NAV_TURN_DIR)))   s_nav_turn_dir  = t->value->int8;
+  if ((t = dict_find(iter, MESSAGE_KEY_NAV_DIST_END)))   s_nav_dist_end  = t->value->int32;
+  if ((t = dict_find(iter, MESSAGE_KEY_NAV_OFF_DIST)))   s_nav_off_dist  = t->value->int32;
+  if ((t = dict_find(iter, MESSAGE_KEY_NAV_COURSE)))     s_nav_course    = t->value->int16;
+  if ((t = dict_find(iter, MESSAGE_KEY_NAV_ROUTE_NAME)))
+    snprintf(s_nav_name, sizeof(s_nav_name), "%s", t->value->cstring);
+
+  // Alerts, once per event (only while recording).
+  if (s_state == STATE_ACTIVE && prev_state != NAV_NONE) {
+    if (s_nav_state == NAV_OFF_ROUTE && prev_state != NAV_OFF_ROUTE) {
+      static const uint32_t seg[] = { 400, 150, 400 };
+      vibes_enqueue_custom_pattern((VibePattern){ .durations = seg, .num_segments = 3 });
+    } else if (s_nav_state == NAV_ON_ROUTE && prev_state == NAV_OFF_ROUTE) {
+      vibes_short_pulse();
+    } else if (s_nav_state == NAV_FINISHED && prev_state != NAV_FINISHED) {
+      vibes_double_pulse();
+    } else if (s_nav_state == NAV_ON_ROUTE && s_nav_dist_turn >= 0 &&
+               s_nav_dist_turn < NAV_TURN_WARN_M && (prev_turn < 0 || prev_turn >= NAV_TURN_WARN_M)) {
+      vibes_double_pulse();
+    }
+  }
+
+  if (s_wk_down_hint) layer_set_hidden(text_layer_get_layer(s_wk_down_hint), s_nav_state == NAV_NONE);
+  if (s_nav_state == NAV_NONE && window_stack_get_top_window() == s_nav_win) {
+    window_stack_pop(false);
+    return;
+  }
+  if (window_stack_get_top_window() == s_nav_win) update_nav_display();
+}
+
+static void prv_nav_down(ClickRecognizerRef r, void *ctx) { window_stack_pop(false); }
+
+static void prv_nav_up(ClickRecognizerRef r, void *ctx) {
+  if (s_state == STATE_UPLOADING || s_state == STATE_DONE) return;
+  if (s_up_armed) {
+    if (s_up_timer) { app_timer_cancel(s_up_timer); s_up_timer = NULL; }
+    s_up_armed = false;
+    action_stop();
+  } else {
+    s_up_armed = true;
+    snprintf(s_nav_info_buf, sizeof(s_nav_info_buf), "Press UP again to stop");
+    text_layer_set_text(s_nav_info, s_nav_info_buf);
+    s_up_timer = app_timer_register(3000, prv_up_timer_cb, NULL);
+  }
+}
+
+static void prv_nav_click_config(void *ctx) {
+  window_single_click_subscribe(BUTTON_ID_DOWN,   prv_nav_down);
+  window_single_click_subscribe(BUTTON_ID_UP,     prv_nav_up);
+  window_single_click_subscribe(BUTTON_ID_SELECT, prv_wk_select);
+  window_single_click_subscribe(BUTTON_ID_BACK,   prv_wk_back);
+  window_long_click_subscribe(BUTTON_ID_BACK, 2000, prv_wk_back_long, NULL);
+}
+
+static void prv_nav_load(Window *win) {
+  Layer *root = window_get_root_layer(win);
+  int    w    = layer_get_bounds(root).size.w;
+
+  s_nav_top = text_layer_create(GRect(0, 0, w, 30));
+  text_layer_set_font(s_nav_top, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD));
+  text_layer_set_text_alignment(s_nav_top, GTextAlignmentCenter);
+  text_layer_set_text_color(s_nav_top, GColorWhite);
+  text_layer_set_background_color(s_nav_top, GColorBlack);
+  layer_add_child(root, text_layer_get_layer(s_nav_top));
+
+  s_nav_arrow = layer_create(GRect(0, 32, w, 118));
+  layer_set_update_proc(s_nav_arrow, prv_nav_arrow_update);
+  layer_add_child(root, s_nav_arrow);
+
+  // "N" marker: without compass or GPS course the arrow is drawn north-up.
+  s_nav_north = text_layer_create(GRect(6, 34, 24, 24));
+  text_layer_set_text(s_nav_north, "N");
+  text_layer_set_font(s_nav_north, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD));
+  text_layer_set_text_color(s_nav_north, GColorDarkGray);
+  text_layer_set_background_color(s_nav_north, GColorClear);
+  layer_add_child(root, text_layer_get_layer(s_nav_north));
+
+  s_nav_dist = text_layer_create(GRect(0, 150, w, 40));
+  text_layer_set_font(s_nav_dist, fonts_get_system_font(FONT_KEY_BITHAM_30_BLACK));
+  text_layer_set_text_alignment(s_nav_dist, GTextAlignmentCenter);
+  text_layer_set_background_color(s_nav_dist, GColorClear);
+  layer_add_child(root, text_layer_get_layer(s_nav_dist));
+
+  s_nav_info = text_layer_create(GRect(0, 192, w, 26));
+  text_layer_set_font(s_nav_info, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD));
+  text_layer_set_text_alignment(s_nav_info, GTextAlignmentCenter);
+  text_layer_set_text_color(s_nav_info, GColorDarkGray);
+  text_layer_set_background_color(s_nav_info, GColorClear);
+  layer_add_child(root, text_layer_get_layer(s_nav_info));
+
+  update_nav_display();
+}
+
+static void prv_nav_appear(Window *win) { prv_compass_start(); update_nav_display(); }
+static void prv_nav_disappear(Window *win) { prv_compass_stop(); }
+
+static void prv_nav_unload(Window *win) {
+  text_layer_destroy(s_nav_top);   s_nav_top = NULL;
+  text_layer_destroy(s_nav_dist);  s_nav_dist = NULL;
+  text_layer_destroy(s_nav_info);  s_nav_info = NULL;
+  text_layer_destroy(s_nav_north); s_nav_north = NULL;
+  layer_destroy(s_nav_arrow);      s_nav_arrow = NULL;
 }
 
 // === Init / Deinit ===
@@ -829,6 +1106,16 @@ static void prv_init(void) {
     .unload = prv_workout_unload,
   });
 
+  s_nav_win = window_create();
+  window_set_background_color(s_nav_win, GColorWhite);
+  window_set_click_config_provider(s_nav_win, prv_nav_click_config);
+  window_set_window_handlers(s_nav_win, (WindowHandlers){
+    .load      = prv_nav_load,
+    .appear    = prv_nav_appear,
+    .disappear = prv_nav_disappear,
+    .unload    = prv_nav_unload,
+  });
+
   app_message_open(512, 512);
   app_message_register_inbox_received(prv_inbox_received);
 
@@ -845,6 +1132,8 @@ static void prv_deinit(void) {
   if (s_upload_done_timer) { app_timer_cancel(s_upload_done_timer); s_upload_done_timer = NULL; }
   window_destroy(s_select_win);
   window_destroy(s_workout_win);
+  prv_compass_stop();
+  window_destroy(s_nav_win);
   fonts_unload_custom_font(s_icon_font_14);
 }
 

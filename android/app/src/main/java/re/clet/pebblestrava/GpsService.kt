@@ -41,6 +41,13 @@ class GpsService : Service() {
     private var gpsRateActive = false          // true = active recording rate (1s/1m)
     private var lastGpsFix: Boolean? = null    // last fix state sent to watch; null = never sent
 
+    // Route following (phase 3): the phone computes the guidance, the watch only shows it.
+    private var navigator: Navigator? = null
+    private var routeName = ""
+    private var navNameSent = false
+    private var lastNavState = Constants.NAV_NONE
+    private var navTick = 0
+
     companion object {
         private const val TAG = "GpsService"
         const val ACTION_PEBBLE_DATA  = "re.clet.pebblestrava.PEBBLE_DATA"
@@ -163,6 +170,7 @@ class GpsService : Service() {
         lastLon = Double.NaN
         gpsTick = 0
         store.reopen(rideId)
+        loadActiveRoute()
         setGpsRate(isActive)
         updateNotification(if (isActive) "Recording ${sportWord()}… (resumed)" else "Paused")
     }
@@ -311,6 +319,7 @@ class GpsService : Service() {
             store.appendPoint(tp)
 
             lastSpeedCms = (spd * 100).toInt()
+            updateNav(lat, lon, if (loc.hasBearing() && spd > 1.0f) loc.bearing.toInt() else -1)
 
             gpsTick++
             if (gpsTick == 1 || gpsTick >= gpsTickLimit) {
@@ -346,6 +355,7 @@ class GpsService : Service() {
                 workoutState = Constants.STATUS_ACTIVE
                 rideId = activeStartMs
                 store.begin(rideId, sport)
+                loadActiveRoute()
                 setGpsRate(true)   // switch to high-rate GPS
                 updateNotification("Recording ${sportWord()}…")
             }
@@ -353,6 +363,7 @@ class GpsService : Service() {
                 accumulatedElapsedMs = currentElapsedMs()
                 isActive = false
                 workoutState = Constants.STATUS_NONE
+                clearNav()
                 setGpsRate(false)  // back to idle rate
                 updateNotification("Uploading GPX…")
                 if (trackpoints.isEmpty()) {
@@ -392,6 +403,7 @@ class GpsService : Service() {
                 accumulatedElapsedMs = 0L
                 if (rideId != 0L) store.delete(rideId)
                 rideId = 0L
+                clearNav()
                 setGpsRate(false)
                 updateNotification("Cancelled")
             }
@@ -405,8 +417,45 @@ class GpsService : Service() {
                     hrBpm     = lastHr,
                     hasFix    = lastGpsFix ?: false,
                 )
+                // The watch app was (re)opened: resend the route name with the next guidance.
+                navNameSent = false
             }
         }
+    }
+
+    // === Route following ===
+
+    /** Loads the route picked in the app (RoutesActivity), if any. */
+    private fun loadActiveRoute() {
+        navigator = null
+        lastNavState = Constants.NAV_NONE
+        navNameSent = false
+        navTick = 0
+        val id = prefs().getString(Constants.PREF_ACTIVE_ROUTE, "") ?: ""
+        if (id.isEmpty()) return
+        val route = RouteStore(this).load(id) ?: return
+        if (route.points.size < 2) return
+        navigator = try { Navigator(route.points) } catch (e: Exception) { null }
+        routeName = route.name
+        Log.d(TAG, "Following route '${route.name}' (${navigator?.points?.size} points)")
+    }
+
+    private fun updateNav(lat: Double, lon: Double, courseDeg: Int) {
+        val nav = navigator ?: return
+        val g = nav.update(lat, lon)
+        navTick++
+        // Every 2nd fix (~2 s), and at once when the state changes (off route, finished).
+        if (g.state == lastNavState && navNameSent && navTick < 2) return
+        navTick = 0
+        lastNavState = g.state
+        messenger.sendNav(g, courseDeg, if (navNameSent) null else routeName)
+        navNameSent = true
+    }
+
+    private fun clearNav() {
+        if (navigator != null) messenger.sendNav(null, -1, null)
+        navigator = null
+        lastNavState = Constants.NAV_NONE
     }
 
     // === Credentials ===
@@ -471,6 +520,14 @@ class GpsService : Service() {
                 val email  = prefs().getString(Constants.PREF_USER_EMAIL,    "") ?: ""
                 if (url.isNotEmpty() && secret.isNotEmpty() && email.isNotEmpty()) {
                     uploadToWorker(url, secret, email, gpx, activityName, desc, startDate)
+                }
+
+                // Upload to sport.zegmaarmanu.be (also any earlier rides still waiting).
+                try {
+                    val n = ServerClient(this).syncRides()
+                    if (n > 0) updateNotification("GPX saved ✓ · online ✓")
+                } catch (e: Exception) {
+                    Log.w("GpsService", "Server sync failed", e)
                 }
             } catch (e: Exception) {
                 Log.e("GpsService", "Save/upload error", e)

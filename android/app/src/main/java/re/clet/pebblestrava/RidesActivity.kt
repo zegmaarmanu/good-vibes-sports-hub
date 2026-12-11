@@ -31,7 +31,7 @@ class RidesActivity : AppCompatActivity() {
     private lateinit var emptyView: TextView
     private var rides: List<RideStore.Ride> = emptyList()
 
-    private val orange = Color.parseColor("#FC4C02")
+    private val orange = Ui.ACCENT
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,31 +39,21 @@ class RidesActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0F0F0F"))
+            setBackgroundColor(Ui.PAPER)
             setPadding(dp(20), dp(20), dp(20), 0)
         }
-        root.addView(TextView(this).apply {
-            text = "My rides"
-            setTextColor(orange)
-            textSize = 20f
-            setTypeface(typeface, Typeface.BOLD)
-        })
-        root.addView(TextView(this).apply {
-            text = "Tap a ride to share its GPX (Strava, Komoot, Drive…). Long-press to delete."
-            setTextColor(Color.parseColor("#888888"))
-            textSize = 12f
-            setPadding(0, dp(4), 0, dp(12))
-        })
+        root.addView(Ui.title(this, "Ritten"))
+        root.addView(Ui.hint(this, "Tik op een rit om de GPX te delen (Strava, Komoot, Drive…). Lang drukken = verwijderen. ✓ = staat op sport.zegmaarmanu.be."))
         emptyView = TextView(this).apply {
-            text = "No rides yet. Rides are saved here from now on, while you record."
-            setTextColor(Color.parseColor("#888888"))
-            textSize = 14f
+            text = "Nog geen ritten. Ze komen hier vanzelf terwijl je opneemt."
+            setTextColor(Ui.MUTED)
+            textSize = 16f
             gravity = Gravity.CENTER
             setPadding(0, dp(40), 0, 0)
         }
         listView = ListView(this).apply {
-            divider = ColorDrawable(Color.TRANSPARENT)
-            dividerHeight = dp(8)
+            divider = ColorDrawable(Ui.LINE)
+            dividerHeight = 1
             adapter = RideAdapter()
             setOnItemClickListener { _, _, pos, _ -> share(rides[pos]) }
             setOnItemLongClickListener { _, _, pos, _ -> confirmDelete(rides[pos]); true }
@@ -108,7 +98,7 @@ class RidesActivity : AppCompatActivity() {
             }
             Handler(Looper.getMainLooper()).post {
                 if (result == null) {
-                    Toast.makeText(this, "This ride has no GPS points", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Deze rit heeft geen GPS-punten", Toast.LENGTH_SHORT).show()
                     return@post
                 }
                 val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", result)
@@ -118,31 +108,31 @@ class RidesActivity : AppCompatActivity() {
                     putExtra(Intent.EXTRA_SUBJECT, result.name)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                startActivity(Intent.createChooser(send, "Share GPX"))
+                startActivity(Intent.createChooser(send, "GPX delen"))
             }
         }.start()
     }
 
     private fun confirmDelete(ride: RideStore.Ride) {
         if (ride.state == RideStore.STATE_RECORDING) {
-            Toast.makeText(this, "Stop this ride on the watch first", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Stop deze rit eerst op de watch", Toast.LENGTH_SHORT).show()
             return
         }
         AlertDialog.Builder(this)
-            .setTitle("Delete ride?")
-            .setMessage("${displayName(ride)}\n${dateText(ride)}\n\nThis cannot be undone. " +
-                "A GPX already saved in Downloads stays there.")
-            .setPositiveButton("Delete") { _, _ -> store.delete(ride.id); reload() }
-            .setNegativeButton("Cancel", null)
+            .setTitle("Rit verwijderen?")
+            .setMessage("${displayName(ride)}\n${dateText(ride)}\n\nEnkel op deze telefoon; dit kan niet ongedaan. " +
+                "Een GPX in Downloads en de kopie op sport.zegmaarmanu.be blijven staan.")
+            .setPositiveButton("Verwijderen") { _, _ -> store.delete(ride.id); reload() }
+            .setNegativeButton("Annuleren", null)
             .show()
     }
 
     // === Formatting ===
 
     private fun sportLabel(sport: Int) = when (sport) {
-        Constants.SPORT_CYCLING -> "Ride"
-        Constants.SPORT_RUNNING -> "Run"
-        else                    -> "Walk"
+        Constants.SPORT_CYCLING -> "Fietsen"
+        Constants.SPORT_RUNNING -> "Lopen"
+        else                    -> "Wandelen"
     }
 
     private fun displayName(r: RideStore.Ride) = r.name.ifBlank { sportLabel(r.sport) }
@@ -151,13 +141,14 @@ class RidesActivity : AppCompatActivity() {
         SimpleDateFormat("EEE d MMM yyyy · HH:mm", Locale.getDefault()).format(Date(r.id))
 
     private fun statsText(r: RideStore.Ride): String {
-        if (r.state == RideStore.STATE_RECORDING) return "Recording now…"
+        if (r.state == RideStore.STATE_RECORDING) return "Wordt opgenomen…"
         val parts = mutableListOf<String>()
         parts.add(String.format(Locale.getDefault(), "%.2f km", r.distanceM / 1000.0))
         val h = r.durationS / 3600; val m = (r.durationS % 3600) / 60
         parts.add(if (h > 0) "${h}h ${"%02d".format(m)}" else "${m} min")
         if (r.avgHr > 0) parts.add("♥ ${r.avgHr}")
-        if (r.state == RideStore.STATE_INTERRUPTED) parts.add("interrupted")
+        if (r.state == RideStore.STATE_INTERRUPTED) parts.add("onderbroken")
+        if (r.syncedAt > 0) parts.add("✓")
         return parts.joinToString("  ·  ")
     }
 
@@ -171,26 +162,27 @@ class RidesActivity : AppCompatActivity() {
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
             val row = (convertView as? LinearLayout) ?: LinearLayout(this@RidesActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                setBackgroundColor(Color.parseColor("#1A1A1A"))
-                setPadding(dp(14), dp(12), dp(14), dp(12))
+                setBackgroundColor(Ui.PAPER)
+                setPadding(0, dp(12), 0, dp(12))
                 repeat(3) { addView(TextView(this@RidesActivity)) }
             }
             val r = rides[position]
             (row.getChildAt(0) as TextView).apply {
                 text = displayName(r)
-                setTextColor(Color.WHITE)
-                textSize = 15f
+                setTextColor(Ui.INK)
+                textSize = 17f
                 setTypeface(null, Typeface.BOLD)
             }
             (row.getChildAt(1) as TextView).apply {
                 text = "${sportLabel(r.sport)}  ·  ${dateText(r)}"
-                setTextColor(Color.parseColor("#888888"))
-                textSize = 12f
+                setTextColor(Ui.MUTED)
+                textSize = 14f
             }
             (row.getChildAt(2) as TextView).apply {
                 text = statsText(r)
-                setTextColor(if (r.state == RideStore.STATE_RECORDING) orange else Color.parseColor("#DDDDDD"))
-                textSize = 14f
+                setTextColor(if (r.state == RideStore.STATE_RECORDING) orange else Ui.INK)
+                textSize = 16f
+                setTypeface(null, Typeface.BOLD)
                 setPadding(0, dp(4), 0, 0)
             }
             return row

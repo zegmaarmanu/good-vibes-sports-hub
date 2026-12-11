@@ -47,6 +47,7 @@ class RideStore(private val dir: File) {
         val workoutState: Int,          // Constants.STATUS_* at the last save (for resuming)
         val accumulatedElapsedMs: Long,
         val activeStartMs: Long,
+        val syncedAt: Long = 0L,        // epoch ms of the upload to sport.zegmaarmanu.be, 0 = not yet
     )
 
     data class RideData(val points: List<Trackpoint>, val hr: List<HrSample>)
@@ -125,6 +126,11 @@ class RideStore(private val dir: File) {
             workoutState = Constants.STATUS_NONE))
     }
 
+    fun markSynced(id: Long) {
+        val r = load(id) ?: return
+        writeMeta(r.copy(syncedAt = System.currentTimeMillis()))
+    }
+
     fun delete(id: Long) {
         if (writerId == id) closeWriter()
         csv(id).delete()
@@ -159,6 +165,7 @@ class RideStore(private val dir: File) {
             workoutState         = o.optInt("workoutState", Constants.STATUS_NONE),
             accumulatedElapsedMs = o.optLong("accumulatedElapsedMs", 0L),
             activeStartMs        = o.optLong("activeStartMs", 0L),
+            syncedAt             = o.optLong("syncedAt", 0L),
         )
     } catch (e: Exception) {
         null
@@ -196,6 +203,7 @@ class RideStore(private val dir: File) {
             put("workoutState", r.workoutState)
             put("accumulatedElapsedMs", r.accumulatedElapsedMs)
             put("activeStartMs", r.activeStartMs)
+            put("syncedAt", r.syncedAt)
         }
         // Write to a temp file and rename, so a crash never leaves a half-written JSON.
         val tmp = File(dir, "${r.id}.json.tmp")
