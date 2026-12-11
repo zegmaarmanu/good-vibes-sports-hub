@@ -1,0 +1,240 @@
+// HTML views. The `html` tag escapes every value unless it is wrapped in raw().
+
+class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
+export const raw = (s) => new Raw(String(s));
+const escape = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const render = (v) => (v == null || v === false ? '' : v instanceof Raw ? v.s : Array.isArray(v) ? v.map(render).join('') : escape(v));
+export function html(strings, ...values) {
+  return raw(strings.reduce((out, s, i) => out + s + (i < values.length ? render(values[i]) : ''), ''));
+}
+
+// === Formatting (Dutch, Belgian time zone) ===
+
+const TZ = 'Europe/Brussels';
+const nf1 = new Intl.NumberFormat('nl-BE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+export const km = (m) => `${nf1.format((m || 0) / 1000)} km`;
+export const duration = (s) => {
+  s = Math.round(s || 0);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? `${h}:${String(m).padStart(2, '0')} u` : `${m} min`;
+};
+export const speed = (ms) => `${nf1.format((ms || 0) * 3.6)} km/u`;
+export const pace = (ms) => {
+  if (!ms || ms < 0.3) return '–';
+  const spk = 1000 / ms;
+  return `${Math.floor(spk / 60)}:${String(Math.round(spk % 60)).padStart(2, '0')} /km`;
+};
+export const dateLong = (d) => new Intl.DateTimeFormat('nl-BE', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(d));
+export const dateShort = (d) => new Intl.DateTimeFormat('nl-BE', { timeZone: TZ, day: 'numeric', month: 'short' }).format(new Date(d));
+
+export const SPORTS = { cycling: 'Fietsen', running: 'Lopen', walking: 'Wandelen' };
+export const sportLabel = (s) => SPORTS[s] || s;
+/** Speed for cycling, pace for running and walking. */
+export const tempo = (sport, ms) => (sport === 'cycling' ? speed(ms) : pace(ms));
+
+// === Layout ===
+
+export function layout({ title, active = '', body, loggedIn = true }) {
+  const nav = loggedIn ? html`<nav class="top">
+    <a href="/" class="brand">Sports HUB</a>
+    <a href="/" class="${active === 'home' ? 'on' : ''}">Overzicht</a>
+    <a href="/ritten" class="${active === 'ritten' ? 'on' : ''}">Ritten</a>
+    <a href="/routes" class="${active === 'routes' ? 'on' : ''}">Routes</a>
+    <a href="/instellingen" class="${active === 'instellingen' ? 'on' : ''} gear" aria-label="Instellingen">⚙</a>
+  </nav>` : '';
+  return `<!doctype html>${html`<html lang="nl"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>${title} · Sports HUB</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<script src="/static/app.js" defer></script>
+</head><body>${nav}<main>${body}</main></body></html>`}`;
+}
+
+const stat = (value, label) => html`<div class="stat"><b>${value}</b><span>${label}</span></div>`;
+
+// === Pages ===
+
+export function loginPage({ error, next }) {
+  return layout({
+    title: 'Inloggen', loggedIn: false, body: html`
+    <section class="narrow">
+      <h1>Sports HUB</h1>
+      <p class="muted">Je ritten, hartslag en routes.</p>
+      <form method="post" action="/login" class="stack">
+        <input type="hidden" name="next" value="${next || '/'}">
+        <label>Wachtwoord<input type="password" name="password" autocomplete="current-password" autofocus required></label>
+        ${error ? html`<p class="alarm">${error}</p>` : ''}
+        <button class="primary">Inloggen</button>
+      </form>
+    </section>` });
+}
+
+export function dashboardPage({ periods, weeks, recent }) {
+  return layout({
+    title: 'Overzicht', active: 'home', body: html`
+    <h1>Overzicht</h1>
+    <div class="periods">${periods.map((p) => html`
+      <section class="period"><h2>${p.label}</h2>
+        <div class="stats">${stat(km(p.distance), 'afstand')}${stat(duration(p.duration), 'tijd')}${stat(p.count, p.count === 1 ? 'activiteit' : 'activiteiten')}</div>
+        ${p.bySport.length ? html`<p class="muted small">${p.bySport.map((s, i) => html`${i ? ' · ' : ''}${sportLabel(s.sport)} ${km(s.distance)}`)}</p>` : ''}
+      </section>`)}
+    </div>
+    ${raw(weeks)}
+    <h2>Laatste activiteiten</h2>
+    ${activityList(recent)}
+    ${recent.length ? html`<p><a href="/ritten" class="more">Alle ritten ›</a></p>` : ''}` });
+}
+
+function activityList(list) {
+  if (!list.length) return html`<p class="empty">Nog geen ritten. Ze verschijnen hier zodra je telefoon gekoppeld is (<a href="/koppel">koppelen</a>) of als je een GPX importeert.</p>`;
+  return html`<ul class="list">${list.map((a) => html`<li><a href="/ritten/${a.id}">
+    <span class="main"><b>${a.name || sportLabel(a.sport)}</b><span class="muted small">${sportLabel(a.sport)} · ${dateLong(a.started_at)}</span></span>
+    <span class="nums"><b>${km(a.distance_m)}</b><span class="muted small">${duration(a.duration_s)}${a.avg_hr ? ` · ♥ ${a.avg_hr}` : ''}</span></span>
+  </a></li>`)}</ul>`;
+}
+
+export function activitiesPage({ list, sport, csrf }) {
+  const tab = (key, label) => html`<a href="/ritten${key ? `?sport=${key}` : ''}" class="${(sport || '') === key ? 'on' : ''}">${label}</a>`;
+  return layout({
+    title: 'Ritten', active: 'ritten', body: html`
+    <h1>Ritten</h1>
+    <nav class="tabs">${tab('', 'Alles')}${tab('cycling', 'Fietsen')}${tab('running', 'Lopen')}${tab('walking', 'Wandelen')}</nav>
+    ${activityList(list)}
+    <details class="box"><summary>GPX importeren</summary>
+      <form method="post" action="/ritten/import" enctype="multipart/form-data" class="stack">
+        <input type="hidden" name="csrf" value="${csrf}">
+        <p class="muted small">Bv. oudere ritten uit de map Downloads van je telefoon, of een export uit Strava. Dubbele ritten (zelfde starttijd) worden overgeslagen.</p>
+        <input type="file" name="files" accept=".gpx,application/gpx+xml" multiple required>
+        <label>Sport als het bestand het niet zegt
+          <select name="sport"><option value="cycling">Fietsen</option><option value="running">Lopen</option><option value="walking">Wandelen</option></select></label>
+        <button class="primary">Importeren</button>
+      </form>
+    </details>` });
+}
+
+export function activityPage({ a, charts, zones, maxHr, geo, csrf }) {
+  const zoneTotal = zones.reduce((x, y) => x + y, 0);
+  return layout({
+    title: a.name || sportLabel(a.sport), active: 'ritten', body: html`
+    <p class="crumb"><a href="/ritten">‹ Ritten</a></p>
+    <h1>${a.name || sportLabel(a.sport)}</h1>
+    <p class="muted">${sportLabel(a.sport)} · ${dateLong(a.started_at)}${a.interrupted ? ' · onderbroken opname' : ''}</p>
+    <div id="map" class="map" data-geo="${JSON.stringify(geo)}"></div>
+    <div class="stats big">
+      ${stat(km(a.distance_m), 'afstand')}
+      ${stat(duration(a.duration_s), 'in beweging')}
+      ${stat(tempo(a.sport, a.avg_speed_ms), a.sport === 'cycling' ? 'gemiddeld' : 'gem. tempo')}
+      ${a.avg_hr ? stat(`${a.avg_hr}`, 'gem. hartslag') : ''}
+      ${a.max_hr ? stat(`${a.max_hr}`, 'max. hartslag') : ''}
+      ${stat(`${Math.round(a.ascent_m)} m`, 'stijgen')}
+    </div>
+    ${raw(charts.join(''))}
+    ${zoneTotal > 0 ? html`<section class="zones"><h2>Hartslagzones <span class="muted small">(max. ${maxHr} — <a href="/instellingen">aanpassen</a>)</span></h2>
+      ${zones.map((s, i) => html`<div class="zone z${i + 1}"><span>Z${i + 1}</span><i style="width:${((s / zoneTotal) * 100).toFixed(1)}%"></i><b>${duration(s)}</b></div>`)}
+    </section>` : ''}
+    <div class="actions">
+      <a class="button" href="/ritten/${a.id}.gpx">GPX downloaden</a>
+      <details class="box"><summary>Naam wijzigen of verwijderen</summary>
+        <form method="post" action="/ritten/${a.id}/naam" class="stack">
+          <input type="hidden" name="csrf" value="${csrf}">
+          <label>Naam<input name="name" value="${a.name}" maxlength="120"></label>
+          <label>Sport<select name="sport">${Object.entries(SPORTS).map(([k, v]) => html`<option value="${k}" ${k === a.sport ? raw('selected') : ''}>${v}</option>`)}</select></label>
+          <button>Opslaan</button>
+        </form>
+        <form method="post" action="/ritten/${a.id}/verwijderen" data-confirm="Deze rit definitief verwijderen?">
+          <input type="hidden" name="csrf" value="${csrf}">
+          <button class="danger">Rit verwijderen</button>
+        </form>
+      </details>
+    </div>
+    <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/map.js"></script>` });
+}
+
+export function routesPage({ list, csrf, error }) {
+  return layout({
+    title: 'Routes', active: 'routes', body: html`
+    <h1>Routes</h1>
+    <p class="muted">Routes die je hier zet, haal je op in de app (Routes › Van sport.zegmaarmanu.be halen) en volg je op de watch.</p>
+    <form method="post" action="/routes/import" enctype="multipart/form-data" class="box stack">
+      <input type="hidden" name="csrf" value="${csrf}">
+      <label>GPX-route importeren <span class="muted small">(Komoot, Strava, RideWithGPS, knooppuntenplanner…)</span>
+        <input type="file" name="files" accept=".gpx,application/gpx+xml" multiple required></label>
+      ${error ? html`<p class="alarm">${error}</p>` : ''}
+      <button class="primary">Importeren</button>
+    </form>
+    ${list.length ? html`<ul class="list">${list.map((r) => html`<li><a href="/routes/${r.id}">
+      <span class="main"><b>${r.name}</b><span class="muted small">toegevoegd ${dateShort(r.created_at)}</span></span>
+      <span class="nums"><b>${km(r.distance_m)}</b><span class="muted small">↑ ${Math.round(r.ascent_m)} m</span></span>
+    </a></li>`)}</ul>` : html`<p class="empty">Nog geen routes.</p>`}` });
+}
+
+export function routePage({ r, chart, geo, csrf }) {
+  return layout({
+    title: r.name, active: 'routes', body: html`
+    <p class="crumb"><a href="/routes">‹ Routes</a></p>
+    <h1>${r.name}</h1>
+    <div id="map" class="map" data-geo="${JSON.stringify(geo)}" data-route="1"></div>
+    <div class="stats big">${stat(km(r.distance_m), 'afstand')}${stat(`${Math.round(r.ascent_m)} m`, 'stijgen')}</div>
+    ${raw(chart)}
+    <div class="actions">
+      <a class="button" href="/routes/${r.id}.gpx">GPX downloaden</a>
+      <details class="box"><summary>Naam wijzigen of verwijderen</summary>
+        <form method="post" action="/routes/${r.id}/naam" class="stack">
+          <input type="hidden" name="csrf" value="${csrf}">
+          <label>Naam<input name="name" value="${r.name}" maxlength="120" required></label>
+          <button>Opslaan</button>
+        </form>
+        <form method="post" action="/routes/${r.id}/verwijderen" data-confirm="Deze route verwijderen?">
+          <input type="hidden" name="csrf" value="${csrf}">
+          <button class="danger">Route verwijderen</button>
+        </form>
+      </details>
+    </div>
+    <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/map.js"></script>` });
+}
+
+export function pairPage({ link, token, csrf }) {
+  return layout({
+    title: 'Telefoon koppelen', active: 'instellingen', body: html`
+    <section class="narrow">
+      <h1>Telefoon koppelen</h1>
+      ${link ? html`
+        <p>Open deze pagina <b>op je telefoon</b> en tik op de knop. De app slaat de sleutel op en zet je ritten vanaf nu automatisch online.</p>
+        <a class="button primary" href="${link}">Open Sports HUB-app</a>
+        <p class="muted small">Werkt de knop niet? Dan is de app nog niet geïnstalleerd, of open je deze pagina niet op de telefoon. De sleutel wordt maar één keer getoond:</p>
+        <code class="token">${token}</code>` : html`
+        <p>Maak een sleutel voor de Sports HUB-app op je telefoon. Doe dit <b>op je telefoon</b>, in de browser.</p>
+        <form method="post" action="/koppel" class="stack">
+          <input type="hidden" name="csrf" value="${csrf}">
+          <label>Naam van het toestel<input name="name" value="Pixel" maxlength="60" required></label>
+          <button class="primary">Koppel deze telefoon</button>
+        </form>`}
+    </section>` });
+}
+
+export function settingsPage({ maxHr, tokens, csrf, saved }) {
+  return layout({
+    title: 'Instellingen', active: 'instellingen', body: html`
+    <h1>Instellingen</h1>
+    ${saved ? html`<p class="ok">Opgeslagen.</p>` : ''}
+    <form method="post" action="/instellingen" class="box stack">
+      <input type="hidden" name="csrf" value="${csrf}">
+      <label>Maximale hartslag <span class="muted small">(voor de hartslagzones)</span>
+        <input type="number" name="maxHr" min="120" max="230" value="${maxHr}" required></label>
+      <button>Opslaan</button>
+    </form>
+    <h2>Gekoppelde telefoons</h2>
+    ${tokens.length ? html`<ul class="list">${tokens.map((t) => html`<li><div class="row">
+      <span class="main"><b>${t.name}</b><span class="muted small">gekoppeld ${dateShort(t.created_at)}${t.last_used_at ? ` · laatst gebruikt ${dateLong(t.last_used_at)}` : ''}</span></span>
+      <form method="post" action="/instellingen/tokens/${t.id}/intrekken" data-confirm="Deze telefoon ontkoppelen?">
+        <input type="hidden" name="csrf" value="${csrf}"><button class="danger small">Ontkoppelen</button></form>
+    </div></li>`)}</ul>` : html`<p class="empty">Nog geen telefoon gekoppeld.</p>`}
+    <p><a class="button" href="/koppel">Telefoon koppelen</a></p>
+    <form method="post" action="/logout"><input type="hidden" name="csrf" value="${csrf}"><button class="link">Uitloggen</button></form>` });
+}
+
+export function notFoundPage(loggedIn) {
+  return layout({ title: 'Niet gevonden', loggedIn, body: html`<h1>Niet gevonden</h1><p><a href="/">Naar het overzicht</a></p>` });
+}

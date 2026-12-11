@@ -1,0 +1,81 @@
+import postgres from 'postgres';
+
+// One connection pool for the app. DATABASE_URL comes from Coolify (or docker compose locally).
+export const sql = postgres(process.env.DATABASE_URL || 'postgres://gvs:gvs@localhost:5432/gvs', {
+  max: 5,
+  onnotice: () => {},
+});
+
+// Schema changes go here as new entries; each runs once, in order.
+const MIGRATIONS = [
+  `CREATE TABLE activities (
+     id            bigserial PRIMARY KEY,
+     client_id     text UNIQUE,                 -- id from the phone, so re-uploads do not duplicate
+     sport         text NOT NULL,               -- cycling | running | walking
+     name          text NOT NULL DEFAULT '',
+     started_at    timestamptz NOT NULL,
+     duration_s    integer NOT NULL DEFAULT 0,  -- moving time
+     elapsed_s     integer NOT NULL DEFAULT 0,
+     distance_m    double precision NOT NULL DEFAULT 0,
+     ascent_m      double precision NOT NULL DEFAULT 0,
+     avg_speed_ms  double precision NOT NULL DEFAULT 0,
+     max_speed_ms  double precision NOT NULL DEFAULT 0,
+     avg_hr        integer,
+     max_hr        integer,
+     points        jsonb NOT NULL DEFAULT '[]', -- [[tMs, lat, lon, ele], ...]
+     hr            jsonb NOT NULL DEFAULT '[]', -- [[tMs, bpm], ...]
+     source        text NOT NULL DEFAULT 'phone',
+     interrupted   boolean NOT NULL DEFAULT false,
+     created_at    timestamptz NOT NULL DEFAULT now(),
+     updated_at    timestamptz NOT NULL DEFAULT now()
+   );
+   CREATE INDEX activities_started_at ON activities (started_at DESC);
+
+   CREATE TABLE routes (
+     id          bigserial PRIMARY KEY,
+     name        text NOT NULL,
+     distance_m  double precision NOT NULL DEFAULT 0,
+     ascent_m    double precision NOT NULL DEFAULT 0,
+     points      jsonb NOT NULL,                -- [[lat, lon, ele], ...]
+     source      text NOT NULL DEFAULT 'gpx',
+     created_at  timestamptz NOT NULL DEFAULT now(),
+     updated_at  timestamptz NOT NULL DEFAULT now()
+   );
+
+   CREATE TABLE api_tokens (
+     id           bigserial PRIMARY KEY,
+     name         text NOT NULL,
+     token_hash   text NOT NULL UNIQUE,         -- sha256 of the token; the token itself is never stored
+     created_at   timestamptz NOT NULL DEFAULT now(),
+     last_used_at timestamptz
+   );
+
+   CREATE TABLE settings (
+     key   text PRIMARY KEY,
+     value jsonb NOT NULL
+   );`,
+];
+
+export async function migrate() {
+  await sql`CREATE TABLE IF NOT EXISTS schema_migrations (version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`;
+  const done = new Set((await sql`SELECT version FROM schema_migrations`).map((r) => r.version));
+  for (let i = 0; i < MIGRATIONS.length; i++) {
+    const version = i + 1;
+    if (done.has(version)) continue;
+    await sql.begin(async (tx) => {
+      await tx.unsafe(MIGRATIONS[i]);
+      await tx`INSERT INTO schema_migrations (version) VALUES (${version})`;
+    });
+    console.log(`migration ${version} applied`);
+  }
+}
+
+export async function getSetting(key, fallback) {
+  const [row] = await sql`SELECT value FROM settings WHERE key = ${key}`;
+  return row ? row.value : fallback;
+}
+
+export async function setSetting(key, value) {
+  await sql`INSERT INTO settings (key, value) VALUES (${key}, ${sql.json(value)})
+            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+}

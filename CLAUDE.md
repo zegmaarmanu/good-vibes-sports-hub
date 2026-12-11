@@ -6,7 +6,9 @@ Pebble Time 2-app (platform `emery`, 200×228) voor sport: ritten opnemen als GP
 
 - Watch: `pebble build`, testen met `pebble install --emulator emery`
 - Na een wijziging in `messageKeys` (package.json): `pebble clean && pebble build`, en `Constants.kt` mee aanpassen
-- Android: `cd android && ./gradlew assembleDebug` (Android SDK in `~/Android/Sdk`, Java 17 volstaat)
+- Android: `cd android && ./gradlew assembleDebug` (Android SDK in `~/Android/Sdk`, Java 17 volstaat); tests: `./gradlew testDebugUnitTest`
+- Web (sport.zegmaarmanu.be): map `web/`, zie `web/README.md`. Tests: `npm test` met `TEST_DATABASE_URL` naar een wegwerp-PostgreSQL in Docker
+- Ontwerp: volg `DESIGN.md` (minimalistisch, hoog contrast) voor watch, app en web
 
 <!-- BEGIN Cockpit protocol (generic) -->
 ## Cockpit protocol (generic)

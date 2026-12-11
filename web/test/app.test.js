@@ -1,0 +1,89 @@
+// Integration test against a real PostgreSQL (TEST_DATABASE_URL). Skipped without it.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+
+const DB = process.env.TEST_DATABASE_URL;
+process.env.DATABASE_URL = DB || 'postgres://none@127.0.0.1:1/none';
+process.env.SESSION_SECRET = 'x'.repeat(40);
+process.env.ADMIN_PASSWORD = 'geheim-wachtwoord';
+process.env.PUBLIC_URL = 'https://sport.example';
+
+const { app } = await import('../src/server.js');
+const { sql, migrate } = await import('../src/db.js');
+const opts = { skip: !DB && 'TEST_DATABASE_URL not set' };
+
+let cookie = '';
+const req = (path, init = {}) => app.fetch(new Request(`http://local${path}`, {
+  ...init, headers: { ...(init.headers || {}), ...(cookie ? { cookie } : {}) },
+}));
+async function csrfFrom(path) {
+  const page = await (await req(path)).text();
+  return page.match(/name="csrf" value="([^"]+)"/)[1];
+}
+
+before(async () => {
+  if (!DB) return;
+  await sql`DROP SCHEMA public CASCADE`; await sql`CREATE SCHEMA public`;
+  await migrate();
+});
+after(async () => { await sql.end({ timeout: 1 }); });
+
+test('login, pairing, phone upload, pages, routes', opts, async () => {
+  // Not logged in: pages redirect, API refuses.
+  assert.equal((await req('/')).status, 302);
+  assert.equal((await req('/api/ping')).status, 401);
+
+  // Wrong then right password.
+  const form = (o) => ({ method: 'POST', body: new URLSearchParams(o), headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+  assert.equal((await req('/login', form({ password: 'nee' }))).status, 401);
+  const ok = await req('/login', form({ password: 'geheim-wachtwoord', next: '/ritten' }));
+  assert.equal(ok.status, 302);
+  assert.equal(ok.headers.get('location'), '/ritten');
+  cookie = ok.headers.get('set-cookie').split(';')[0];
+
+  // CSRF is required on forms.
+  assert.equal((await req('/koppel', form({ name: 'x' }))).status, 403);
+  const pair = await (await req('/koppel', form({ name: 'Pixel', csrf: await csrfFrom('/koppel') }))).text();
+  const token = decodeURIComponent(pair.match(/token=([^"&]+)/)[1]);
+  assert.match(pair, /gvsports:\/\/pair\?server=https%3A%2F%2Fsport.example/);
+
+  // Phone API with the token.
+  const auth = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  assert.equal((await req('/api/ping', { headers: auth })).status, 200);
+  const t0 = Date.UTC(2026, 11, 11, 9, 0, 0);
+  const points = Array.from({ length: 120 }, (_, i) => [t0 + i * 1000, 51 + i * 5 / 111195, 4, 10]);
+  const hr = points.map((p, i) => [p[0], 120 + (i % 20)]);
+  const body = JSON.stringify({ clientId: 'android-1', sport: 'cycling', name: 'Testrit', points, hr });
+  const up = await req('/api/activities', { method: 'POST', headers: auth, body });
+  assert.equal(up.status, 200);
+  const { id } = await up.json();
+  // Re-upload does not duplicate.
+  await req('/api/activities', { method: 'POST', headers: auth, body });
+  assert.equal((await sql`SELECT count(*)::int AS n FROM activities`)[0].n, 1);
+
+  const page = await (await req(`/ritten/${id}`)).text();
+  assert.match(page, /Testrit/);
+  assert.match(page, /0,6 km/);
+  assert.match(page, /Hartslag/);
+  const home = await (await req('/')).text();
+  assert.match(home, /Deze week/);
+  const gpx = await (await req(`/ritten/${id}.gpx`)).text();
+  assert.match(gpx, /<gpxtpx:hr>/);
+
+  // Route upload through the web form, then visible to the phone.
+  const fd = new FormData();
+  fd.append('csrf', await csrfFrom('/routes'));
+  fd.append('files', new File([`<gpx><trk><name>Rondje</name><trkseg><trkpt lat="51" lon="4"/><trkpt lat="51.01" lon="4"/></trkseg></trk></gpx>`], 'r.gpx'));
+  const imp = await req('/routes/import', { method: 'POST', body: fd });
+  assert.equal(imp.status, 302);
+  const routes = await (await req('/api/routes', { headers: auth })).json();
+  assert.equal(routes.length, 1);
+  assert.equal(routes[0].name, 'Rondje');
+  const r = await (await req(`/api/routes/${routes[0].id}`, { headers: auth })).json();
+  assert.equal(r.points.length, 2);
+
+  // Revoked token stops working.
+  const tok = (await sql`SELECT id FROM api_tokens`)[0].id;
+  await req(`/instellingen/tokens/${tok}/intrekken`, form({ csrf: await csrfFrom('/instellingen') }));
+  assert.equal((await req('/api/ping', { headers: auth })).status, 401);
+});

@@ -1,0 +1,35 @@
+# sport.zegmaarmanu.be
+
+Webapp van Good Vibes Sports HUB: ritten met kaart, hoogte, snelheid en hartslag, totalen per week/maand/jaar, routes importeren en naar de telefoon sturen. Eén gebruiker (Manu).
+
+- Node 22, [Hono](https://hono.dev), PostgreSQL ([postgres.js](https://github.com/porsager/postgres)), Leaflet + OpenStreetMap.
+- Pagina's worden op de server opgebouwd; grafieken zijn SVG. Stijl volgens [DESIGN.md](../DESIGN.md).
+- Schema in `src/db.js` (migraties lopen bij het opstarten).
+
+## Omgevingsvariabelen
+
+| Naam | Wat |
+|---|---|
+| `DATABASE_URL` | PostgreSQL-verbinding |
+| `ADMIN_PASSWORD` | wachtwoord om in te loggen |
+| `SESSION_SECRET` | minstens 32 willekeurige tekens, ondertekent de login-cookie |
+| `PUBLIC_URL` | `https://sport.zegmaarmanu.be` (komt in de koppellink voor de telefoon) |
+
+## Lokaal
+
+```bash
+docker run -d --rm --name gvs-pg -e POSTGRES_USER=gvs -e POSTGRES_PASSWORD=gvs -e POSTGRES_DB=gvs -p 127.0.0.1:55432:5432 postgres:16-alpine
+npm install
+DATABASE_URL=postgres://gvs:gvs@127.0.0.1:55432/gvs SESSION_SECRET=$(head -c 32 /dev/urandom | base64) ADMIN_PASSWORD=test PORT=3999 npm start
+TEST_DATABASE_URL=postgres://gvs:gvs@127.0.0.1:55432/gvs npm test   # wist de database!
+```
+
+## API voor de telefoon (Bearer-token, aangemaakt op /koppel)
+
+- `GET /api/ping`
+- `POST /api/activities` `{clientId, sport, name, points: [[tMs, lat, lon, ele]], hr: [[tMs, bpm]], interrupted}` — dezelfde `clientId` opnieuw sturen overschrijft.
+- `GET /api/routes`, `GET /api/routes/:id` → `{id, name, points: [[lat, lon, ele]]}`
+
+## Koppelen
+
+Op de telefoon: inloggen op /koppel → "Koppel deze telefoon" → de link `gvsports://pair?server=…&token=…` opent de app, die de sleutel bewaart.

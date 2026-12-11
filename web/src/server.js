@@ -1,0 +1,335 @@
+import { Hono } from 'hono';
+import { serve } from '@hono/node-server';
+import { serveStatic } from '@hono/node-server/serve-static';
+import { bodyLimit } from 'hono/body-limit';
+import { secureHeaders } from 'hono/secure-headers';
+import { sql, migrate, getSetting, setSetting } from './db.js';
+import * as auth from './auth.js';
+import * as V from './views.js';
+import { activityStats, ascentOf, hrPerPoint, hrZones, routeLength } from './stats.js';
+import { parseActivityGpx, parseRouteGpx, activityToGpx, routeToGpx, safeFileName } from './gpx.js';
+import { lineChart, barChart } from './charts.js';
+
+export const app = new Hono();
+const SPORT_KEYS = ['cycling', 'running', 'walking'];
+const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://sport.zegmaarmanu.be').replace(/\/$/, '');
+
+app.use('*', secureHeaders({
+  contentSecurityPolicy: {
+    defaultSrc: ["'self'"],
+    imgSrc: ["'self'", 'data:', 'https://tile.openstreetmap.org'],
+    styleSrc: ["'self'", "'unsafe-inline'"],   // Leaflet sets inline styles
+    scriptSrc: ["'self'"],
+    formAction: ["'self'"],
+    frameAncestors: ["'none'"],
+  },
+  referrerPolicy: 'strict-origin-when-cross-origin',   // OSM tile policy wants a referer
+}));
+app.use('*', bodyLimit({ maxSize: 25 * 1024 * 1024, onError: (c) => c.text('Bestand te groot (max. 25 MB)', 413) }));
+
+app.use('/static/leaflet/*', serveStatic({ root: './node_modules/leaflet/dist', rewriteRequestPath: (p) => p.replace(/^\/static\/leaflet/, '') }));
+app.use('/static/*', serveStatic({ root: './public', rewriteRequestPath: (p) => p.replace(/^\/static/, '') }));
+
+app.get('/healthz', async (c) => { await sql`SELECT 1`; return c.text('ok'); });
+
+const ip = (c) => (c.req.header('x-forwarded-for') || '').split(',')[0].trim() || 'local';
+
+// === Login ===
+
+app.get('/login', (c) => c.html(V.loginPage({ next: safeNext(c.req.query('next')) })));
+app.post('/login', async (c) => {
+  const body = await c.req.parseBody();
+  const next = safeNext(body.next);
+  if (!auth.loginAllowed(ip(c))) return c.html(V.loginPage({ error: 'Te veel pogingen. Probeer het over 15 minuten opnieuw.', next }), 429);
+  if (!auth.checkPassword(body.password || '')) {
+    auth.loginFailed(ip(c));
+    return c.html(V.loginPage({ error: 'Dat wachtwoord klopt niet.', next }), 401);
+  }
+  auth.loginSucceeded(ip(c));
+  auth.startSession(c);
+  return c.redirect(next);
+});
+function safeNext(n) { return typeof n === 'string' && /^\/(?!\/)/.test(n) ? n : '/'; }
+
+// === API for the phone (bearer token) ===
+
+const api = new Hono();
+api.use('*', async (c, next) => {
+  if (!(await auth.tokenValid(c.req.header('authorization')))) return c.json({ error: 'unauthorized' }, 401);
+  await next();
+});
+api.get('/ping', (c) => c.json({ ok: true }));
+
+api.post('/activities', async (c) => {
+  const b = await c.req.json().catch(() => null);
+  if (!b || !Array.isArray(b.points) || b.points.length > 300000) return c.json({ error: 'invalid body' }, 400);
+  const points = b.points.filter(validPoint).map((p) => [Number(p[0]), Number(p[1]), Number(p[2]), Number(p[3]) || 0]);
+  const hr = (Array.isArray(b.hr) ? b.hr : []).filter((h) => Array.isArray(h) && h.length >= 2 && Number.isFinite(+h[0]) && +h[1] > 0 && +h[1] < 260).map((h) => [Number(h[0]), Number(h[1])]);
+  if (points.length < 2) return c.json({ error: 'too few points' }, 400);
+  const id = await saveActivity({
+    clientId: typeof b.clientId === 'string' ? b.clientId.slice(0, 100) : null,
+    sport: SPORT_KEYS.includes(b.sport) ? b.sport : 'cycling',
+    name: typeof b.name === 'string' ? b.name.slice(0, 120) : '',
+    points, hr, source: 'phone', interrupted: !!b.interrupted,
+  });
+  return c.json({ id });
+});
+
+api.get('/routes', async (c) => c.json(
+  (await sql`SELECT id, name, distance_m, updated_at FROM routes ORDER BY created_at DESC`)
+    .map((r) => ({ id: String(r.id), name: r.name, distanceM: r.distance_m, updatedAt: r.updated_at })),
+));
+api.get('/routes/:id{[0-9]+}', async (c) => {
+  const [r] = await sql`SELECT id, name, points FROM routes WHERE id = ${c.req.param('id')}`;
+  return r ? c.json({ id: String(r.id), name: r.name, points: r.points }) : c.json({ error: 'not found' }, 404);
+});
+app.route('/api', api);
+
+function validPoint(p) {
+  return Array.isArray(p) && p.length >= 3 && Number.isFinite(+p[0]) &&
+    Math.abs(+p[1]) <= 90 && Math.abs(+p[2]) <= 180 && Number.isFinite(+p[1]) && Number.isFinite(+p[2]);
+}
+
+/** Inserts or updates (same clientId) an activity, with all statistics computed here. */
+export async function saveActivity({ clientId, sport, name, points, hr, source, interrupted = false }) {
+  points.sort((a, b) => a[0] - b[0]);
+  hr.sort((a, b) => a[0] - b[0]);
+  const s = activityStats(points, hr);
+  const row = {
+    client_id: clientId, sport, name: name || defaultName(sport, points[0][0]),
+    started_at: new Date(points[0][0]), duration_s: s.durationS, elapsed_s: s.elapsedS,
+    distance_m: s.distanceM, ascent_m: s.ascentM, avg_speed_ms: s.avgSpeedMs, max_speed_ms: s.maxSpeedMs,
+    avg_hr: s.avgHr, max_hr: s.maxHr, points: sql.json(points), hr: sql.json(hr), source, interrupted,
+  };
+  const [r] = clientId
+    ? await sql`INSERT INTO activities ${sql(row)} ON CONFLICT (client_id) DO UPDATE SET
+        sport = EXCLUDED.sport, started_at = EXCLUDED.started_at, duration_s = EXCLUDED.duration_s,
+        elapsed_s = EXCLUDED.elapsed_s, distance_m = EXCLUDED.distance_m, ascent_m = EXCLUDED.ascent_m,
+        avg_speed_ms = EXCLUDED.avg_speed_ms, max_speed_ms = EXCLUDED.max_speed_ms, avg_hr = EXCLUDED.avg_hr,
+        max_hr = EXCLUDED.max_hr, points = EXCLUDED.points, hr = EXCLUDED.hr, interrupted = EXCLUDED.interrupted,
+        updated_at = now()
+      RETURNING id`
+    : await sql`INSERT INTO activities ${sql(row)} RETURNING id`;
+  return String(r.id);
+}
+
+function defaultName(sport, t) {
+  const h = Number(new Intl.DateTimeFormat('nl-BE', { timeZone: 'Europe/Brussels', hour: 'numeric', hourCycle: 'h23' }).format(new Date(t)));
+  const part = h < 12 ? 'Ochtend' : h < 18 ? 'Middag' : 'Avond';
+  return `${part}${{ cycling: 'rit', running: 'loop', walking: 'wandeling' }[sport] || 'activiteit'}`;
+}
+
+// === Web pages (session) ===
+
+const web = new Hono();
+web.use('*', async (c, next) => {
+  // Mounted at '/': let public paths through (they have their own handlers above).
+  if (/^\/(login|healthz|static\/|api\/)/.test(c.req.path)) return next();
+  if (!auth.hasSession(c)) {
+    if (c.req.method !== 'GET') return c.text('Niet ingelogd', 401);
+    return c.redirect(`/login?next=${encodeURIComponent(c.req.path)}`);
+  }
+  if (c.req.method === 'POST') {
+    const ct = c.req.header('content-type') || '';
+    if (ct.includes('form')) {
+      const body = await c.req.parseBody({ all: true });
+      if (!auth.csrfValid(c, body.csrf)) return c.text('Formulier verlopen, laad de pagina opnieuw.', 403);
+      c.set('body', body);
+    }
+  }
+  await next();
+});
+const csrf = (c) => auth.csrfToken(c);
+
+web.get('/', async (c) => {
+  const periods = [];
+  for (const [label, unit] of [['Deze week', 'week'], ['Deze maand', 'month'], ['Dit jaar', 'year']]) {
+    const rows = await sql`
+      SELECT sport, count(*)::int AS count, coalesce(sum(distance_m), 0) AS distance, coalesce(sum(duration_s), 0)::int AS duration
+      FROM activities
+      WHERE started_at >= date_trunc(${unit}, now() AT TIME ZONE 'Europe/Brussels') AT TIME ZONE 'Europe/Brussels'
+      GROUP BY sport ORDER BY distance DESC`;
+    periods.push({
+      label,
+      count: rows.reduce((a, r) => a + r.count, 0),
+      distance: rows.reduce((a, r) => a + r.distance, 0),
+      duration: rows.reduce((a, r) => a + r.duration, 0),
+      bySport: rows,
+    });
+  }
+  const weekRows = await sql`
+    SELECT to_char(w, 'YYYY-MM-DD') AS week, coalesce(sum(a.distance_m), 0) AS distance
+    FROM generate_series(
+      date_trunc('week', now() AT TIME ZONE 'Europe/Brussels') - interval '11 weeks',
+      date_trunc('week', now() AT TIME ZONE 'Europe/Brussels'), interval '1 week') AS w
+    LEFT JOIN activities a ON date_trunc('week', a.started_at AT TIME ZONE 'Europe/Brussels') = w
+    GROUP BY w ORDER BY w`;
+  const weeks = barChart({
+    title: 'Afstand per week (laatste 12 weken)',
+    fmt: (v) => Math.round(v / 1000),
+    values: weekRows.map((r) => ({ label: r.week.slice(8, 10).replace(/^0/, '') + '/' + r.week.slice(5, 7).replace(/^0/, ''), value: r.distance, title: `week van ${V.dateShort(r.week)}: ${V.km(r.distance)}` })),
+  });
+  const recent = await sql`SELECT id, name, sport, started_at, distance_m, duration_s, avg_hr FROM activities ORDER BY started_at DESC LIMIT 8`;
+  return c.html(V.dashboardPage({ periods, weeks: String(weeks), recent }));
+});
+
+web.get('/ritten', async (c) => {
+  const sport = SPORT_KEYS.includes(c.req.query('sport')) ? c.req.query('sport') : null;
+  const list = sport
+    ? await sql`SELECT id, name, sport, started_at, distance_m, duration_s, avg_hr FROM activities WHERE sport = ${sport} ORDER BY started_at DESC LIMIT 500`
+    : await sql`SELECT id, name, sport, started_at, distance_m, duration_s, avg_hr FROM activities ORDER BY started_at DESC LIMIT 500`;
+  return c.html(V.activitiesPage({ list, sport, csrf: csrf(c) }));
+});
+
+web.post('/ritten/import', async (c) => {
+  const body = c.get('body');
+  const files = [].concat(body.files || []).filter((f) => f && typeof f.text === 'function');
+  const fallbackSport = SPORT_KEYS.includes(body.sport) ? body.sport : 'cycling';
+  for (const f of files) {
+    const g = parseActivityGpx(await f.text());
+    if (g.points.length < 2) continue;
+    const start = new Date(g.points[0][0]);
+    const [dup] = await sql`SELECT id FROM activities WHERE abs(extract(epoch FROM started_at - ${start})) < 60 LIMIT 1`;
+    if (dup) continue;
+    await saveActivity({ clientId: null, sport: g.sport || fallbackSport, name: g.name, points: g.points, hr: g.hr, source: 'gpx' });
+  }
+  return c.redirect('/ritten');
+});
+
+const idParam = '/:id{[0-9]+}';
+
+web.get(`/ritten${idParam}`, async (c) => {
+  const [a] = await sql`SELECT * FROM activities WHERE id = ${c.req.param('id')}`;
+  if (!a) return c.html(V.notFoundPage(true), 404);
+  const s = activityStats(a.points, a.hr);
+  const xs = s.series.dist.map((d) => d / 1000);
+  const fmtKm = (x) => `${Math.round(x * 10) / 10}`;
+  const charts = [
+    lineChart({ xs, ys: a.points.map((p) => p[3]), title: 'Hoogte', unit: 'm', fmtX: fmtKm, fill: true }),
+    lineChart({ xs, ys: s.series.speed.map((v) => v * 3.6), title: 'Snelheid', unit: 'km/u', fmtX: fmtKm }),
+    a.hr.length ? lineChart({ xs, ys: hrPerPoint(a.points, a.hr), title: 'Hartslag', unit: 'bpm', fmtX: fmtKm, accent: true }) : '',
+  ].filter(Boolean).map(String);
+  const maxHr = await getSetting('maxHr', 190);
+  return c.html(V.activityPage({ a, charts, zones: hrZones(a.hr, maxHr), maxHr, geo: geoOf(a.points.map((p) => [p[1], p[2]])), csrf: csrf(c) }));
+});
+
+web.get('/ritten/:file{[0-9]+\\.gpx}', async (c) => {
+  const id = c.req.param('file').replace('.gpx', '');
+  const [a] = await sql`SELECT name, sport, points, hr FROM activities WHERE id = ${id}`;
+  if (!a) return c.notFound();
+  return gpxResponse(c, activityToGpx(a), safeFileName(a.name));
+});
+
+web.post(`/ritten${idParam}/naam`, async (c) => {
+  const body = c.get('body');
+  const name = String(body.name || '').trim().slice(0, 120);
+  const sport = SPORT_KEYS.includes(body.sport) ? body.sport : null;
+  await sql`UPDATE activities SET name = ${name}, sport = coalesce(${sport}, sport), updated_at = now() WHERE id = ${c.req.param('id')}`;
+  return c.redirect(`/ritten/${c.req.param('id')}`);
+});
+
+web.post(`/ritten${idParam}/verwijderen`, async (c) => {
+  await sql`DELETE FROM activities WHERE id = ${c.req.param('id')}`;
+  return c.redirect('/ritten');
+});
+
+// === Routes ===
+
+web.get('/routes', async (c) => {
+  const list = await sql`SELECT id, name, distance_m, ascent_m, created_at FROM routes ORDER BY created_at DESC`;
+  return c.html(V.routesPage({ list, csrf: csrf(c), error: c.req.query('fout') ? 'In dat bestand stond geen route.' : '' }));
+});
+
+web.post('/routes/import', async (c) => {
+  const body = c.get('body');
+  const files = [].concat(body.files || []).filter((f) => f && typeof f.text === 'function');
+  let lastId = null;
+  for (const f of files) {
+    const g = parseRouteGpx(await f.text());
+    if (g.points.length < 2) continue;
+    const name = (g.name || f.name.replace(/\.gpx$/i, '') || 'Route').slice(0, 120);
+    const [r] = await sql`INSERT INTO routes (name, distance_m, ascent_m, points, source)
+      VALUES (${name}, ${routeLength(g.points)}, ${ascentOf(g.points.map((p) => p[2]))}, ${sql.json(g.points)}, 'gpx') RETURNING id`;
+    lastId = r.id;
+  }
+  if (!lastId) return c.redirect('/routes?fout=1');
+  return c.redirect(files.length === 1 ? `/routes/${lastId}` : '/routes');
+});
+
+web.get(`/routes${idParam}`, async (c) => {
+  const [r] = await sql`SELECT * FROM routes WHERE id = ${c.req.param('id')}`;
+  if (!r) return c.html(V.notFoundPage(true), 404);
+  const xs = [0];
+  for (let i = 1; i < r.points.length; i++) xs.push(xs[i - 1] + routeLength([r.points[i - 1], r.points[i]]) / 1000);
+  const chart = lineChart({ xs, ys: r.points.map((p) => p[2]), title: 'Hoogte', unit: 'm', fmtX: (x) => `${Math.round(x * 10) / 10}`, fill: true });
+  return c.html(V.routePage({ r, chart: String(chart), geo: geoOf(r.points.map((p) => [p[0], p[1]])), csrf: csrf(c) }));
+});
+
+web.get('/routes/:file{[0-9]+\\.gpx}', async (c) => {
+  const [r] = await sql`SELECT name, points FROM routes WHERE id = ${c.req.param('file').replace('.gpx', '')}`;
+  if (!r) return c.notFound();
+  return gpxResponse(c, routeToGpx(r), safeFileName(r.name, 'route'));
+});
+
+web.post(`/routes${idParam}/naam`, async (c) => {
+  const name = String(c.get('body').name || '').trim().slice(0, 120);
+  if (name) await sql`UPDATE routes SET name = ${name}, updated_at = now() WHERE id = ${c.req.param('id')}`;
+  return c.redirect(`/routes/${c.req.param('id')}`);
+});
+
+web.post(`/routes${idParam}/verwijderen`, async (c) => {
+  await sql`DELETE FROM routes WHERE id = ${c.req.param('id')}`;
+  return c.redirect('/routes');
+});
+
+// === Pairing and settings ===
+
+web.get('/koppel', (c) => c.html(V.pairPage({ csrf: csrf(c) })));
+web.post('/koppel', async (c) => {
+  const name = String(c.get('body').name || 'Telefoon').trim().slice(0, 60) || 'Telefoon';
+  const token = await auth.createToken(name);
+  const link = `gvsports://pair?server=${encodeURIComponent(PUBLIC_URL)}&token=${encodeURIComponent(token)}`;
+  c.header('Cache-Control', 'no-store');
+  return c.html(V.pairPage({ link, token, csrf: csrf(c) }));
+});
+
+web.get('/instellingen', async (c) => {
+  const tokens = await sql`SELECT id, name, created_at, last_used_at FROM api_tokens ORDER BY created_at DESC`;
+  return c.html(V.settingsPage({ maxHr: await getSetting('maxHr', 190), tokens, csrf: csrf(c), saved: c.req.query('ok') }));
+});
+web.post('/instellingen', async (c) => {
+  const maxHr = Math.round(Number(c.get('body').maxHr));
+  if (maxHr >= 120 && maxHr <= 230) await setSetting('maxHr', maxHr);
+  return c.redirect('/instellingen?ok=1');
+});
+web.post('/instellingen/tokens/:id{[0-9]+}/intrekken', async (c) => {
+  await sql`DELETE FROM api_tokens WHERE id = ${c.req.param('id')}`;
+  return c.redirect('/instellingen');
+});
+web.post('/logout', (c) => { auth.endSession(c); return c.redirect('/login'); });
+
+app.route('/', web);
+app.notFound((c) => c.html(V.notFoundPage(auth.hasSession(c)), 404));
+app.onError((err, c) => {
+  console.error(err);
+  return c.text('Er ging iets mis.', 500);
+});
+
+function gpxResponse(c, body, filename) {
+  c.header('Content-Type', 'application/gpx+xml; charset=utf-8');
+  c.header('Content-Disposition', `attachment; filename="${filename}"`);
+  return c.body(body);
+}
+
+/** Map line: at most ~1500 points, 5 decimals (~1 m). */
+function geoOf(latlons) {
+  const step = Math.max(1, Math.ceil(latlons.length / 1500));
+  const out = latlons.filter((_, i) => i % step === 0 || i === latlons.length - 1);
+  return out.map(([la, lo]) => [Math.round(la * 1e5) / 1e5, Math.round(lo * 1e5) / 1e5]);
+}
+
+if (process.env.NODE_ENV !== 'test') {
+  await migrate();
+  const port = Number(process.env.PORT || 3000);
+  serve({ fetch: app.fetch, port }, () => console.log(`Sports HUB on :${port}`));
+}
