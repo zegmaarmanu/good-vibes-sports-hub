@@ -1,4 +1,6 @@
-# Strava GPX
+# Good Vibes Sports HUB
+
+> Persoonlijke fork van [cletqui/pebble-strava](https://github.com/cletqui/pebble-strava) (oorspronkelijk "Strava GPX"), uitgebreid tot een sport-app voor de Pebble Time 2: ritten opnemen, routes plannen en volgen, knooppunten. Zie [ROADMAP.md](ROADMAP.md) en [STATUS.md](STATUS.md). De rest van deze README beschrijft nog de oorspronkelijke app.
 
 A Pebble Time 2 watchapp that records cycling, running, and walking workouts with GPS and heart rate data and saves a GPX file directly to your phone — ready to import into Strava or any other platform.
 

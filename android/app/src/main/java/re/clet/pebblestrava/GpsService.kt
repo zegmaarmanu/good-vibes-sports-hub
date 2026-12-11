@@ -587,7 +587,7 @@ class GpsService : Service() {
                 Constants.NOTIF_CHANNEL_ID,
                 "GPS Tracking",
                 NotificationManager.IMPORTANCE_LOW
-            ).also { it.description = "Pebble Strava GPS companion" }
+            ).also { it.description = "Good Vibes Sports HUB GPS" }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
@@ -597,7 +597,7 @@ class GpsService : Service() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, Constants.NOTIF_CHANNEL_ID)
-            .setContentTitle("Pebble Strava")
+            .setContentTitle("Good Vibes Sports HUB")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setContentIntent(intent)

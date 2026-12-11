@@ -87,7 +87,7 @@ var CONFIG_HTML = '<!DOCTYPE html>' +
 '<html lang="en"><head>' +
 '<meta charset="utf-8">' +
 '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-'<title>Strava GPX Mailer</title>' +
+'<title>Good Vibes Sports HUB</title>' +
 '<style>' +
 '*{box-sizing:border-box;margin:0;padding:0}' +
 'body{font-family:-apple-system,sans-serif;background:#0f0f0f;color:#eee;padding:24px 20px}' +
@@ -108,7 +108,7 @@ var CONFIG_HTML = '<!DOCTYPE html>' +
 'button{width:100%;padding:14px;background:#fc4c02;border:none;border-radius:10px;color:#fff;font-size:16px;font-weight:700;cursor:pointer;margin-top:8px;letter-spacing:.02em}' +
 'button:active{background:#d94000}' +
 '</style></head><body>' +
-'<h1>Strava GPX Mailer</h1>' +
+'<h1>Good Vibes Sports HUB</h1>' +
 '<p class="sub">Setup &amp; Preferences</p>' +
 '<div class="section">' +
 '<p class="st">Worker <span style="font-size:10px;color:#555;text-transform:none;letter-spacing:0;font-weight:400">(optional — for email delivery)</span></p>' +

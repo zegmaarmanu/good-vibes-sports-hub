@@ -1,14 +1,14 @@
 {
-  "name": "pebble-strava",
+  "name": "good-vibes-sports-hub",
   "author": "clet",
   "version": "2.0.0",
   "keywords": ["pebble-app"],
   "private": true,
   "dependencies": {},
   "pebble": {
-    "displayName": "Strava GPX",
-    "shortName": "Strava GPX",
-    "longName": "Strava GPX",
+    "displayName": "Good Vibes Sports HUB",
+    "shortName": "GV Sports HUB",
+    "longName": "Good Vibes Sports HUB",
     "uuid": "136a1e15-7d76-4072-8046-fd01c7562f82",
     "companyName": "clet",
     "sdkVersion": "3",
@@ -22,7 +22,7 @@
     "capabilities": ["location", "configurable", "health"],
     "companionApp": {
       "android": {
-        "url": "https://github.com/cletqui/pebble-strava/releases",
+        "url": "https://github.com/zegmaarmanu/good-vibes-sports-hub/releases",
         "apps": [
           { "package": "re.clet.pebblestrava.debug" },
           { "package": "re.clet.pebblestrava" }

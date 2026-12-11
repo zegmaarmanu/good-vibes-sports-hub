@@ -1,4 +1,4 @@
-# STATUS — Pebble Strava GPX (fork)
+# STATUS — Good Vibes Sports HUB
 
 _Laatst bijgewerkt: 2026-12-11_
 
@@ -23,15 +23,17 @@ Op 2026-12-11 besliste Manu dat dit project samengaat met het cockpitproject "Pe
 
 ## Deels gebouwd
 
-- Alle wijzigingen zijn gebouwd en de watch-kant is in de emulator getest, maar **niets is end-to-end getest op de echte watch en telefoon**. De nieuwe `.pbw` en APK staan nog niet op Manu's toestellen.
+- De opnamekant is door Manu op zijn echte watch en telefoon getest en werkt (bevestigd 2026-12-11).
 - De regressietest voor de GPX-kommafix is een losse Java-controle (niet in de repo); er is geen testinfrastructuur in het project.
 
 ## Ontbreekt nog om het doel te halen
 
-1. Nieuwe APK (`android/app/build/outputs/apk/debug/app-debug.apk`) en `.pbw` (`build/pebble-strava.pbw`) installeren op telefoon en watch.
-2. Echte testrit: starten, naar de wijzerplaat, later terug openen, stoppen met UP×2, en de GPX importeren in Strava.
-3. Nagaan of Android de achtergrondservice tijdens een lange rit niet afsluit (batterij-optimalisatie moet uit staan).
-4. Routes genereren: de Android-app maakt een route, de watch toont en volgt ze. Nog niets van gebouwd; routeplanner en weergave op de watch nog te kiezen.
+Zie [ROADMAP.md](ROADMAP.md) voor de volledige fasering. Kort:
+
+1. **Fase 2:** ritten tijdens de rit op schijf bewaren, lijst van ritten, GPX opnieuw exporteren.
+2. **Fase 3:** GPX-route importeren en volgen op de watch (richtingspijl, afstand, trillen bij afwijken), wisselen tussen statistieken en navigatie. Eerst nagaan of het kompas van de PT2 bruikbaar is.
+3. **Fase 4:** route maken op een OSM-kaart met BRouter (online plannen).
+4. **Fase 5:** knooppuntenmodus voor wandelen en fietsen (OSM `rwn_ref`/`rcn_ref`).
 
 ## Genomen beslissingen
 
@@ -42,6 +44,10 @@ Op 2026-12-11 besliste Manu dat dit project samengaat met het cockpitproject "Pe
 - **`Locale.US` voor alle getallen in de GPX**, ongeacht de taalinstelling van de telefoon.
 - **Licht thema met oranje accent**: oranje (`GColorOrange`, RGB 255/85/0) blijft goed leesbaar op wit, dus het accent is niet aangepast.
 - **Elapsed time-font niet vergroot**: `BITHAM_42_BOLD` was al het grootste element.
+- **Geen GPS via de Pebble-app (PebbleKit JS)**: die stopt als de watchapp sluit, en upstream vond de GPS daarin onbetrouwbaar op Android (commits `9554efd`, `405608b`).
+- **De Strava-companion uitbreiden** tot de sport-app, niet de Brein-app (Manu, 2026-12-11).
+- **Online plannen, offline volgen** voor routes en knooppunten (Manu, 2026-12-11).
+- **Naam: Good Vibes Sports HUB** (Manu, 2026-12-11). Enkel de zichtbare naam is veranderd; de watch-UUID en de Android-package `re.clet.pebblestrava` blijven, zodat de nieuwe versie over de geïnstalleerde app heen installeert.
 
 ## Onzeker
 
