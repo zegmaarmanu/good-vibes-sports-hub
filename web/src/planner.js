@@ -2,7 +2,7 @@
 // gives the junctions of the walking and cycling node networks (knooppunten).
 // The API key stays on the server (ORS_API_KEY); the phone and browser never see it.
 
-const ORS_URL = (process.env.ORS_URL || 'https://api.openrouteservice.org').replace(/\/$/, '');
+const ORS_URL = (process.env.ORS_URL || 'https://api.heigit.org/openrouteservice').replace(/\/$/, '');
 const OVERPASS_URL = process.env.OVERPASS_URL || 'https://overpass-api.de/api/interpreter';
 const UA = 'GoodVibesSportsHUB/1.0 (route planner)';
 const NOMINATIM_URL = (process.env.NOMINATIM_URL || 'https://nominatim.openstreetmap.org').replace(/\/$/, '');
