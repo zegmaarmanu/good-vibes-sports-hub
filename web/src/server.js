@@ -12,6 +12,8 @@ import { activityStats, ascentOf, hrPerPoint, hrZones, routeLength } from './sta
 import { parseActivityGpx, parseRouteGpx, activityToGpx, routeToGpx, safeFileName } from './gpx.js';
 import { lineChart, barChart } from './charts.js';
 import { localNodes, replaceNodes, routeNodes } from './nodes.js';
+import { storeLinks, commitLinks, linesInBox } from './network.js';
+import { planOnNetwork, planNetworkLoop } from './netplan.js';
 import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, planRoute, planNodeLoop, networkNodes, plannerConfigured, searchAddress } from './planner.js';
 
 export const app = new Hono();
@@ -120,6 +122,21 @@ api.post('/nodes', async (c) => {
     return c.json({ error: 'invalid body' }, 400);
   }
   return c.json({ net: b.net, count: await replaceNodes(b.net, b.nodes) });
+});
+// Official links between the junctions, sent in parts by scripts/import-nodes.py; the
+// commit switches the planner to the new set once all parts arrived.
+api.post('/links', async (c) => {
+  const b = await c.req.json().catch(() => null);
+  if (!b || !NETWORKS[b.net] || !/^\d{8,20}$/.test(String(b.gen)) || !Array.isArray(b.links) || !b.links.length || b.links.length > 50000) {
+    return c.json({ error: 'invalid body' }, 400);
+  }
+  return c.json({ net: b.net, stored: await storeLinks(b.net, String(b.gen), b.links) });
+});
+api.post('/links/commit', async (c) => {
+  const b = await c.req.json().catch(() => null);
+  if (!b || !NETWORKS[b.net] || !/^\d{8,20}$/.test(String(b.gen)) || !(Number(b.total) > 0)) return c.json({ error: 'invalid body' }, 400);
+  const r = await commitLinks(b.net, String(b.gen), Number(b.total));
+  return c.json({ net: b.net, ...r }, r.ok ? 200 : 400);
 });
 app.route('/api', api);
 
@@ -307,6 +324,15 @@ web.get('/plannen/knooppunten', async (c) => {
   }
 });
 
+// The official links in view, drawn under the junctions on the planner map.
+web.get('/plannen/netwerk', async (c) => {
+  const q = c.req.query();
+  const box = [q.s, q.w, q.n, q.e].map(Number);
+  if (!NETWORKS[q.net] || !box.every(Number.isFinite) || box[2] - box[0] > 0.3 || box[3] - box[1] > 0.5) return c.json({ lines: [] });
+  const lines = await linesInBox({ net: q.net, south: box[0], west: box[1], north: box[2], east: box[3] });
+  return c.json({ lines: lines || [] });
+});
+
 web.get('/plannen/zoek', async (c) => {
   const q = c.req.query();
   try {
@@ -338,18 +364,27 @@ web.post('/plannen', async (c) => {
     const surface = SURFACES[b.surface] ? b.surface : 'mixed';
     const profile = profileFor(b.sport, surface);
     const label = sportLabel(b.sport, surface);
-    if (!plannerConfigured()) throw new PlanError('De routeplanner is nog niet ingesteld (ORS_API_KEY ontbreekt).');
-    const plan = nodeLoop
-      ? await planNodeLoop({ net: b.net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, surface })
-      : await planRoute({ profile, points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed: Number(b.seed) || 0 });
-    const rawRefs = nodeLoop ? plan.refs : Array.isArray(b.refs) ? b.refs.map((r) => String(r).slice(0, 8)).slice(0, 50) : [];
+    const net = NETWORKS[b.net] ? b.net : 'rcn';
+    const netProfile = profileFor(net === 'rwn' ? 'walk' : (b.sport === 'ebike' ? 'ebike' : 'bike'), surface);
+    // Junction routes follow the official links when the own copy covers the area.
+    let plan = null;
+    if (mode === 'nodes') plan = await planOnNetwork({ net, stops: b.points, profile: netProfile });
+    else if (nodeLoop) plan = await planNetworkLoop({ net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, profile: netProfile });
+    const wanted = mode === 'nodes' || nodeLoop;
+    if (!plan) {
+      if (!plannerConfigured()) throw new PlanError('De routeplanner is nog niet ingesteld (ORS_API_KEY ontbreekt).');
+      plan = nodeLoop
+        ? await planNodeLoop({ net: b.net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, surface })
+        : await planRoute({ profile, points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed: Number(b.seed) || 0 });
+    }
+    const rawRefs = plan.refs || (Array.isArray(b.refs) ? b.refs.map((r) => String(r).slice(0, 8)).slice(0, 50) : []);
     const refs = rawRefs.filter((r, i) => r !== rawRefs[i - 1]);   // 04-04 when two junctions share a number
     const lengthM = routeLength(plan.points);
     const kmText = `${Math.round(lengthM / 1000)} km`;
     // The part that tells routes apart comes first: the watch menu shows only ~20 characters.
     const name = String(b.name || '').trim().slice(0, 120) || (
       nodeLoop ? `${refs.join('-')} rondje ${kmText}`.slice(0, 120)
-        : mode === 'nodes' && refs.length ? `${refs.join('-')} ${b.net === 'rwn' ? 'wandelen' : 'fietsen'}`.slice(0, 120)
+        : mode === 'nodes' && refs.length ? `${refs.join('-')} ${net === 'rwn' ? 'wandelen' : 'fietsen'}`.slice(0, 120)
           : mode === 'loop' ? `Rondje ${kmText} ${label.toLowerCase()}`
             : `${label} ${V.km(lengthM)}`);
     // Not saved yet: the planner shows it first, "Bewaren" stores it (POST /plannen/bewaar).
@@ -357,7 +392,8 @@ web.post('/plannen', async (c) => {
     for (const [k, v] of previews) if (Date.now() - v.at > 3600_000 || previews.size > 50) previews.delete(k);
     previews.set(token, { at: Date.now(), name, points: plan.points, source: 'plan-' + mode });
     return c.json({ preview: token, name, distanceM: lengthM, ascentM: ascentOf(plan.points.map((p) => p[2])),
-      line: plan.points.map((p) => [p[0], p[1]]), refs });
+      line: plan.points.map((p) => [p[0], p[1]]), refs, network: !!plan.offNetwork, offNetwork: plan.offNetwork?.length || 0,
+      noLinks: wanted && !plan.offNetwork });
   } catch (e) {
     if (!(e instanceof PlanError)) console.error('plan failed', e);
     return c.json({ error: e instanceof PlanError ? e.message : 'Plannen lukte niet. Probeer het zo opnieuw.' }, e instanceof PlanError ? 400 : 502);

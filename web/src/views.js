@@ -229,7 +229,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
     <p class="crumb"><a href="/routes">‹ Routes</a></p>
     <h1>Route plannen</h1>
     <div id="planner" class="stack" data-csrf="${csrf}" data-configured="${configured ? '1' : ''}">
-      ${configured ? '' : html`<p class="alarm" data-noplanner>Routes plannen kan nog niet: de sleutel van openrouteservice ontbreekt op de server. Een doel kiezen werkt wel.</p>`}
+      ${configured ? '' : html`<p class="alarm" data-noplanner>Routes langs gewone wegen plannen kan nog niet: de sleutel van openrouteservice ontbreekt op de server. Een doel en routes over knooppunten werken wel.</p>`}
       <fieldset class="modes">
         <legend class="sr">Wat wil je plannen?</legend>
         ${mode('target', 'Doel', 'Kompas wijst de richting', !configured)}
@@ -247,6 +247,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
       <div class="plansum"><b id="plansummary" aria-live="polite"></b><button type="button" class="linkbtn" id="planclear">Wissen</button></div>
       <div class="planresult" id="planresult" hidden aria-live="polite">
         <p><b id="planresname"></b><span class="stats-line" id="planresstats"></span></p>
+        <p class="small" id="planresnote" hidden></p>
         <button type="button" class="primary" id="plansave">Route bewaren</button>
         <p class="small muted">Niet goed? Pas de punten of de keuzes aan en plan opnieuw. Pas na Bewaren staat de route in je lijst en op de watch.</p>
       </div>

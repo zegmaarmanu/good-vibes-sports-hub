@@ -135,6 +135,23 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   const near = await (await req('/plannen/knooppunten?net=rcn&s=50.99&w=3.99&n=51.02&e=4.01')).json();
   assert.equal(near.length, 3);
 
+  // Official links between the junctions: a plan from 12 to 56 follows them (via 34), not a detour.
+  const enc = (pts) => { let o = '', pl = 0, pn = 0; for (const [la, lo] of pts) { const a = Math.round(la * 1e5), b = Math.round(lo * 1e5); for (let v of [a - pl, b - pn]) { v = v < 0 ? ~(v << 1) : v << 1; while (v >= 0x20) { o += String.fromCharCode((0x20 | (v & 0x1f)) + 63); v >>= 5; } o += String.fromCharCode(v + 63); } pl = a; pn = b; } return o; };
+  const link = (a, b, pts, len) => [a, b, len, Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1])), enc(pts)];
+  const links = [link(1, 2, [[51, 4], [51.0025, 4.0005], [51.005, 4]], 560), link(2, 3, [[51.005, 4], [51.01, 4]], 556),
+    link(1, 9, [[51, 4], [51.005, 4.01]], 900), link(9, 3, [[51.005, 4.01], [51.01, 4]], 900)];
+  const jpost = (path, body) => req(path, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  assert.equal((await jpost('/api/links', { net: 'rcn', gen: '20261211000000', links })).status, 200);
+  assert.equal((await jpost('/api/links/commit', { net: 'rcn', gen: '20261211000000', total: 4 })).status, 200);
+  const ln = await (await req('/plannen/netwerk?net=rcn&s=50.99&w=3.99&n=51.02&e=4.02')).json();
+  assert.equal(ln.lines.length, 4);
+  const npc = await csrfFrom('/plannen');
+  const np = await (await req('/plannen', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf': npc }, body: JSON.stringify({ mode: 'nodes', net: 'rcn', points: [[51, 4], [51.01, 4]], refs: ['12', '56'] }) })).json();
+  assert.deepEqual(np.refs, ['12', '34', '56']);
+  assert.equal(np.network, true); assert.equal(np.offNetwork, 0);
+  assert.ok(np.line.some((p) => Math.abs(p[1] - 4.0005) < 1e-6), 'follows the stored link geometry');
+  assert.equal(np.name, '12-34-56 fietsen');
+
   // Revoked token stops working.
   const tok = (await sql`SELECT id FROM api_tokens`)[0].id;
   await req(`/instellingen/tokens/${tok}/intrekken`, form({ csrf: await csrfFrom('/instellingen') }));

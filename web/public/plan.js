@@ -8,7 +8,7 @@
   var configured = !!root.dataset.configured;
   var accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#aaff00';
 
-  var map = L.map(el, { zoomControl: true }).setView([50.85, 4.35], 8);
+  var map = L.map(el, { zoomControl: true, preferCanvas: true }).setView([50.85, 4.35], 8);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(map);
@@ -16,6 +16,10 @@
   var here = null, hereMarker = null;
   var picked = [];          // [{lat, lon, ref?}]
   var nodes = [];           // junctions of the current network in view
+  // Official links between the junctions: own pane below the route and the junctions.
+  map.createPane('network').style.zIndex = 350;
+  var netRenderer = L.canvas({ pane: 'network' });
+  var netLayer = L.layerGroup().addTo(map);
   var nodeLayer = L.layerGroup().addTo(map);
   var pickLayer = L.layerGroup().addTo(map);
   var resultLayer = L.layerGroup().addTo(map);
@@ -87,11 +91,12 @@
     document.getElementById('surfaceHint').hidden = m === 'target';
     var go = document.getElementById('plango');
     go.textContent = m === 'target' ? 'Doel bewaren' : 'Plan route';
-    go.disabled = m !== 'target' && !configured;
+    // Junction routes run on the own network copy; only ordinary roads need openrouteservice.
+    go.disabled = !configured && (m === 'point' || (m === 'loop' && loopType() === 'road'));
     if (m === 'point' && picked.some(function (p) { return p.ref; })) picked = [];
     if (m === 'nodes' && picked.some(function (p) { return !p.ref; })) picked = [];
     if (m !== 'target') document.getElementById('profileField').hidden = m === 'loop' && loopType() !== 'road';
-    if (currentNet()) loadNodes(); else { nodeLayer.clearLayers(); nodes = []; }
+    if (currentNet()) loadNodes(); else { nodeLayer.clearLayers(); netLayer.clearLayers(); netKey = ''; nodes = []; }
     redraw();
   }
 
@@ -116,6 +121,7 @@
     clearTimeout(loadTimer);
     loadTimer = setTimeout(function () {
       if (!currentNet()) return;
+      loadNetwork();
       if (map.getZoom() < 12) { nodeLayer.clearLayers(); document.getElementById('planhint').textContent = 'Zoom verder in om de knooppunten te zien.'; return; }
       var b = map.getBounds();
       var q = new URLSearchParams({ net: currentNet(), s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() });
@@ -137,6 +143,26 @@
       }).catch(function () { document.getElementById('planhint').textContent = 'Knooppunten ophalen lukte niet.'; });
     }, 400);
   }
+  // The signposted links, so you can see which junctions connect.
+  var netKey = '';
+  function loadNetwork() {
+    var net = currentNet();
+    if (!net || map.getZoom() < 12) { netLayer.clearLayers(); netKey = ''; return; }
+    var b = map.getBounds().pad(0.2);
+    var key = net + map.getZoom() + b.toBBoxString();
+    if (key === netKey) return;
+    netKey = key;
+    var q = new URLSearchParams({ net: net, s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() });
+    fetch('/plannen/netwerk?' + q, { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (res) {
+      if (key !== netKey) return;
+      netLayer.clearLayers();
+      (res.lines || []).forEach(function (l) {
+        // Grey, so the planned route (lime) stands out on top of it.
+        L.polyline(l, { color: '#8a8a8a', weight: 3, opacity: 0.9, interactive: false, pane: 'network', renderer: netRenderer }).addTo(netLayer);
+      });
+    }).catch(function () {});
+  }
+
   function syncRefs() { $('input[name=refs]').value = picked.map(function (p) { return p.ref; }).join(' '); }
 
   // Typed numbers: each one is the nearest junction with that number to the previous one.
@@ -204,6 +230,7 @@
   });
   map.on('moveend', function () { if (currentNet()) loadNodes(); });
   $('select[name=loopType]').addEventListener('change', function () {
+    document.getElementById('plango').disabled = !configured && this.value === 'road';
     if (this.value !== 'road') $('select[name=sport]').value = this.value === 'rwn' ? 'walk' : 'bike';
     if (picked.some(function (p) { return p.ref; })) picked = [];
     showMode();
@@ -268,7 +295,7 @@
       body: JSON.stringify({
         mode: m, sport: $('select[name=sport]').value, surface: $('select[name=surface]').value, points: m === 'loop' ? pts.slice(0, 1) : pts,
         km: Number($('input[name=km]').value), seed: seed++, name: $('input[name=name]').value,
-        net: m === 'loop' && loopType() !== 'road' ? loopType() : undefined,
+        net: currentNet() || undefined,
         refs: picked.map(function (p) { return p.ref; }).filter(Boolean),
       }),
     }).then(function (r) { return r.json(); }).then(function (res) {
@@ -286,6 +313,10 @@
         document.getElementById('planresstats').textContent = (res.distanceM / 1000).toFixed(1).replace('.', ',') + ' km'
           + (res.ascentM >= 1 ? ' · ' + Math.round(res.ascentM) + ' m stijgen' : '')
           + (res.refs && res.refs.length ? ' · ' + res.refs.join(' › ') : '');
+        var note = document.getElementById('planresnote');
+        note.textContent = res.noLinks ? 'De officiële verbindingen van dit netwerk staan niet in de kaartgegevens: de route volgt gewone wegen langs je knooppunten.' : res.offNetwork ? (res.offNetwork === 1 ? 'Eén stuk' : res.offNetwork + ' stukken')
+          + ' heeft geen officiële verbinding en volgt gewone wegen.' : res.network ? 'Volgt de officiële knooppuntenroutes.' : '';
+        note.hidden = !note.textContent;
         var box = document.getElementById('planresult');
         box.hidden = false;
         box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });

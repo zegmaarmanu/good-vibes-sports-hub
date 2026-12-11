@@ -1,35 +1,237 @@
 #!/usr/bin/env python3
 """
-Own copy of the junctions (knooppunten) of the cycling (rcn) and walking (rwn) node
-networks, from OpenStreetMap extracts, sent to sport.zegmaarmanu.be.
+Own copy of the cycling (rcn) and walking (rwn) node networks (knooppunten) from
+OpenStreetMap extracts, sent to sport.zegmaarmanu.be:
+
+- the junctions (knooppunten), table network_nodes;
+- the official links between them (each "08-31" route relation and its ways), turned into
+  a graph of segments between junctions and crossings, table network_links. The planner
+  routes over these, so a route follows the signposted network.
 
     import-nodes.py --pbf belgium.osm.pbf --pbf netherlands.osm.pbf \
         --url https://sport.zegmaarmanu.be --token-file ~/claude-code/.secrets/sports-hub/nodes-token.txt
 
 Needs pyosmium (pip install osmium). Downloads: https://download.geofabrik.de/europe/
-With --out the lists are also written as JSON, without --url nothing is sent.
+With --out the data is also written as JSON, without --url nothing is sent.
 OpenStreetMap data, (c) OpenStreetMap contributors, ODbL.
 """
 import argparse
 import json
+import math
+import re
 import sys
+import time
 import urllib.request
 
 import osmium
 
+NETS = ('rcn', 'rwn')
+ROUTES = {'rcn': {'bicycle'}, 'rwn': {'foot', 'hiking', 'walking'}}
+# City node networks (e.g. Stadsregionaal Fietsnetwerk Gent, network=lcn) are signposted
+# junction networks too and join the regional ones at shared junctions.
+LOCAL = {'lcn': 'rcn', 'lwn': 'rwn'}
+LINK_REF = re.compile(r'^\s*\w{1,4}\s*-\s*\w{1,4}\s*$')
+ATTACH_M = 80          # a junction off the mapped ways is joined to the nearest crossing within this
+SIMPLIFY_M = 3         # line simplification tolerance
+CHUNK = 20000          # links per upload request
 
-class Junctions(osmium.SimpleHandler):
-    def __init__(self):
+
+def log(*a):
+    print(*a, file=sys.stderr, flush=True)
+
+
+class Relations(osmium.SimpleHandler):
+    """Pass 1: the link relations of both networks -> way ids per network."""
+    def __init__(self, ways):
         super().__init__()
-        self.nets = {'rcn': {}, 'rwn': {}}
+        self.ways = ways          # way id -> set of nets
+        self.count = {n: 0 for n in NETS}
+
+    def relation(self, r):
+        t = r.tags
+        net = t.get('network')
+        if net in LOCAL and t.get('network:type') == 'node_network':
+            net = LOCAL[net]
+        if t.get('type') != 'route' or net not in NETS or t.get('route') not in ROUTES[net]:
+            return
+        if t.get('network:type') != 'node_network' and not LINK_REF.match(t.get('ref', '')):
+            return
+        self.count[net] += 1
+        for m in r.members:
+            if m.type == 'w':
+                self.ways.setdefault(m.ref, set()).add(net)
+
+
+class Ways(osmium.SimpleHandler):
+    """Pass 2: the node ids of those ways."""
+    def __init__(self, ways, wnodes):
+        super().__init__()
+        self.ways, self.wnodes = ways, wnodes
+
+    def way(self, w):
+        if w.id in self.ways and w.id not in self.wnodes:
+            self.wnodes[w.id] = [n.ref for n in w.nodes]
+
+
+class Nodes(osmium.SimpleHandler):
+    """Pass 3: coordinates of the way nodes, and the junctions."""
+    def __init__(self, needed, coords, junctions):
+        super().__init__()
+        self.needed, self.coords, self.junctions = needed, coords, junctions
 
     def node(self, n):
-        for net in ('rcn', 'rwn'):
-            ref = n.tags.get(f'{net}_ref')
-            if ref and n.location.valid():
-                ref = ref.strip()[:8]
-                if ref:
-                    self.nets[net][n.id] = [n.id, ref, round(n.location.lat, 7), round(n.location.lon, 7)]
+        if not n.location.valid():
+            return
+        lat, lon = round(n.location.lat, 7), round(n.location.lon, 7)
+        if n.id in self.needed:
+            self.coords[n.id] = (lat, lon)
+        for net, local in (('rcn', 'lcn'), ('rwn', 'lwn')):
+            ref = n.tags.get(f'{net}_ref') or n.tags.get(f'{local}_ref')
+            if ref and ref.strip():
+                self.junctions[net][n.id] = [n.id, ref.strip()[:8], lat, lon]
+
+
+def dist(a, b):
+    k = math.cos(math.radians((a[0] + b[0]) / 2))
+    return math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 111320 * k)
+
+
+def simplify(pts, tol=SIMPLIFY_M):
+    """Douglas-Peucker in metres; keeps the end points."""
+    if len(pts) < 3:
+        return pts
+    keep = [False] * len(pts)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(pts) - 1)]
+    k = math.cos(math.radians(pts[0][0]))
+    xy = [(p[1] * 111320 * k, p[0] * 111320) for p in pts]
+    while stack:
+        i, j = stack.pop()
+        (x1, y1), (x2, y2) = xy[i], xy[j]
+        dx, dy = x2 - x1, y2 - y1
+        L = math.hypot(dx, dy) or 1e-9
+        best, bi = -1, -1
+        for m in range(i + 1, j):
+            d = abs(dy * (xy[m][0] - x1) - dx * (xy[m][1] - y1)) / L
+            if d > best:
+                best, bi = d, m
+        if best > tol:
+            keep[bi] = True
+            stack += [(i, bi), (bi, j)]
+    return [p for p, kk in zip(pts, keep) if kk]
+
+
+def encode(pts):
+    """Google encoded polyline, precision 1e5."""
+    out, plat, plon = [], 0, 0
+    for lat, lon in pts:
+        ilat, ilon = round(lat * 1e5), round(lon * 1e5)
+        for v in (ilat - plat, ilon - plon):
+            v = ~(v << 1) if v < 0 else v << 1
+            while v >= 0x20:
+                out.append(chr((0x20 | (v & 0x1f)) + 63))
+                v >>= 5
+            out.append(chr(v + 63))
+        plat, plon = ilat, ilon
+    return ''.join(out)
+
+
+def build_links(net, ways, wnodes, coords, junctions):
+    """Graph of one network: segments between junctions, crossings and dead ends."""
+    lines = []
+    for wid, nets in ways.items():
+        if net in nets and wid in wnodes:
+            ns = [n for n in wnodes[wid] if n in coords]
+            if len(ns) >= 2:
+                lines.append(ns)
+    use = {}
+    for ns in lines:
+        for i, n in enumerate(ns):
+            use[n] = use.get(n, 0) + (1 if i in (0, len(ns) - 1) else 2)
+    junc = junctions[net]
+    # Split every way at nodes shared with other ways and at junctions.
+    segs = []
+    for ns in lines:
+        start = 0
+        for i in range(1, len(ns)):
+            if i == len(ns) - 1 or use[ns[i]] > 2 or ns[i] in junc:
+                if ns[start] != ns[i] or i - start > 1:
+                    segs.append(ns[start:i + 1])
+                start = i
+    adj = {}
+    for s in segs:
+        adj.setdefault(s[0], []).append(s)
+        adj.setdefault(s[-1], []).append(s)
+    # Junctions not on a mapped way: a short straight link to the nearest vertex.
+    grid = {}
+    for v in adj:
+        la, lo = coords[v]
+        grid.setdefault((int(la * 500), int(lo * 300)), []).append(v)
+    attached = 0
+    for jid, (_, _, la, lo) in junc.items():
+        if jid in adj:
+            continue
+        gx, gy = int(la * 500), int(lo * 300)
+        best, bd = None, ATTACH_M
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for v in grid.get((gx + dx, gy + dy), ()):
+                    d = dist((la, lo), coords[v])
+                    if d < bd:
+                        best, bd = v, d
+        if best is not None:
+            coords[jid] = (la, lo)
+            s = [jid, best]
+            segs.append(s)
+            adj.setdefault(jid, []).append(s)
+            adj[best].append(s)
+            attached += 1
+    # Merge chains through plain vertices (two segments, no junction) into one link.
+    keep = {v for v, ss in adj.items() if len(ss) != 2 or v in junc}
+    done = set()
+    links = []
+    for v in keep:
+        for s in adj[v]:
+            if id(s) in done:
+                continue
+            chain = list(s) if s[0] == v else list(reversed(s))
+            done.add(id(s))
+            cur, ok = s, True
+            while chain[-1] not in keep:
+                nxt = [t for t in adj[chain[-1]] if t is not cur]
+                if not nxt or id(nxt[0]) in done:
+                    ok = False
+                    break
+                cur = nxt[0]
+                done.add(id(cur))
+                chain += (cur[1:] if cur[0] == chain[-1] else list(reversed(cur))[1:])
+            if not ok:
+                continue
+            pts = [coords[n] for n in chain]
+            length = sum(dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+            if length < 0.5:
+                continue
+            pts = simplify(pts)
+            lats, lons = [p[0] for p in pts], [p[1] for p in pts]
+            links.append([chain[0], chain[-1], round(length, 1), min(lats), min(lons), max(lats), max(lons), encode(pts)])
+    log(f'{net}: {len(lines)} ways -> {len(links)} links, {attached} junctions attached')
+    return links
+
+
+def post(url, token, path, payload):
+    body = json.dumps(payload).encode()
+    for attempt in range(4):
+        try:
+            req = urllib.request.Request(url.rstrip('/') + path, data=body, method='POST', headers={
+                'authorization': f'Bearer {token}', 'content-type': 'application/json',
+                'user-agent': 'GoodVibesSportsHUB/1.0 (import-nodes)'})
+            with urllib.request.urlopen(req, timeout=600) as r:
+                return r.status, r.read().decode()[:200]
+        except Exception as e:  # retry network hiccups
+            if attempt == 3:
+                raise
+            log(f'{path}: {e}, retrying')
+            time.sleep(5 * (attempt + 1))
 
 
 def main():
@@ -38,26 +240,38 @@ def main():
     ap.add_argument('--url')
     ap.add_argument('--token-file')
     ap.add_argument('--out')
+    ap.add_argument('--no-links', action='store_true', help='only the junctions')
     a = ap.parse_args()
 
-    h = Junctions()
+    ways, wnodes, coords = {}, {}, {}
+    junctions = {n: {} for n in NETS}
+    if not a.no_links:
+        for f in a.pbf:
+            h = Relations(ways)
+            h.apply_file(f)
+            log(f'{f}: link relations {h.count}')
+        for f in a.pbf:
+            Ways(ways, wnodes).apply_file(f)
+        log(f'ways {len(wnodes)}')
+    needed = {n for ns in wnodes.values() for n in ns}
     for f in a.pbf:
-        h.apply_file(f)
-        print(f'{f}: rcn {len(h.nets["rcn"])}, rwn {len(h.nets["rwn"])}', file=sys.stderr)
+        Nodes(needed, coords, junctions).apply_file(f)
+        log(f'{f}: rcn {len(junctions["rcn"])}, rwn {len(junctions["rwn"])}')
+    links = {} if a.no_links else {net: build_links(net, ways, wnodes, coords, junctions) for net in NETS}
 
     if a.out:
         with open(a.out, 'w') as fh:
-            json.dump({k: list(v.values()) for k, v in h.nets.items()}, fh)
+            json.dump({'nodes': {k: list(v.values()) for k, v in junctions.items()}, 'links': links}, fh)
 
     if a.url:
         token = open(a.token_file).read().strip()
-        for net, nodes in h.nets.items():
-            body = json.dumps({'net': net, 'nodes': list(nodes.values())}).encode()
-            req = urllib.request.Request(a.url.rstrip('/') + '/api/nodes', data=body, method='POST', headers={
-                'authorization': f'Bearer {token}', 'content-type': 'application/json',
-                'user-agent': 'GoodVibesSportsHUB/1.0 (import-nodes)'})
-            with urllib.request.urlopen(req, timeout=300) as r:
-                print(net, r.status, r.read().decode()[:200], file=sys.stderr)
+        for net, nodes in junctions.items():
+            log(net, 'nodes', *post(a.url, token, '/api/nodes', {'net': net, 'nodes': list(nodes.values())}))
+        for net, ls in links.items():
+            gen = time.strftime('%Y%m%d%H%M%S')
+            for i in range(0, len(ls), CHUNK):
+                post(a.url, token, '/api/links', {'net': net, 'gen': gen, 'links': ls[i:i + CHUNK]})
+            log(net, 'links', *post(a.url, token, '/api/links/commit', {'net': net, 'gen': gen, 'total': len(ls)}))
 
 
 if __name__ == '__main__':

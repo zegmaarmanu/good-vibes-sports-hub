@@ -4,6 +4,7 @@ import { activityStats, ascentOf, hrZones, routeLength } from '../src/stats.js';
 import { parseActivityGpx, parseRouteGpx, activityToGpx, safeFileName } from '../src/gpx.js';
 import { lineChart } from '../src/charts.js';
 import { html, raw } from '../src/views.js';
+import { decodeLine, buildGraph, shortestPath } from '../src/network.js';
 
 // 1 km north at 5 m/s with one point per second, then a 2 minute pause, then 500 m more.
 function ride() {
@@ -181,4 +182,20 @@ test('nodesAlongRoute: junctions in order, a loop passes the start twice', async
   assert.ok(got[1].at > 500 && got[1].at < 600);
   assert.ok(got[3].at > got[2].at);
   assert.deepEqual(nodesAlongRoute(route, []), []);
+});
+
+test('decodeLine reads Google encoded polylines', () => {
+  assert.deepEqual(decodeLine('_p~iF~ps|U_ulLnnqC_mqNvxq`@'), [[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]]);
+});
+
+test('shortestPath follows the network and avoids links already used', () => {
+  const row = (id, a, b, len) => ({ id, a, b, length_m: len, alat: 0, alon: 0, blat: 0, blon: 0 });
+  const g = buildGraph([row(1, 'A', 'B', 100), row(2, 'B', 'C', 100), row(3, 'A', 'D', 150), row(4, 'D', 'C', 150)]);
+  const p = shortestPath(g, 'A', 'C');
+  assert.deepEqual(p.edges.map((e) => e.id), ['1', '2']);
+  assert.equal(p.lengthM, 200);
+  // Back to A: the way out is "used", so the other side is taken (a loop, not out-and-back).
+  const used = new Map(p.edges.map((e) => [e.id, 1]));
+  assert.deepEqual(shortestPath(g, 'C', 'A', used).edges.map((e) => e.id), ['4', '3']);
+  assert.equal(shortestPath(g, 'A', 'Z'), null);
 });

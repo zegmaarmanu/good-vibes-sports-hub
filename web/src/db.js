@@ -65,6 +65,23 @@ const MIGRATIONS = [
      PRIMARY KEY (net, osm_id)
    );
    CREATE INDEX network_nodes_area ON network_nodes (net, lat, lon);`,
+  // The official links between those junctions (the signposted "08-31" routes), as a graph:
+  // segments between junctions and crossings, a/b = OSM node ids. The planner routes over
+  // these. An import writes a new generation (gen) and switches over when complete.
+  `CREATE TABLE network_links (
+     id      bigserial PRIMARY KEY,
+     net     text NOT NULL,
+     gen     text NOT NULL,
+     a       bigint NOT NULL,
+     b       bigint NOT NULL,
+     alat    double precision NOT NULL, alon double precision NOT NULL,
+     blat    double precision NOT NULL, blon double precision NOT NULL,
+     length_m real NOT NULL,
+     s double precision NOT NULL, w double precision NOT NULL,
+     n double precision NOT NULL, e double precision NOT NULL,
+     line    text NOT NULL                  -- encoded polyline, precision 1e5
+   );
+   CREATE INDEX network_links_area ON network_links (net, gen, s, w);`,
 ];
 
 export async function migrate() {

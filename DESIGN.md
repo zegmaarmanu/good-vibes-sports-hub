@@ -129,3 +129,12 @@ Een kort BACK na de vraag houdt de rit; na 5 s verdwijnt de vraag vanzelf.
 - Kleine iconen gebruiken alleen het beeldmerk, de twee wielen; het volledige logo is te breed. Alle iconen komen uit `python3 resources/make-icons.py`: nooit met de hand bijwerken.
 - Watch-menu-icoon: zwart op transparant, 25×25. Het Pebble-menu kleurt het zelf (zwart, wit op de geselecteerde rij).
 - App-icoon: wielen met spaken op zwart. Site: favicon (SVG en PNG), apple-touch-icon, het logo links in de menubalk (alleen het logo op telefoon) en groot op de inlogpagina.
+
+## Knooppuntenroutes volgen de officiële verbindingen
+
+- Eigen kopie van de verbindingen tussen knooppunten (OSM-routerelaties van het type "08-31", netwerk rcn/rwn en de stedelijke knooppuntennetwerken lcn/lwn, zoals het Stadsregionaal Fietsnetwerk Gent) in de tabel `network_links`: een graaf van stukken tussen knooppunten en kruisingen. Verversing met de knooppunten mee, maandelijks via cron.
+- Knooppunten-modus: kortste weg over die graaf tussen de gekozen knooppunten; tussenliggende knooppunten komen in de lijst en de naam. Een vertrek "vanaf mijn locatie" gaat via gewone wegen naar het eerste knooppunt.
+- Rondrit over knooppunten: lusppunten op een cirkel, alleen echte kruisingen (3+ verbindingen) in het netwerk waar je vertrekt; al gereden stukken tellen 4× zwaarder, zodat het een lus wordt en geen heen-en-terug.
+- Staan de verbindingen van een netwerk niet in OpenStreetMap (bv. Hoge Kempen, wandelwissels), dan plant hij langs gewone wegen en zegt hij dat onder de route.
+- Op de plannerkaart staat het netwerk vanaf zoom 12 als dunne grijze lijn onder de knooppunten; de geplande route is lime erboven.
+- Hoogtemeters: nog niet voor netwerkroutes (de hoogtedienst van openrouteservice is op het nieuwe adres niet te vinden).
