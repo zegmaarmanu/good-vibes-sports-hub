@@ -8,7 +8,10 @@ import java.util.Locale
 
 /**
  * Routes to follow, stored as JSON in filesDir/routes/<id>.json:
- *   { id, name, distanceM, remoteId, points: [[lat, lon, ele], ...] }
+ *   { id, name, distanceM, remoteId, points: [[lat, lon, ele], ...],
+ *     nodes: [[ref, lat, lon, at], ...], nodesCheckedAt }
+ * nodes are the junctions (knooppunten) the route passes, as the site found them;
+ * at = metres along the route. nodesCheckedAt = when the site was last asked (epoch ms).
  * remoteId is the route id on sport.zegmaarmanu.be when the route came from there.
  */
 class RouteStore(private val dir: File) {
@@ -23,7 +26,11 @@ class RouteStore(private val dir: File) {
         val distanceM: Double,
         val remoteId: String,
         val points: List<Navigator.GeoPoint>,
+        val nodes: List<Node> = emptyList(),
+        val nodesCheckedAt: Long = 0L,
     )
+
+    data class Node(val ref: String, val lat: Double, val lon: Double, val atM: Double)
 
     private fun file(id: String) = File(dir, "$id.json")
 
@@ -35,11 +42,12 @@ class RouteStore(private val dir: File) {
         return save(name, parsed.points, remoteId)
     }
 
-    fun save(name: String, points: List<Navigator.GeoPoint>, remoteId: String = ""): Route {
+    fun save(name: String, points: List<Navigator.GeoPoint>, remoteId: String = "",
+             nodes: List<Node> = emptyList(), nodesCheckedAt: Long = 0L): Route {
         // Re-downloading a server route replaces the local copy instead of duplicating it.
         val existing = if (remoteId.isNotEmpty()) list().firstOrNull { it.remoteId == remoteId } else null
         val id = existing?.id ?: System.currentTimeMillis().toString()
-        val r = Route(id, name, routeLengthM(points), remoteId, points)
+        val r = Route(id, name, routeLengthM(points), remoteId, points, nodes, nodesCheckedAt)
         write(r)
         return r
     }
@@ -50,6 +58,10 @@ class RouteStore(private val dir: File) {
         val o = JSONObject()
             .put("id", r.id).put("name", r.name).put("distanceM", r.distanceM)
             .put("remoteId", r.remoteId).put("points", pts)
+            .put("nodes", JSONArray().apply {
+                for (n in r.nodes) put(JSONArray().put(n.ref).put(n.lat).put(n.lon).put(n.atM))
+            })
+            .put("nodesCheckedAt", r.nodesCheckedAt)
         val tmp = File(dir, "${r.id}.json.tmp")
         tmp.writeText(o.toString())
         tmp.renameTo(file(r.id))
@@ -65,8 +77,13 @@ class RouteStore(private val dir: File) {
             val p = arr.getJSONArray(it)
             Navigator.GeoPoint(p.getDouble(0), p.getDouble(1), p.optDouble(2, 0.0))
         }
+        val na = o.optJSONArray("nodes") ?: JSONArray()
+        val nodes = (0 until na.length()).map {
+            val n = na.getJSONArray(it)
+            Node(n.getString(0), n.getDouble(1), n.getDouble(2), n.getDouble(3))
+        }
         Route(o.getString("id"), o.optString("name", "Route"), o.optDouble("distanceM", 0.0),
-            o.optString("remoteId", ""), pts)
+            o.optString("remoteId", ""), pts, nodes, o.optLong("nodesCheckedAt", 0L))
     } catch (e: Exception) {
         null
     }

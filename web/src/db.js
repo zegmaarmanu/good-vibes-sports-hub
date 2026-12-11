@@ -54,6 +54,17 @@ const MIGRATIONS = [
      key   text PRIMARY KEY,
      value jsonb NOT NULL
    );`,
+  // Junctions of the cycling (rcn) and walking (rwn) node networks, an own copy from
+  // OpenStreetMap (Belgium + Netherlands), refreshed by scripts/import-nodes.py.
+  `CREATE TABLE network_nodes (
+     net     text NOT NULL,                 -- rcn | rwn
+     osm_id  bigint NOT NULL,
+     ref     text NOT NULL,                 -- number on the sign, e.g. "12"
+     lat     double precision NOT NULL,
+     lon     double precision NOT NULL,
+     PRIMARY KEY (net, osm_id)
+   );
+   CREATE INDEX network_nodes_area ON network_nodes (net, lat, lon);`,
 ];
 
 export async function migrate() {

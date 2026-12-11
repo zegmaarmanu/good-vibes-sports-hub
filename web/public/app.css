@@ -165,3 +165,9 @@ fieldset.modes input:focus-visible + span { outline: 3px solid var(--accent-ink)
 
 /* Map zoom buttons big enough to tap */
 .leaflet-bar a, .leaflet-touch .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; font-size: 22px; }
+
+/* Junctions a route passes, as small round signs */
+.noderow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.noderow .small { flex-basis: 100%; }
+.node { display: inline-grid; place-items: center; min-width: 2.2em; height: 2.2em; padding: 0 .4em;
+  border-radius: 1.1em; background: var(--accent, #AAFF00); color: #000; font-variant-numeric: tabular-nums; }

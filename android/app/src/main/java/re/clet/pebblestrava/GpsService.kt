@@ -43,6 +43,7 @@ class GpsService : Service() {
 
     // Route following (phase 3): the phone computes the guidance, the watch only shows it.
     private var navigator: Guide? = null
+    private var nodeTracker: NodeTracker? = null   // next junction, for routes over a node network
     private var routeName = ""
     private var navNameSent = false
     private var lastNavState = Constants.NAV_NONE
@@ -466,9 +467,14 @@ class GpsService : Service() {
         routeSyncing = true
         Thread {
             try {
-                val have = RouteStore(this).list().map { it.remoteId }.toSet()
-                val added = server.listRoutes().filter { it.id !in have }
-                    .count { server.downloadRoute(it.id, it.name) != null }
+                val local = RouteStore(this).list().filter { it.remoteId.isNotEmpty() }.associateBy { it.remoteId }
+                val dayAgo = System.currentTimeMillis() - 24 * 3600_000L
+                // New routes, and routes without junctions not checked for a day (the site may
+                // have its junction copy by now).
+                val added = server.listRoutes().filter { r ->
+                    val l = local[r.id]
+                    l == null || (l.nodes.isEmpty() && l.points.size > 1 && l.nodesCheckedAt < dayAgo)
+                }.count { server.downloadRoute(it.id, it.name) != null }
                 if (added > 0) messenger.sendRoutes(watchRoutes())
             } catch (e: Exception) {
                 Log.w(TAG, "route sync failed: ${e.message}")
@@ -481,6 +487,7 @@ class GpsService : Service() {
     /** Loads the route picked in the app (RoutesActivity), if any. */
     private fun loadActiveRoute() {
         navigator = null
+        nodeTracker = null
         lastNavState = Constants.NAV_NONE
         navNameSent = false
         navTick = 0
@@ -492,6 +499,12 @@ class GpsService : Service() {
         navigator = if (route.points.size == 1) TargetNavigator(route.points[0])
                     else try { Navigator(route.points) } catch (e: Exception) { null }
         routeName = route.name
+        val nav = navigator
+        if (nav is Navigator && route.nodes.size >= 2) {
+            // The site measured "at" along the full route; the phone's line is simplified.
+            val full = routeLengthM(route.points)
+            nodeTracker = NodeTracker(route.nodes, if (full > 0) nav.totalM / full else 1.0)
+        }
         Log.d(TAG, "Following '${route.name}' (${route.points.size} points)")
     }
 
@@ -503,13 +516,17 @@ class GpsService : Service() {
         if (g.state == lastNavState && navNameSent && navTick < 2) return
         navTick = 0
         lastNavState = g.state
-        messenger.sendNav(g, courseDeg, if (navNameSent) null else routeName, nav.localPath())
+        val node = (nav as? Navigator)?.let { n ->
+            nodeTracker?.update(n.totalM - g.distEndM, g.state != Constants.NAV_OFF_ROUTE, lat, lon)
+        }
+        messenger.sendNav(g, courseDeg, if (navNameSent) null else routeName, nav.localPath(), node)
         navNameSent = true
     }
 
     private fun clearNav() {
         if (navigator != null) messenger.sendNav(null, -1, null)
         navigator = null
+        nodeTracker = null
         lastNavState = Constants.NAV_NONE
     }
 

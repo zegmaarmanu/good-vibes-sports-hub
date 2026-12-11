@@ -32,7 +32,7 @@
 // Ride screens: pages of boxes, see "Ride screens" below.
 #define MAX_PAGES 5
 #define CELLS     4
-enum { F_NONE, F_SPEED, F_AVG, F_PACE, F_DIST, F_TIME, F_CLOCK, F_HR, F_TO_END, F_NEXT_TURN, F_COMPASS, F_MAP, F_COUNT };
+enum { F_NONE, F_SPEED, F_AVG, F_PACE, F_DIST, F_TIME, F_CLOCK, F_HR, F_TO_END, F_NEXT_TURN, F_COMPASS, F_MAP, F_NODE, F_COUNT };
 enum { L_ONE = 1, L_TWO_ROWS, L_BIG_TWO, L_TWO_BIG, L_GRID, L_THREE_ROWS, L_FOUR_ROWS, L_COUNT };
 typedef struct { uint8_t layout; uint8_t f[CELLS]; } Page;
 static Page s_pages[MAX_PAGES] = {
@@ -155,6 +155,12 @@ static TextLayer *s_sel_route;
 static char s_sel_route_buf[56];
 static int16_t s_nav_path[NAV_PATH_MAX * 2];   // x east, y north, metres from the rider
 static int  s_nav_path_n    = 0;
+// Next junction (knooppunt) on a route over a node network, from the phone (NAV_NODE...).
+static bool s_node_known    = false;   // the phone sent junction info for this route
+static char s_node_ref[9]   = "";      // junction to ride to, "" = all passed
+static char s_node_next[9]  = "";      // the one after it
+static int  s_node_dist     = 0;
+static int  s_node_bearing  = 0;
 
 // Persistent display buffers (TextLayer holds pointer, not a copy)
 static char s_sel_sport_buf[16];
@@ -833,7 +839,7 @@ static const char *const NUM_FONT_KEYS[7] = {
   FONT_KEY_LECO_20_BOLD_NUMBERS,
 };
 
-static bool prv_field_needs_route(int f) { return f == F_TO_END || f == F_NEXT_TURN || f == F_MAP; }
+static bool prv_field_needs_route(int f) { return f == F_TO_END || f == F_NEXT_TURN || f == F_MAP || f == F_NODE; }
 
 static bool prv_page_has(int p, int f1, int f2) {
   for (int i = 0; i < CELLS; i++) if (s_pages[p].f[i] == f1 || s_pages[p].f[i] == f2) return true;
@@ -1138,6 +1144,98 @@ static void prv_draw_compass(GContext *ctx, GRect b) {
                      GRect(4, 2, 40, 16), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
 }
 
+/** Junction sign: lime disc with the number, as on the posts along the road. */
+static void prv_draw_node_sign(GContext *ctx, GPoint c, int r, const char *ref) {
+  graphics_context_set_fill_color(ctx, C_LIME);
+  graphics_fill_circle(ctx, c, r);
+  if (s_light) {
+    graphics_context_set_stroke_color(ctx, GColorBlack);
+    graphics_context_set_stroke_width(ctx, 2);
+    graphics_draw_circle(ctx, c, r);
+  }
+  bool digits = ref[0] != 0;
+  for (const char *p = ref; *p; p++) if (*p < '0' || *p > '9') digits = false;
+  int len = strlen(ref);
+  const char *key; int fh;
+  if (!digits)              { key = FONT_KEY_GOTHIC_24_BOLD;        fh = 24; }
+  else if (r >= 60 && len <= 3) { key = FONT_KEY_ROBOTO_BOLD_SUBSET_49; fh = 49; }
+  else if (r >= 40 && len <= 2) { key = FONT_KEY_LECO_38_BOLD_NUMBERS; fh = 38; }
+  else if (r >= 30)         { key = FONT_KEY_LECO_28_LIGHT_NUMBERS; fh = 28; }
+  else                      { key = FONT_KEY_LECO_20_BOLD_NUMBERS;  fh = 20; }
+  graphics_context_set_text_color(ctx, GColorBlack);
+  graphics_draw_text(ctx, ref, fonts_get_system_font(key), GRect(c.x - r, c.y - fh / 2 - (digits ? 2 : 6), 2 * r, fh + 8),
+                     GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+}
+
+// Next junction: its sign, the distance, an arrow towards it and the one after it.
+static void prv_draw_node(GContext *ctx, GRect b) {
+  GFont small = fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
+  GFont mid   = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  bool row = b.size.h < 60;
+  if (s_nav_state == NAV_NONE || !s_node_known) {
+    graphics_context_set_text_color(ctx, C_DIM);
+    graphics_draw_text(ctx, row ? "NODE" : "NEXT NODE", small, GRect(6, 2, b.size.w - 12, 18),
+                       GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+    if (s_nav_state == NAV_NONE) prv_draw_no_route(ctx, GRect(4, 18, b.size.w - 8, b.size.h - 20));
+    else graphics_draw_text(ctx, "NO NODES", mid, GRect(0, b.size.h / 2 - 10, b.size.w, 22),
+                            GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    return;
+  }
+  if (!s_node_ref[0]) {
+    graphics_context_set_text_color(ctx, C_DIM);
+    graphics_draw_text(ctx, "NEXT NODE", small, GRect(6, 2, b.size.w - 12, 18), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+    graphics_context_set_text_color(ctx, C_FG);
+    graphics_draw_text(ctx, "ALL PASSED", mid, GRect(0, b.size.h / 2 - 10, b.size.w, 22),
+                       GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    return;
+  }
+  char d[16], dist[24];
+  const char *unit = prv_num_dist(d, sizeof(d), (uint32_t)s_node_dist);
+  snprintf(dist, sizeof(dist), "%s %s", d, unit);
+  int heading = prv_heading_deg();
+  int up = heading < 0 ? 0 : heading;
+  char after[16] = "";
+  if (s_node_next[0]) snprintf(after, sizeof(after), "then %s", s_node_next);
+
+  if (row) {
+    // Row: sign left, arrow, distance right.
+    int r = b.size.h / 2 - 3;
+    prv_draw_node_sign(ctx, GPoint(4 + r, b.size.h / 2), r, s_node_ref);
+    prv_draw_arrow(ctx, GPoint(2 * r + 26, b.size.h / 2), r - 2, s_node_bearing - up);
+    graphics_context_set_text_color(ctx, C_FG);
+    graphics_draw_text(ctx, dist, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+                       GRect(2 * r + 44, b.size.h / 2 - 16, b.size.w - 2 * r - 48, 28),
+                       GTextOverflowModeFill, GTextAlignmentRight, NULL);
+    return;
+  }
+  // Top line: distance, and the junction after this one on the right.
+  graphics_context_set_text_color(ctx, C_FG);
+  graphics_draw_text(ctx, dist, mid, GRect(4, 0, b.size.w - 8, 20), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+  graphics_context_set_text_color(ctx, C_DIM);
+  graphics_draw_text(ctx, after, small, GRect(4, 2, b.size.w - 8, 18), GTextOverflowModeFill, GTextAlignmentRight, NULL);
+  int top = 22, h = b.size.h - top;
+  if (b.size.w >= 150) {
+    // Wide box: sign left, arrow right.
+    int r = (h < b.size.w / 2 ? h : b.size.w / 2) / 2 - 4;
+    prv_draw_node_sign(ctx, GPoint(b.size.w / 4 + 4, top + h / 2), r, s_node_ref);
+    prv_draw_arrow(ctx, GPoint(b.size.w * 3 / 4 - 4, top + h / 2), r - 4, s_node_bearing - up);
+    if (heading < 0) {
+      graphics_context_set_text_color(ctx, C_DIM);
+      graphics_draw_text(ctx, "N UP", small, GRect(b.size.w / 2, b.size.h - 18, b.size.w / 2 - 4, 18),
+                         GTextOverflowModeFill, GTextAlignmentRight, NULL);
+    }
+  } else {
+    // Narrow box: sign in the middle, a small arrow on its edge pointing the way.
+    int r = (h < b.size.w ? h : b.size.w) / 2 - 10;
+    GPoint c = GPoint(b.size.w / 2, top + h / 2);
+    prv_draw_node_sign(ctx, c, r, s_node_ref);
+    int32_t a = DEG_TO_TRIGANGLE((((s_node_bearing - up) % 360) + 360) % 360);
+    GPoint chev[] = { ROT(c.x, c.y, r + 9, a), ROT(c.x, c.y, r + 1, a + TRIG_MAX_ANGLE / 14),
+                      ROT(c.x, c.y, r + 1, a - TRIG_MAX_ANGLE / 14) };
+    prv_fill_poly(ctx, chev, 3, C_FG, C_FG);
+  }
+}
+
 // The route piece around the rider, turned so the way you face is up
 // (compass, else GPS course; north-up when neither is known).
 static void prv_draw_map(GContext *ctx, GRect b) {
@@ -1244,6 +1342,7 @@ static void prv_cell_update(Layer *layer, GContext *ctx) {
 
   if (f == F_MAP)          prv_draw_map(ctx, b);
   else if (f == F_COMPASS) prv_draw_compass(ctx, b);
+  else if (f == F_NODE)    prv_draw_node(ctx, b);
   else if (f != F_NONE) {
     CellText c;
     prv_field_text(f, &c);
@@ -1372,7 +1471,8 @@ static void prv_build_page(void) {
     layer_add_child(s_cells_root, s_cell_layers[i]);
   }
   s_cell_count = n;
-  if (prv_page_has(s_page, F_MAP, F_COMPASS) && window_stack_get_top_window() == s_workout_win) prv_compass_start();
+  if ((prv_page_has(s_page, F_MAP, F_COMPASS) || prv_page_has(s_page, F_NODE, F_NODE)) &&
+      window_stack_get_top_window() == s_workout_win) prv_compass_start();
   else prv_compass_stop();
   layer_mark_dirty(s_cells_root);
 }
@@ -1473,6 +1573,27 @@ static void prv_nav_apply(DictionaryIterator *iter) {
   }
   if ((t = dict_find(iter, MESSAGE_KEY_NAV_ROUTE_NAME)))
     snprintf(s_nav_name, sizeof(s_nav_name), "%s", t->value->cstring);
+  char prev_node[9];
+  snprintf(prev_node, sizeof(prev_node), "%s", s_node_ref);
+  bool had_node = s_node_known;
+  if (s_nav_state == NAV_NONE) { s_node_known = false; s_node_ref[0] = 0; s_node_next[0] = 0; }
+  if ((t = dict_find(iter, MESSAGE_KEY_NAV_NODE)) && t->type == TUPLE_CSTRING) {
+    // "<ref>\t<next ref>"; "" when all junctions are passed.
+    const char *v = t->value->cstring;
+    const char *tab = strchr(v, '\t');
+    int n = tab ? (int)(tab - v) : (int)strlen(v);
+    if (n > 8) n = 8;
+    memcpy(s_node_ref, v, n); s_node_ref[n] = 0;
+    snprintf(s_node_next, sizeof(s_node_next), "%s", tab ? tab + 1 : "");
+    s_node_known = true;
+  }
+  if ((t = dict_find(iter, MESSAGE_KEY_NAV_NODE_DIST)))    s_node_dist    = t->value->int32;
+  if ((t = dict_find(iter, MESSAGE_KEY_NAV_NODE_BEARING))) s_node_bearing = t->value->int16;
+  // Reached a junction: three short buzzes, the box now shows the next one.
+  if (s_state == STATE_ACTIVE && had_node && s_node_known && strcmp(prev_node, s_node_ref) != 0) {
+    static const uint32_t seg[] = { 120, 100, 120, 100, 120 };
+    vibes_enqueue_custom_pattern((VibePattern){ .durations = seg, .num_segments = 5 });
+  }
 
   // Alerts, once per event (only while recording).
   if (s_state == STATE_ACTIVE && prev_state != NAV_NONE) {

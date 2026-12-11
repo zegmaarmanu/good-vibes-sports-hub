@@ -117,6 +117,20 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   assert.equal(routes[0].name, 'Rondje');
   const r = await (await req(`/api/routes/${routes[0].id}`, { headers: auth })).json();
   assert.equal(r.points.length, 2);
+  assert.deepEqual(r.nodes, []);
+
+  // Own copy of the junctions: the route then lists the junctions it passes.
+  const nodeList = [[1, '12', 51, 4], [2, '34', 51.005, 4], [3, '56', 51.01, 4]];
+  for (let i = 0; i < 100; i++) nodeList.push([1000 + i, String(i), 50 + i / 1000, 5]);
+  assert.equal((await req('/api/nodes', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ net: 'rcn', nodes: nodeList.slice(0, 50) }) })).status, 400);
+  const nodesUp = await (await req('/api/nodes', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ net: 'rcn', nodes: nodeList }) })).json();
+  assert.equal(nodesUp.count, 103);
+  const rn = await (await req(`/api/routes/${routes[0].id}`, { headers: auth })).json();
+  assert.equal(rn.net, 'rcn');
+  assert.deepEqual(rn.nodes.map((n) => n.ref), ['12', '34', '56']);
+  assert.match(await (await req(`/routes/${routes[0].id}`)).text(), /class="node">34</);
+  const near = await (await req('/plannen/knooppunten?net=rcn&s=50.99&w=3.99&n=51.02&e=4.01')).json();
+  assert.equal(near.length, 3);
 
   // Revoked token stops working.
   const tok = (await sql`SELECT id FROM api_tokens`)[0].id;

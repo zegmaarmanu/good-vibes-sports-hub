@@ -153,3 +153,32 @@ test('address search: viewbox, mapping, cache, short query', async () => {
   assert.equal(calls, 1);
   await assert.rejects(searchAddress({ q: 'ab' }, f), PlanError);
 });
+
+test('profileFor: sport and surface pick the openrouteservice profile', async () => {
+  const { profileFor, sportLabel } = await import('../src/planner.js');
+  assert.equal(profileFor('bike', 'offroad'), 'cycling-mountain');
+  assert.equal(profileFor('bike', 'paved'), 'cycling-road');
+  assert.equal(profileFor('ebike', 'mixed'), 'cycling-electric');
+  assert.equal(profileFor('walk', 'offroad'), 'foot-hiking');
+  assert.equal(profileFor('nonsense', 'nonsense'), 'cycling-regular');
+  assert.equal(sportLabel('walk', 'offroad'), 'Wandelen offroad');
+  assert.equal(sportLabel('bike', 'mixed'), 'Fiets');
+});
+
+test('nodesAlongRoute: junctions in order, a loop passes the start twice', async () => {
+  const { nodesAlongRoute } = await import('../src/nodes.js');
+  const d = 0.001;   // ~111 m north
+  // Out north 1 km on lon 4, east, and back south on lon 4.01; start = end.
+  const route = [[51, 4], [51 + 10 * d, 4], [51 + 10 * d, 4.01], [51, 4.01], [51, 4]];
+  const cands = [
+    { ref: '1', lat: 51, lon: 4 },
+    { ref: '2', lat: 51 + 5 * d, lon: 4.0001 },        // ~7 m beside the first leg
+    { ref: '3', lat: 51 + 10 * d, lon: 4.005 },
+    { ref: '9', lat: 51 + 5 * d, lon: 4.005 },          // in the middle, far from the route
+  ];
+  const got = nodesAlongRoute(route, cands);
+  assert.deepEqual(got.map((n) => n.ref), ['1', '2', '3', '1']);
+  assert.ok(got[1].at > 500 && got[1].at < 600);
+  assert.ok(got[3].at > got[2].at);
+  assert.deepEqual(nodesAlongRoute(route, []), []);
+});

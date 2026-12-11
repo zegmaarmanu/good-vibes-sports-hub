@@ -18,6 +18,28 @@ export const PROFILES = {
   'foot-walking': 'Wandelen',
   'foot-hiking': 'Trektocht',
 };
+/** What the planner form offers: sport and surface; together they pick the profile. */
+export const SPORTS = { bike: 'Fiets', ebike: 'E-bike', walk: 'Wandelen' };
+export const SURFACES = { paved: 'Verhard', mixed: 'Gemengd', offroad: 'Offroad' };
+const PROFILE_OF = {
+  bike:  { paved: 'cycling-road', mixed: 'cycling-regular',  offroad: 'cycling-mountain' },
+  ebike: { paved: 'cycling-road', mixed: 'cycling-electric', offroad: 'cycling-mountain' },
+  walk:  { paved: 'foot-walking', mixed: 'foot-walking',     offroad: 'foot-hiking' },
+};
+/**
+ * openrouteservice profile for a sport and surface. "paved" picks the road-bike profile,
+ * which keeps to paved roads; "offroad" the mountain-bike or hiking profile, which takes
+ * dirt roads and paths. Walking has no paved-only profile in openrouteservice.
+ */
+export function profileFor(sport, surface) {
+  return PROFILE_OF[SPORTS[sport] ? sport : 'bike'][SURFACES[surface] ? surface : 'mixed'];
+}
+/** Short name of a planned route, e.g. "Fiets offroad". */
+export function sportLabel(sport, surface) {
+  const s = SPORTS[sport] || SPORTS.bike;
+  return surface === 'offroad' ? `${s} offroad` : surface === 'paved' ? `${s} verhard` : s;
+}
+
 /** Node networks: rcn = cycling (fietsknooppunten), rwn = walking (wandelknooppunten). */
 export const NETWORKS = { rcn: 'Fietsknooppunten', rwn: 'Wandelknooppunten' };
 
@@ -70,6 +92,10 @@ const nodeCache = new Map();
 const DAY = 24 * 3600 * 1000;
 
 /** Junctions of a node network inside a bounding box: [{ ref, lat, lon }]. */
+let nodeSource = null;
+/** Own copy of the junctions (see nodes.js); networkNodes falls back to Overpass without one. */
+export function setNodeSource(fn) { nodeSource = fn; }
+
 export async function networkNodes({ net, south, west, north, east, maxSpan = 0.4 }, fetchImpl = fetch) {
   if (!NETWORKS[net]) throw new PlanError('Onbekend netwerk.');
   const b = [south, west, north, east].map(Number);
@@ -81,6 +107,9 @@ export async function networkNodes({ net, south, west, north, east, maxSpan = 0.
   const key = `${net}:${s},${w},${n},${e}`;
   const hit = nodeCache.get(key);
   if (hit && Date.now() - hit.at < DAY) return hit.nodes;
+
+  const local = nodeSource ? await nodeSource({ net, south: s, west: w, north: n, east: e }) : null;
+  if (local) return local;
 
   const q = `[out:json][timeout:25];node["${net}_ref"](${s},${w},${n},${e});out;`;
   const res = await fetchImpl(OVERPASS_URL, {
@@ -117,11 +146,11 @@ function distM(a, b) {
  * from seed), lets openrouteservice ride between them, and corrects the circle once when
  * the length is off by more than 15 %. Returns { points, distanceM, refs }.
  */
-export async function planNodeLoop({ net, start, km, seed = 0 }, fetchImpl = fetch) {
+export async function planNodeLoop({ net, start, km, seed = 0, surface = 'mixed' }, fetchImpl = fetch) {
   if (!NETWORKS[net]) throw new PlanError('Onbekend netwerk.');
   if (!validLatLon(start)) throw new PlanError('Kies een vertrekpunt.');
   const target = Math.min(Math.max(Number(km) || 0, 3), net === 'rwn' ? 60 : 150) * 1000;
-  const profile = net === 'rwn' ? 'foot-walking' : 'cycling-regular';
+  const profile = profileFor(net === 'rwn' ? 'walk' : 'bike', surface);
   const s0 = [+start[0], +start[1]];
   const heading = ((seed * 137) % 360) * Math.PI / 180;     // other seed, other direction
   let radius = target / (2 * Math.PI * 1.3);                 // roads are ~30 % longer than the circle

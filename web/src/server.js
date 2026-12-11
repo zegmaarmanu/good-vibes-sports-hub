@@ -10,7 +10,8 @@ import * as V from './views.js';
 import { activityStats, ascentOf, hrPerPoint, hrZones, routeLength } from './stats.js';
 import { parseActivityGpx, parseRouteGpx, activityToGpx, routeToGpx, safeFileName } from './gpx.js';
 import { lineChart, barChart } from './charts.js';
-import { PROFILES, NETWORKS, PlanError, planRoute, planNodeLoop, networkNodes, plannerConfigured, searchAddress } from './planner.js';
+import { localNodes, replaceNodes, routeNodes } from './nodes.js';
+import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, planRoute, planNodeLoop, networkNodes, plannerConfigured, searchAddress } from './planner.js';
 
 export const app = new Hono();
 const SPORT_KEYS = ['cycling', 'running', 'walking'];
@@ -76,6 +77,8 @@ function safeNext(n) { return typeof n === 'string' && /^\/(?!\/)/.test(n) ? n :
 
 // === API for the phone (bearer token) ===
 
+setNodeSource(localNodes);
+
 const api = new Hono();
 api.use('*', async (c, next) => {
   if (!(await auth.tokenValid(c.req.header('authorization')))) return c.json({ error: 'unauthorized' }, 401);
@@ -104,7 +107,18 @@ api.get('/routes', async (c) => c.json(
 ));
 api.get('/routes/:id{[0-9]+}', async (c) => {
   const [r] = await sql`SELECT id, name, points FROM routes WHERE id = ${c.req.param('id')}`;
-  return r ? c.json({ id: String(r.id), name: r.name, points: r.points }) : c.json({ error: 'not found' }, 404);
+  if (!r) return c.json({ error: 'not found' }, 404);
+  // Junctions the route passes, for the watch's "next junction" box.
+  const { net, nodes } = await routeNodes(r.points).catch(() => ({ net: null, nodes: [] }));
+  return c.json({ id: String(r.id), name: r.name, points: r.points, net, nodes });
+});
+// Own copy of the junctions, sent by scripts/import-nodes.py: { net, nodes: [[osmId, ref, lat, lon], ...] }.
+api.post('/nodes', async (c) => {
+  const b = await c.req.json().catch(() => null);
+  if (!b || !NETWORKS[b.net] || !Array.isArray(b.nodes) || b.nodes.length < 100 || b.nodes.length > 500000) {
+    return c.json({ error: 'invalid body' }, 400);
+  }
+  return c.json({ net: b.net, count: await replaceNodes(b.net, b.nodes) });
 });
 app.route('/api', api);
 
@@ -281,7 +295,7 @@ web.post('/routes/import', async (c) => {
 
 // === Route planner ===
 
-web.get('/plannen', (c) => c.html(V.planPage({ configured: plannerConfigured(), profiles: PROFILES, networks: NETWORKS, csrf: csrf(c) })));
+web.get('/plannen', (c) => c.html(V.planPage({ configured: plannerConfigured(), sports: SPORTS, surfaces: SURFACES, networks: NETWORKS, csrf: csrf(c) })));
 
 web.get('/plannen/knooppunten', async (c) => {
   const q = c.req.query();
@@ -318,16 +332,19 @@ web.post('/plannen', async (c) => {
   }
   try {
     const nodeLoop = mode === 'loop' && NETWORKS[b.net];
+    const surface = SURFACES[b.surface] ? b.surface : 'mixed';
+    const profile = profileFor(b.sport, surface);
+    const label = sportLabel(b.sport, surface);
     if (!plannerConfigured()) throw new PlanError('De routeplanner is nog niet ingesteld (ORS_API_KEY ontbreekt).');
     const plan = nodeLoop
-      ? await planNodeLoop({ net: b.net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0 })
-      : await planRoute({ profile: b.profile, points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed: Number(b.seed) || 0 });
+      ? await planNodeLoop({ net: b.net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, surface })
+      : await planRoute({ profile, points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed: Number(b.seed) || 0 });
     const refs = nodeLoop ? plan.refs : Array.isArray(b.refs) ? b.refs.map((r) => String(r).slice(0, 8)).slice(0, 50) : [];
     const name = String(b.name || '').trim().slice(0, 120) || (
       nodeLoop ? `Rondrit ${Math.round(plan.distanceM / 1000)} km ${b.net === 'rwn' ? 'wandelknooppunten' : 'fietsknooppunten'} ${refs.join('-')}`.slice(0, 120)
         : mode === 'nodes' && refs.length ? `Knooppunten ${refs.join('-')}`.slice(0, 120)
-          : mode === 'loop' ? `Rondrit ${Math.round(plan.distanceM / 1000)} km (${PROFILES[b.profile]})`
-            : `${PROFILES[b.profile]} ${V.km(plan.distanceM)}`);
+          : mode === 'loop' ? `Rondrit ${Math.round(plan.distanceM / 1000)} km (${label})`
+            : `${label} ${V.km(plan.distanceM)}`);
     const [r] = await sql`INSERT INTO routes (name, distance_m, ascent_m, points, source)
       VALUES (${name}, ${routeLength(plan.points)}, ${ascentOf(plan.points.map((p) => p[2]))}, ${sql.json(plan.points)}, ${'plan-' + mode}) RETURNING id`;
     return c.json({ id: String(r.id) });
@@ -345,7 +362,8 @@ web.get(`/routes${idParam}`, async (c) => {
   // No elevation in the GPX (all the same): leave the chart out.
   const eles = r.points.map((p) => p[2]);
   const chart = !hasRelief(eles) ? '' : lineChart({ xs, ys: eles, title: 'Hoogte', unit: 'm', fmtX: (x) => `${Math.round(x * 10) / 10}`, fill: true });
-  return c.html(V.routePage({ r, chart: String(chart), geo: geoOf(r.points.map((p) => [p[0], p[1]])), csrf: csrf(c) }));
+  const { net, nodes } = await routeNodes(r.points).catch(() => ({ net: null, nodes: [] }));
+  return c.html(V.routePage({ r, chart: String(chart), geo: geoOf(r.points.map((p) => [p[0], p[1]])), csrf: csrf(c), nodes, net }));
 });
 
 web.get('/routes/:file{[0-9]+\\.gpx}', async (c) => {

@@ -186,7 +186,7 @@ export function routesPage({ list, csrf, error }) {
     </a></li>`)}</ul>` : html`<p class="empty">Nog geen routes.</p>`}` });
 }
 
-export function routePage({ r, chart, geo, csrf }) {
+export function routePage({ r, chart, geo, csrf, nodes = [], net = null }) {
   return layout({
     title: r.name, active: 'routes', body: html`
     <p class="crumb"><a href="/routes">‹ Routes</a></p>
@@ -195,6 +195,8 @@ export function routePage({ r, chart, geo, csrf }) {
     ${r.points.length === 1
       ? html`<p class="muted">Doel zonder route: op de watch wijst het kompas ernaartoe en zie je de afstand in vogelvlucht.</p>`
       : html`<div class="stats big">${stat(km(r.distance_m), 'afstand')}${stat(`${Math.round(r.ascent_m)} m`, 'stijgen')}</div>`}
+    ${nodes.length ? html`<p class="noderow"><span class="muted small">${net === 'rwn' ? 'Wandelknooppunten' : 'Fietsknooppunten'}</span>
+      ${nodes.map((n, i) => html`${i ? html`<span class="muted" aria-hidden="true">›</span>` : ''}<b class="node">${n.ref}</b>`)}</p>` : ''}
     ${raw(chart)}
     <div class="actions">
       ${(requestCtx.getStore() || {}).app ? html`<a class="button primary" href="gvsports://follow?id=${r.id}&amp;start=1">Start op de watch</a>` : ''}
@@ -214,7 +216,7 @@ export function routePage({ r, chart, geo, csrf }) {
     <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/map.js"></script>` });
 }
 
-export function planPage({ configured, profiles, networks, csrf }) {
+export function planPage({ configured, sports, surfaces, networks, csrf }) {
   const opt = (o) => Object.entries(o).map(([k, v]) => html`<option value="${k}">${v}</option>`);
   const mode = (value, title, sub, on) => html`<label><input type="radio" name="mode" value="${value}"${on ? ' checked' : ''}>
     <span><b>${title}</b><small>${sub}</small></span></label>`;
@@ -243,10 +245,12 @@ export function planPage({ configured, profiles, networks, csrf }) {
       <p class="small muted" data-for="loop">Zet dit uit om een ander vertrekpunt te kiezen: tik op de kaart of op een knooppunt.</p>
       <div class="row2">
         <label data-for="loop">Over<select name="loopType"><option value="rcn">Fietsknooppunten</option><option value="rwn">Wandelknooppunten</option><option value="road">Gewone route</option></select></label>
-        <label id="profileField">Soort route<select name="profile">${opt(profiles)}</select></label>
+        <label id="profileField">Sport<select name="sport">${opt(sports)}</select></label>
+        <label id="surfaceField">Ondergrond<select name="surface">${Object.entries(surfaces).map(([k, v]) => html`<option value="${k}"${k === 'mixed' ? ' selected' : ''}>${v}</option>`)}</select></label>
         <label data-for="loop">Lengte (km)<input name="km" type="number" min="3" max="150" step="1" value="30" inputmode="numeric"></label>
         <label data-for="nodes">Netwerk<select name="net">${opt(networks)}</select></label>
       </div>
+      <p class="small muted" id="surfaceHint">Gemengd: vooral verharde wegen, soms een stuk onverhard. Offroad: ook zand-, grind- en bospaden.</p>
       <label data-for="nodes">Knooppunten na elkaar <span class="muted small">(typ ze, of tik ze aan op de kaart)</span>
         <input name="refs" placeholder="bv. 12 34 56 12" autocomplete="off" inputmode="numeric"></label>
       <label>Naam (optioneel)<input name="name" maxlength="120"></label>

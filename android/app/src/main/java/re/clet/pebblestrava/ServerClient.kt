@@ -142,7 +142,14 @@ class ServerClient(private val context: Context) {
             val p = arr.getJSONArray(it)
             Navigator.GeoPoint(p.getDouble(0), p.getDouble(1), p.optDouble(2, 0.0))
         }
-        return if (pts.isNotEmpty()) RouteStore(context).save(o.optString("name", fallbackName), pts, id) else null
+        val na = o.optJSONArray("nodes") ?: JSONArray()
+        val nodes = (0 until na.length()).mapNotNull {
+            val n = na.getJSONObject(it)
+            val ref = n.optString("ref").take(8)
+            if (ref.isEmpty()) null else RouteStore.Node(ref, n.getDouble("lat"), n.getDouble("lon"), n.optDouble("at", 0.0))
+        }
+        return if (pts.isNotEmpty()) RouteStore(context).save(o.optString("name", fallbackName), pts, id,
+            nodes, System.currentTimeMillis()) else null
     }
 
     /** Downloads all server routes into the local RouteStore. Returns how many. */

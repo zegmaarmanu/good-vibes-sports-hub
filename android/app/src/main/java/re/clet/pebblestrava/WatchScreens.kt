@@ -36,6 +36,7 @@ data class WatchScreens(val light: Boolean, val pages: List<Page>) {
             Field(9, "Volgende afslag", needsRoute = true),
             Field(10, "Kompas"),
             Field(11, "Routekaart", needsRoute = true),
+            Field(12, "Volgend knooppunt", needsRoute = true),
         )
 
         private fun b(x: Int, y: Int, w: Int, h: Int) = intArrayOf(x, y, w, h)

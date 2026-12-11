@@ -109,7 +109,8 @@ class PebbleMessenger(context: Context) {
     }
 
     /** Route guidance for the watch's navigation screen. name is sent only when non-null. */
-    fun sendNav(g: Navigator.Guidance?, courseDeg: Int, name: String?, path: List<Pair<Int, Int>>? = null) {
+    fun sendNav(g: Navigator.Guidance?, courseDeg: Int, name: String?, path: List<Pair<Int, Int>>? = null,
+                node: NodeTracker.Info? = null) {
         scope.launch {
             val dict = mutableMapOf<UInt, PebbleDictionaryItem>(
                 Constants.KEY_NAV_STATE.toUInt() to PebbleDictionaryItem.Int8((g?.state ?: Constants.NAV_NONE).toByte()),
@@ -130,6 +131,12 @@ class PebbleMessenger(context: Context) {
                     b[i * 4 + 2] = y.toByte(); b[i * 4 + 3] = (y shr 8).toByte()
                 }
                 dict[Constants.KEY_NAV_PATH.toUInt()] = PebbleDictionaryItem.Bytes(b)
+            }
+            if (node != null) {
+                dict[Constants.KEY_NAV_NODE.toUInt()] = PebbleDictionaryItem.Text(
+                    if (node.ref.isEmpty()) "" else "${node.ref}\t${node.nextRef}")
+                dict[Constants.KEY_NAV_NODE_DIST.toUInt()] = PebbleDictionaryItem.Int32(node.distM)
+                dict[Constants.KEY_NAV_NODE_BEARING.toUInt()] = PebbleDictionaryItem.Int16(node.bearingDeg.toShort())
             }
             if (name != null) dict[Constants.KEY_NAV_ROUTE_NAME.toUInt()] = PebbleDictionaryItem.Text(name.take(24))
             val result = sender.sendDataToPebble(Constants.APP_UUID, dict)

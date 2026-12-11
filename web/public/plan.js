@@ -70,6 +70,8 @@
     if (m === 'target' && picked.some(function (p) { return p.ref; })) picked = [];
     document.getElementById('fromHereField').hidden = m === 'target';
     document.getElementById('profileField').hidden = m === 'target';
+    document.getElementById('surfaceField').hidden = m === 'target';
+    document.getElementById('surfaceHint').hidden = m === 'target';
     var go = document.getElementById('plango');
     go.textContent = m === 'target' ? 'Doel bewaren' : 'Plan route';
     go.disabled = m !== 'target' && !configured;
@@ -189,15 +191,15 @@
   });
   map.on('moveend', function () { if (currentNet()) loadNodes(); });
   $('select[name=loopType]').addEventListener('change', function () {
-    $('select[name=profile]').value = this.value === 'rwn' ? 'foot-walking' : 'cycling-regular';
+    if (this.value !== 'road') $('select[name=sport]').value = this.value === 'rwn' ? 'walk' : 'bike';
     if (picked.some(function (p) { return p.ref; })) picked = [];
     showMode();
   });
 
   root.querySelectorAll('input[name=mode]').forEach(function (x) { x.addEventListener('change', showMode); });
   $('input[name=fromHere]').addEventListener('change', function () { if (fromHere()) locate(); redraw(); });
-  $('select[name=profile]').addEventListener('change', function () {
-    $('select[name=net]').value = /^foot/.test(this.value) ? 'rwn' : 'rcn';
+  $('select[name=sport]').addEventListener('change', function () {
+    $('select[name=net]').value = this.value === 'walk' ? 'rwn' : 'rcn';
     if (mode() === 'nodes') { picked = []; syncRefs(); loadNodes(); redraw(); }
   });
   $('select[name=net]').addEventListener('change', function () { picked = []; syncRefs(); loadNodes(); redraw(); });
@@ -225,7 +227,7 @@
       method: 'POST', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'x-csrf': csrf },
       body: JSON.stringify({
-        mode: m, profile: $('select[name=profile]').value, points: m === 'loop' ? pts.slice(0, 1) : pts,
+        mode: m, sport: $('select[name=sport]').value, surface: $('select[name=surface]').value, points: m === 'loop' ? pts.slice(0, 1) : pts,
         km: Number($('input[name=km]').value), seed: seed++, name: $('input[name=name]').value,
         net: m === 'loop' && loopType() !== 'road' ? loopType() : undefined,
         refs: picked.map(function (p) { return p.ref; }).filter(Boolean),
