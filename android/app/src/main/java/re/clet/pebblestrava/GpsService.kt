@@ -98,6 +98,8 @@ class GpsService : Service() {
     private var lastLon       = Double.NaN
     private var gpsTick       = 0
     private var lastSpeedCms  = 0
+    private var smoothSpeed   = -1f   // m/s, -1 = none yet
+    private var lastFixTime   = 0L
 
     // Elapsed active time — tracked here (not just on the watch) so a workout survives
     // the watchapp being closed/reopened. accumulatedElapsedMs freezes on pause/stop;
@@ -167,6 +169,7 @@ class GpsService : Service() {
         isActive = rec.workoutState == Constants.STATUS_ACTIVE
         workoutState = rec.workoutState
         lastLat = Double.NaN
+        smoothSpeed = -1f
         lastLon = Double.NaN
         gpsTick = 0
         store.reopen(rideId)
@@ -308,17 +311,26 @@ class GpsService : Service() {
         if (isActive) {
             if (loc.hasAccuracy() && loc.accuracy > gpsAccuracy) return
 
+            var derived = -1f
             if (!lastLat.isNaN()) {
                 val d = haversine(lastLat, lastLon, lat, lon)
                 if (d < 150) totalDistM += d   // ignore GPS jumps > 150 m
+                val dt = (loc.time - lastFixTime) / 1000f
+                if (d < 150 && dt > 0.5f && dt < 30f) derived = (d / dt).toFloat()
             }
+            lastFixTime = loc.time
             lastLat = lat
             lastLon = lon
             val tp = RideStore.Trackpoint(lat, lon, alt, System.currentTimeMillis())
             trackpoints.add(tp)
             store.appendPoint(tp)
 
-            lastSpeedCms = (spd * 100).toInt()
+            // Some phones give no speed with the fix: then distance / time since the last fix.
+            // Light smoothing so one bad fix does not make the number jump.
+            val raw = if (loc.hasSpeed()) spd else if (derived >= 0f) derived else 0f
+            smoothSpeed = if (smoothSpeed < 0f) raw else smoothSpeed * 0.4f + raw * 0.6f
+            if (smoothSpeed < 0.3f) smoothSpeed = 0f   // standing still: show 0, not GPS drift
+            lastSpeedCms = (smoothSpeed * 100).toInt()
             updateNav(lat, lon, if (loc.hasBearing() && spd > 1.0f) loc.bearing.toInt() else -1)
 
             gpsTick++
@@ -346,6 +358,7 @@ class GpsService : Service() {
                 isActive     = true
                 totalDistM = 0.0
                 lastLat    = Double.NaN
+                smoothSpeed = -1f
                 lastLon    = Double.NaN
                 gpsTick    = 0
                 trackpoints.clear()
@@ -380,6 +393,7 @@ class GpsService : Service() {
                 isActive = false
                 workoutState = Constants.STATUS_PAUSED
                 lastLat  = Double.NaN
+                smoothSpeed = -1f
                 lastLon  = Double.NaN
                 if (rideId != 0L) store.saveState(rideId, workoutState, accumulatedElapsedMs, activeStartMs)
                 setGpsRate(false)  // conserve battery while paused

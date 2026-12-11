@@ -37,7 +37,8 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 
 ## Watch (Pebble Time 2, 200×228)
 
-- **Ritschermen zijn instelbaar** in de app (Instellingen › Watch-schermen): tot 5 schermen, elk met een indeling (1 groot vak, 2 of 3 of 4 rijen, 4 vakken, groot + 2) en per vak een waarde: snelheid, gem. snelheid, tempo, afstand, tijd, klok, hartslag, tot het einde, volgende afslag, kompas of routekaart. Standaard: 4 vakken (snelheid, afstand, tijd, hartslag) en een routescherm (kaart, afslag, tot het einde).
+- **Ritschermen zijn instelbaar** in de app (Instellingen › Watch-schermen): tot 5 schermen, elk met een indeling (1 groot vak, 2 of 3 of 4 rijen, 4 vakken, groot + 2) en per vak een waarde: snelheid, gem. snelheid, tempo, afstand, tijd, klok, hartslag, tot het einde, volgende afslag, kompas of routekaart. Standaard: 4 vakken (snelheid, afstand, tijd, hartslag), 3 rijen (gem. snelheid, klok, tempo) en een routescherm (kaart, afslag, tot het einde). Is er maar één scherm, dan zegt de watch dat bij DOWN.
+- Decimalen: het cijfer na de komma kleiner, achter een eigen vierkante punt (de punt van de cijferfonts is onzichtbaar).
 - De watch onthoudt het laatst getoonde scherm. Open je de app opnieuw tijdens een rit (ook via een snelknop), dan kom je meteen op dat scherm.
 - In een vak: label + eenheid klein linksboven, het getal zo groot als past (Roboto 49 tot LECO 20). Rijen: label links, getal rechts. Dunne lijnen tussen de vakken.
 - Schermen met route-gegevens verschijnen alleen als je een route volgt. Van de route af: de watch springt naar een scherm met kaart of afslag.

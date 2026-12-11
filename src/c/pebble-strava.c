@@ -36,10 +36,11 @@ enum { F_NONE, F_SPEED, F_AVG, F_PACE, F_DIST, F_TIME, F_CLOCK, F_HR, F_TO_END, 
 enum { L_ONE = 1, L_TWO_ROWS, L_BIG_TWO, L_TWO_BIG, L_GRID, L_THREE_ROWS, L_FOUR_ROWS, L_COUNT };
 typedef struct { uint8_t layout; uint8_t f[CELLS]; } Page;
 static Page s_pages[MAX_PAGES] = {
-  { L_GRID,    { F_SPEED, F_DIST, F_TIME, F_HR } },
-  { L_BIG_TWO, { F_MAP, F_NEXT_TURN, F_TO_END, F_NONE } },
+  { L_GRID,       { F_SPEED, F_DIST, F_TIME, F_HR } },
+  { L_THREE_ROWS, { F_AVG, F_CLOCK, F_PACE, F_NONE } },
+  { L_BIG_TWO,    { F_MAP, F_NEXT_TURN, F_TO_END, F_NONE } },
 };
-static int  s_page_n = 2;
+static int  s_page_n = 3;
 static int  s_page   = 0;
 static bool s_light  = false;
 
@@ -826,6 +827,55 @@ static GFont prv_fit_font(const char *txt, int w, int h, GSize *out) {
   return s_num_fonts[6];
 }
 
+static GSize prv_text_size(const char *t, GFont f) {
+  return graphics_text_layout_get_content_size(t, f, GRect(0, 0, 400, 120), GTextOverflowModeWordWrap, GTextAlignmentLeft);
+}
+
+/**
+ * Draws a number as large as fits in area. The decimal point of the number fonts is
+ * almost invisible (27.6 reads as 276), so the part after the point is drawn smaller,
+ * behind a square dot of its own.
+ */
+static void prv_draw_value(GContext *ctx, const char *txt, GRect area, bool right, GColor fg) {
+  graphics_context_set_text_color(ctx, fg);
+  const char *dot = strchr(txt, '.');
+  if (!dot || txt[0] == '-') {
+    GSize sz;
+    GFont font = prv_fit_font(txt, area.size.w, area.size.h, &sz);
+    int x = right ? area.origin.x + area.size.w - sz.w : area.origin.x + (area.size.w - sz.w) / 2;
+    graphics_draw_text(ctx, txt, font, GRect(x, area.origin.y + (area.size.h - sz.h) / 2 - 2, sz.w + 2, sz.h + 4),
+                       GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+    return;
+  }
+  char ip[12], fp[8];
+  int n = dot - txt;
+  if (n > 11) n = 11;
+  memcpy(ip, txt, n); ip[n] = 0;
+  snprintf(fp, sizeof(fp), "%s", dot + 1);
+  // Big font for the whole part, the next smaller one (two steps) for the decimals.
+  int i = 0;
+  GSize s1 = {0, 0}, s2 = {0, 0};
+  int ds = 0, tot = 0;
+  for (; i < 7; i++) {
+    s1 = prv_text_size(ip, s_num_fonts[i]);
+    s2 = prv_text_size(fp, s_num_fonts[i + 2 < 7 ? i + 2 : 6]);
+    ds = s1.h / 7; if (ds < 4) ds = 4;
+    tot = s1.w + ds + 4 + s2.w;
+    if (tot <= area.size.w && s1.h <= area.size.h) break;
+  }
+  if (i == 7) i = 6;
+  GFont big = s_num_fonts[i], small = s_num_fonts[i + 2 < 7 ? i + 2 : 6];
+  int x = right ? area.origin.x + area.size.w - tot : area.origin.x + (area.size.w - tot) / 2;
+  int y = area.origin.y + (area.size.h - s1.h) / 2 - 2;
+  graphics_draw_text(ctx, ip, big, GRect(x, y, s1.w + 2, s1.h + 4), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+  // Digits of these fonts end about 1/8 of the line height above the bottom of the box.
+  int base = y + s1.h - s1.h / 8;
+  graphics_context_set_fill_color(ctx, fg);
+  graphics_fill_rect(ctx, GRect(x + s1.w + 2, base - ds, ds, ds), 0, GCornerNone);
+  graphics_draw_text(ctx, fp, small, GRect(x + s1.w + ds + 4, base - s2.h + s2.h / 8, s2.w + 2, s2.h + 4),
+                     GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+}
+
 // --- map and compass ---
 
 static GPoint prv_map_pt(int x, int y, GPoint me, int32_t sn, int32_t cs, int px_per_map) {
@@ -983,26 +1033,18 @@ static void prv_cell_update(Layer *layer, GContext *ctx) {
     }
     char label[24];
     snprintf(label, sizeof(label), c.unit[0] ? "%s %s" : "%s", c.label, c.unit);
-    GSize sz;
     if (b.size.h < 60) {
       // Row: label left, number right.
       graphics_context_set_text_color(ctx, dim);
       graphics_draw_text(ctx, label, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
                          GRect(6, b.size.h / 2 - 10, 80, 18), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-      GFont font = prv_fit_font(c.val, b.size.w - 92, b.size.h - 2, &sz);
-      graphics_context_set_text_color(ctx, fg);
-      graphics_draw_text(ctx, c.val, font, GRect(b.size.w - 6 - sz.w, (b.size.h - sz.h) / 2 - 2, sz.w + 2, sz.h + 4),
-                         GTextOverflowModeFill, GTextAlignmentRight, NULL);
+      prv_draw_value(ctx, c.val, GRect(86, 0, b.size.w - 92, b.size.h), true, fg);
     } else {
       // Box: label top left, number centred below it.
       graphics_context_set_text_color(ctx, dim);
       graphics_draw_text(ctx, label, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
                          GRect(6, 2, b.size.w - 12, 18), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-      GFont font = prv_fit_font(c.val, b.size.w - 8, b.size.h - 20, &sz);
-      graphics_context_set_text_color(ctx, fg);
-      int top = 18 + (b.size.h - 18 - sz.h) / 2 - 2;
-      graphics_draw_text(ctx, c.val, font, GRect((b.size.w - sz.w) / 2, top, sz.w + 2, sz.h + 4),
-                         GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+      prv_draw_value(ctx, c.val, GRect(4, 18, b.size.w - 8, b.size.h - 20), false, fg);
     }
   }
 
@@ -1016,6 +1058,10 @@ static void prv_cell_update(Layer *layer, GContext *ctx) {
 
 // --- status line ---
 
+static bool s_only_one = false;          // DOWN pressed with only one screen
+static AppTimer *s_only_one_timer = NULL;
+
+
 static void prv_status_update(Layer *layer, GContext *ctx) {
   GRect b = layer_get_bounds(layer);
   GFont font = s_icon_font_14;
@@ -1025,6 +1071,7 @@ static void prv_status_update(Layer *layer, GContext *ctx) {
 
   if (s_state == STATE_UPLOADING || s_state == STATE_DONE) msg = s_wk_status_buf;
   else if (s_up_armed) { msg = "Press UP again to stop"; band = true; }
+  else if (s_only_one) { msg = "1 screen - add more in the app"; band = true; }
   else if (s_state == STATE_PAUSED) { msg = "PAUSED  \xe2\x96\xb6"; band = true; }
   else {
     snprintf(buf, sizeof(buf), "HRM %s  GPS %s",
@@ -1113,7 +1160,18 @@ static void update_workout_display(void) {
   if (s_status_layer) layer_mark_dirty(s_status_layer);
 }
 
+static void prv_only_one_done(void *ctx) { s_only_one = false; s_only_one_timer = NULL; update_workout_display(); }
+
 static void prv_next_page(void) {
+  if (prv_visible_count() < 2) {
+    // Nothing to switch to: say so instead of doing nothing.
+    s_only_one = true;
+    if (s_only_one_timer) app_timer_cancel(s_only_one_timer);
+    s_only_one_timer = app_timer_register(2500, prv_only_one_done, NULL);
+    vibes_short_pulse();
+    update_workout_display();
+    return;
+  }
   for (int k = 1; k <= s_page_n; k++) {
     int p = (s_page + k) % s_page_n;
     if (prv_page_visible(p)) { prv_goto_page(p); break; }

@@ -55,6 +55,7 @@ data class WatchScreens(val light: Boolean, val pages: List<Page>) {
 
         val DEFAULT = WatchScreens(false, listOf(
             Page(5, listOf(1, 4, 5, 7)),
+            Page(6, listOf(2, 6, 3, 0)),
             Page(3, listOf(11, 9, 8, 0)),
         ))
 
