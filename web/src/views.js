@@ -50,7 +50,7 @@ export function layout({ title, active = '', body, loggedIn = true }) {
       <button class="themebtn" aria-label="${other === 'light' ? 'Lichte weergave' : 'Donkere weergave'}" title="Licht / donker"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button></form>` : '';
   // In the Android app the tabs are native, so the web menu is left out.
   const nav = loggedIn && !rc.app ? html`<nav class="top">
-    <a href="/" class="brand">Sports HUB</a>
+    <a href="/" class="brand"><img src="/static/logo.png" alt="Good Vibes" width="57" height="38"><span>Sports HUB</span></a>
     <a href="/" class="${active === 'home' ? 'on' : ''}">Overzicht</a>
     <a href="/ritten" class="${active === 'ritten' ? 'on' : ''}">Ritten</a>
     <a href="/routes" class="${active === 'routes' ? 'on' : ''}">Routes</a>
@@ -63,6 +63,8 @@ export function layout({ title, active = '', body, loggedIn = true }) {
 <title>${title} · Sports HUB</title>
 <link rel="stylesheet" href="/static/app.css">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <script src="/static/app.js" defer></script>
 </head><body class="${rc.app ? 'inapp' : ''}">${nav}<main>${body}</main></body></html>`}`;
 }
@@ -75,6 +77,7 @@ export function loginPage({ error, next }) {
   return layout({
     title: 'Inloggen', loggedIn: false, body: html`
     <section class="narrow">
+      <img class="logo-large" src="/static/logo-large.png" alt="Good Vibes" width="544" height="360">
       <h1>Sports HUB</h1>
       <p class="muted">Je ritten, hartslag en routes.</p>
       <form method="post" action="/login" class="stack">

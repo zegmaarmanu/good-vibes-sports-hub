@@ -28,7 +28,9 @@ p { margin: 0 0 12px; }
 nav.top { display: flex; gap: 4px; align-items: center; max-width: 960px; margin: 0 auto; padding: 8px 12px; border-bottom: 2px solid var(--ink); overflow-x: auto; }
 nav.top a { text-decoration: none; padding: 10px 10px; font-weight: 600; white-space: nowrap; border-bottom: 3px solid transparent; }
 nav.top a.on { border-bottom-color: var(--accent-ink); }
-nav.top .brand { font-weight: 800; margin-right: auto; padding-left: 4px; }
+nav.top .brand { font-weight: 800; margin-right: auto; padding: 3px 8px 3px 0; display: inline-flex; align-items: center; gap: 8px; }
+nav.top .brand img { display: block; height: 38px; width: auto; }
+.logo-large { display: block; width: min(260px, 70%); height: auto; margin: 8px 0 4px; }
 nav.top .gear, nav.top .themebtn { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
 nav.top .gear svg, nav.top .themebtn svg { width: 22px; height: 22px; }
 nav.tabs { display: flex; gap: 6px; margin: 12px 0 4px; flex-wrap: wrap; }
@@ -101,7 +103,8 @@ figure.chart svg { width: 100%; height: auto; display: block; overflow: visible;
 
 /* Phones: the SVG charts scale down with the screen, so their text is set larger. */
 @media (max-width: 600px) {
-  nav.top .brand { display: none; }
+  nav.top .brand span { display: none; }
+  nav.top .brand img { height: 32px; }
   nav.top a { padding: 10px 8px; }
   .chart .axis { font-size: 22px; }
   .chart .ctitle { font-size: 26px; }

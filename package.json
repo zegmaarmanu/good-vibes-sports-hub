@@ -1,7 +1,7 @@
 {
   "name": "good-vibes-sports-hub",
   "author": "clet",
-  "version": "2.8.0",
+  "version": "2.8.1",
   "keywords": ["pebble-app"],
   "private": true,
   "dependencies": {},
@@ -69,6 +69,12 @@
     ],
     "resources": {
       "media": [
+        {
+          "type": "bitmap",
+          "name": "IMAGE_MENU_ICON",
+          "file": "images/menu_icon.png",
+          "menuIcon": true
+        },
         {
           "type": "bitmap",
           "name": "IMAGE_STRAVA_LOGO",

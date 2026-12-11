@@ -122,3 +122,10 @@ Een kort BACK na de vraag houdt de rit; na 5 s verdwijnt de vraag vanzelf.
 - Na "Start op de watch" opent de app de routepagina met de balk "Staat klaar op je telefoon".
 - Tikdoelen ≥ 44 px ook voor het thema-icoon, het tandwiel, kaartzoom, "Vertrek vanaf mijn locatie" en Ontkoppelen; knooppunten op de kaart groter (34 px, cijfer 14 px).
 
+
+## Logo en iconen
+
+- Bron: [Good Vibes Logo.png](https://github.com/zegmaarmanu/good-vibes-sports-hub/blob/main/resources/images/Good%20Vibes%20Logo.png) (sticker: lime-naar-geel verloop, de OO zijn twee fietswielen).
+- Kleine iconen gebruiken alleen het beeldmerk, de twee wielen; het volledige logo is te breed. Alle iconen komen uit `python3 resources/make-icons.py`: nooit met de hand bijwerken.
+- Watch-menu-icoon: zwart op transparant, 25×25. Het Pebble-menu kleurt het zelf (zwart, wit op de geselecteerde rij).
+- App-icoon: wielen met spaken op zwart. Site: favicon (SVG en PNG), apple-touch-icon, het logo links in de menubalk (alleen het logo op telefoon) en groot op de inlogpagina.
