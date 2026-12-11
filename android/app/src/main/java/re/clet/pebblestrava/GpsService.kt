@@ -42,7 +42,7 @@ class GpsService : Service() {
     private var lastGpsFix: Boolean? = null    // last fix state sent to watch; null = never sent
 
     // Route following (phase 3): the phone computes the guidance, the watch only shows it.
-    private var navigator: Navigator? = null
+    private var navigator: Guide? = null
     private var routeName = ""
     private var navNameSent = false
     private var lastNavState = Constants.NAV_NONE
@@ -450,10 +450,12 @@ class GpsService : Service() {
         val id = prefs().getString(Constants.PREF_ACTIVE_ROUTE, "") ?: ""
         if (id.isEmpty()) return
         val route = RouteStore(this).load(id) ?: return
-        if (route.points.size < 2) return
-        navigator = try { Navigator(route.points) } catch (e: Exception) { null }
+        if (route.points.isEmpty()) return
+        // One point = a target without a route: the watch compass points to it.
+        navigator = if (route.points.size == 1) TargetNavigator(route.points[0])
+                    else try { Navigator(route.points) } catch (e: Exception) { null }
         routeName = route.name
-        Log.d(TAG, "Following route '${route.name}' (${navigator?.points?.size} points)")
+        Log.d(TAG, "Following '${route.name}' (${route.points.size} points)")
     }
 
     private fun updateNav(lat: Double, lon: Double, courseDeg: Int) {

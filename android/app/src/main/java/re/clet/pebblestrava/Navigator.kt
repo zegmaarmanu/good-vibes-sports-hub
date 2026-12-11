@@ -14,7 +14,7 @@ import kotlin.math.roundToInt
  *
  * Pure Kotlin (no Android types) so it can be unit-tested on the JVM.
  */
-class Navigator(rawPoints: List<GeoPoint>) {
+class Navigator(rawPoints: List<GeoPoint>) : Guide {
 
     data class GeoPoint(val lat: Double, val lon: Double, val ele: Double = 0.0)
 
@@ -145,7 +145,7 @@ class Navigator(rawPoints: List<GeoPoint>) {
      * points in metres relative to that position (x east, y north), from [behindM] before
      * to [aheadM] after the current spot on the route. At most [maxPoints] points.
      */
-    fun localPath(behindM: Double = 120.0, aheadM: Double = 500.0, maxPoints: Int = 40): List<Pair<Int, Int>> {
+    override fun localPath(behindM: Double, aheadM: Double, maxPoints: Int): List<Pair<Int, Int>> {
         val from = (lastProgress - behindM).coerceAtLeast(0.0)
         val to = (lastProgress + aheadM).coerceAtMost(totalM)
         val out = mutableListOf<Pair<Double, Double>>()
@@ -160,7 +160,7 @@ class Navigator(rawPoints: List<GeoPoint>) {
         }
     }
 
-    fun update(lat: Double, lon: Double): Guidance {
+    override fun update(lat: Double, lon: Double): Guidance {
         val px = (lon - lon0) * kx
         val py = (lat - lat0) * ky
 

@@ -132,7 +132,8 @@ static Window    *s_workout_win;
 static int  s_nav_state     = NAV_NONE;
 static int  s_nav_bearing   = 0;     // absolute direction to steer to, degrees from north
 static int  s_nav_dist_turn = -1;    // metres to the next turn, -1 = none ahead
-static int  s_nav_turn_dir  = 0;     // -1 left, +1 right
+static int  s_nav_turn_dir  = 0;     // -1 left, +1 right; 2 = a target without a route
+#define NAV_IS_TARGET (s_nav_turn_dir == 2)
 static int  s_nav_dist_end  = 0;
 static int  s_nav_off_dist  = 0;
 static int  s_nav_course    = -1;    // GPS course from the phone, -1 = unknown (standing still)
@@ -786,7 +787,7 @@ static void prv_field_text(int f, CellText *c) {
       if (s_hr_bpm > 0) snprintf(c->val, n, "%d", s_hr_bpm); else snprintf(c->val, n, "--");
       break;
     case F_TO_END:
-      c->label = "TO END";
+      c->label = NAV_IS_TARGET ? "TO TARGET" : "TO END";
       c->unit = prv_num_dist(c->val, n, (uint32_t)s_nav_dist_end);
       break;
     case F_NEXT_TURN:
@@ -796,12 +797,12 @@ static void prv_field_text(int f, CellText *c) {
         c->label = "BACK"; c->alarm = true;
         c->unit = prv_num_dist(c->val, n, (uint32_t)s_nav_off_dist);
       } else if (s_nav_state == NAV_FINISHED) {
-        c->label = "FINISH"; c->unit = prv_num_dist(c->val, n, s_distance_m);
+        c->label = NAV_IS_TARGET ? "ARRIVED" : "FINISH"; c->unit = prv_num_dist(c->val, n, s_distance_m);
       } else if (s_nav_dist_turn >= 0) {
         c->label = s_nav_turn_dir < 0 ? "< LEFT" : "RIGHT >";
         c->unit = prv_num_dist(c->val, n, (uint32_t)s_nav_dist_turn);
       } else {
-        c->label = "TO FINISH"; c->unit = prv_num_dist(c->val, n, (uint32_t)s_nav_dist_end);
+        c->label = NAV_IS_TARGET ? "TARGET" : "TO FINISH"; c->unit = prv_num_dist(c->val, n, (uint32_t)s_nav_dist_end);
       }
       break;
     default: break;
@@ -921,6 +922,15 @@ static void prv_draw_needle(GContext *ctx, GPoint cc, int r, int up) {
   prv_fill_poly(ctx, north, 3, C_LIME, s_light ? GColorBlack : C_LIME);
 }
 
+/** Big arrow from the centre: the way to go, screen angle clockwise from up. */
+static void prv_draw_arrow(GContext *ctx, GPoint cc, int r, int deg) {
+  int32_t a = DEG_TO_TRIGANGLE((deg % 360 + 360) % 360);
+  int32_t side = DEG_TO_TRIGANGLE(145);
+  GPoint p[] = { ROT(cc.x, cc.y, r, a), ROT(cc.x, cc.y, r * 3 / 4, a + side), ROT(cc.x, cc.y, r / 4, a + TRIG_MAX_ANGLE / 2),
+                 ROT(cc.x, cc.y, r * 3 / 4, a - side) };
+  prv_fill_poly(ctx, p, 4, C_LIME, s_light ? GColorBlack : C_LIME);
+}
+
 static void prv_draw_compass(GContext *ctx, GRect b) {
   int heading = prv_heading_deg();
   GPoint cc = GPoint(b.size.w / 2, b.size.h / 2 + 4);
@@ -928,6 +938,38 @@ static void prv_draw_compass(GContext *ctx, GRect b) {
   graphics_context_set_stroke_color(ctx, C_FG);
   graphics_context_set_stroke_width(ctx, 2);
   graphics_draw_circle(ctx, cc, r);
+  bool guiding = s_nav_state == NAV_ON_ROUTE || s_nav_state == NAV_OFF_ROUTE;
+  if (guiding) {
+    // Room for the distance above the dial.
+    int hh = b.size.h - 22;
+    r = (b.size.w < hh ? b.size.w : hh) / 2 - 4;
+    cc = GPoint(b.size.w / 2, 22 + hh / 2);
+    graphics_context_set_fill_color(ctx, C_BG);
+    graphics_fill_rect(ctx, b, 0, GCornerNone);
+    graphics_draw_circle(ctx, cc, r);
+    // Arrow to the target (or the way back to / along the route), N on the ring.
+    // Without a heading the dial is north-up.
+    int up = heading < 0 ? 0 : heading;
+    int32_t na = DEG_TO_TRIGANGLE((360 - up) % 360);
+    GPoint np = ROT(cc.x, cc.y, r - 12, na);
+    graphics_context_set_text_color(ctx, C_DIM);
+    graphics_draw_text(ctx, "N", fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+                       GRect(np.x - 10, np.y - 13, 20, 20), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    prv_draw_arrow(ctx, cc, r - 16, s_nav_bearing - up);
+    char d[16];
+    const char *unit = prv_num_dist(d, sizeof(d), (uint32_t)s_nav_dist_end);
+    char lbl[24];
+    snprintf(lbl, sizeof(lbl), "%s %s", d, unit);
+    graphics_context_set_text_color(ctx, C_FG);
+    graphics_draw_text(ctx, lbl, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+                       GRect(4, 0, b.size.w - 8, 20), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+    if (heading < 0) {
+      graphics_context_set_text_color(ctx, C_DIM);
+      graphics_draw_text(ctx, "N UP", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                         GRect(4, 0, b.size.w - 8, 18), GTextOverflowModeFill, GTextAlignmentRight, NULL);
+    }
+    return;
+  }
   if (heading < 0) {
     graphics_context_set_text_color(ctx, C_DIM);
     graphics_draw_text(ctx, "NO COMPASS", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),

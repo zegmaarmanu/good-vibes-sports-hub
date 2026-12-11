@@ -10,7 +10,7 @@ import * as V from './views.js';
 import { activityStats, ascentOf, hrPerPoint, hrZones, routeLength } from './stats.js';
 import { parseActivityGpx, parseRouteGpx, activityToGpx, routeToGpx, safeFileName } from './gpx.js';
 import { lineChart, barChart } from './charts.js';
-import { PROFILES, NETWORKS, PlanError, planRoute, planNodeLoop, networkNodes, plannerConfigured } from './planner.js';
+import { PROFILES, NETWORKS, PlanError, planRoute, planNodeLoop, networkNodes, plannerConfigured, searchAddress } from './planner.js';
 
 export const app = new Hono();
 const SPORT_KEYS = ['cycling', 'running', 'walking'];
@@ -292,11 +292,30 @@ web.get('/plannen/knooppunten', async (c) => {
   }
 });
 
+web.get('/plannen/zoek', async (c) => {
+  const q = c.req.query();
+  try {
+    return c.json(await searchAddress({ q: q.q, south: q.s, west: q.w, north: q.n, east: q.e }));
+  } catch (e) {
+    return c.json({ error: e instanceof PlanError ? e.message : 'Zoeken lukte niet. Probeer het zo opnieuw.' }, e instanceof PlanError ? 400 : 502);
+  }
+});
+
 web.post('/plannen', async (c) => {
   if (!auth.csrfValid(c, c.req.header('x-csrf'))) return c.json({ error: 'Pagina verlopen, laad ze opnieuw.' }, 403);
   const b = await c.req.json().catch(() => null);
   if (!b) return c.json({ error: 'Ongeldige aanvraag.' }, 400);
-  const mode = ['point', 'loop', 'nodes'].includes(b.mode) ? b.mode : 'point';
+  const mode = ['point', 'loop', 'nodes', 'target'].includes(b.mode) ? b.mode : 'point';
+  // A target without a route: one point, the watch compass points to it. Needs no planner.
+  if (mode === 'target') {
+    const p = Array.isArray(b.points) ? b.points[b.points.length - 1] : null;
+    const lat = Number(p?.[0]), lon = Number(p?.[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return c.json({ error: 'Kies een doel op de kaart.' }, 400);
+    const name = String(b.name || '').trim().slice(0, 120) || `Doel ${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+    const [r] = await sql`INSERT INTO routes (name, distance_m, ascent_m, points, source)
+      VALUES (${name}, 0, 0, ${sql.json([[lat, lon, 0]])}, 'plan-target') RETURNING id`;
+    return c.json({ id: String(r.id) });
+  }
   try {
     const nodeLoop = mode === 'loop' && NETWORKS[b.net];
     if (!plannerConfigured()) throw new PlanError('De routeplanner is nog niet ingesteld (ORS_API_KEY ontbreekt).');

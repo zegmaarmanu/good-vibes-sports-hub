@@ -57,6 +57,13 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   const pr = await req('/plannen', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf': pc }, body: JSON.stringify({ mode: 'point', profile: 'cycling-regular', points: [[51, 4], [51.1, 4.1]] }) });
   assert.equal(pr.status, 400); assert.match((await pr.json()).error, /ORS_API_KEY/);
   assert.equal((await req('/plannen', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf': 'fout' }, body: '{}' })).status, 403);
+  // A target (compass) needs no planner key: one point, saved as a route.
+  const tr = await req('/plannen', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf': pc }, body: JSON.stringify({ mode: 'target', points: [[51.05, 3.72]], name: 'Gent' }) });
+  assert.equal(tr.status, 200);
+  const tid = (await tr.json()).id;
+  assert.match(await (await req('/routes/' + tid)).text(), /wijst het kompas ernaartoe/);
+  assert.equal((await req('/plannen', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf': pc }, body: JSON.stringify({ mode: 'target', points: [] }) })).status, 400);
+  await req(`/routes/${tid}/verwijderen`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: `csrf=${encodeURIComponent(pc)}` });
 
   // The app's WebView logs in with the token and gets the page without the web menu.
   const saved0 = cookie; cookie = '';

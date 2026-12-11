@@ -68,3 +68,10 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 - Ritpagina: kaart, daaronder de kerncijfers in een rij, dan grafieken (hoogte, snelheid, hartslag) met dezelfde tijdas.
 - Grafieken: één lijnkleur (`ink`), het accent enkel voor de geselecteerde waarde; hartslagzones als grijstinten met een label.
 - Kaarten: OpenStreetMap in zwart-wit (omgekeerd), route in `accent` met 5 px dikte op een zwarte rand.
+
+## Doel zonder route (kompas)
+
+- In de planner: modus "Doel". Tik op de kaart of zoek een adres (OpenStreetMap Nominatim, via de server, max. 1 per seconde, 24 u bewaard).
+- Bewaard als route met één punt. Op de telefoon volgt `TargetNavigator` het doel: richting en afstand in vogelvlucht, `turnDir = 2` zegt de watch dat het een doel is.
+- Watch: het kompasvak toont een lime pijl naar het doel en de afstand erboven; zonder kompas noord-boven ("N UP"). Vakken heten TARGET / TO TARGET, bij aankomst ARRIVED.
+- Adres zoeken werkt in alle modi: in "Naar punt" voegt het een punt toe, in "Rondrit" zet het het vertrekpunt.

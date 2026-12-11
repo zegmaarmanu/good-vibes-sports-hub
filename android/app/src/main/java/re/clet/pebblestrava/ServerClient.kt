@@ -142,7 +142,7 @@ class ServerClient(private val context: Context) {
             val p = arr.getJSONArray(it)
             Navigator.GeoPoint(p.getDouble(0), p.getDouble(1), p.optDouble(2, 0.0))
         }
-        return if (pts.size >= 2) RouteStore(context).save(o.optString("name", fallbackName), pts, id) else null
+        return if (pts.isNotEmpty()) RouteStore(context).save(o.optString("name", fallbackName), pts, id) else null
     }
 
     /** Downloads all server routes into the local RouteStore. Returns how many. */

@@ -5,6 +5,7 @@
   if (!root || !el || !window.L) return;
   var $ = function (sel) { return root.querySelector(sel); };
   var csrf = root.dataset.csrf;
+  var configured = !!root.dataset.configured;
   var accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#aaff00';
 
   var map = L.map(el, { zoomControl: true }).setView([50.85, 4.35], 8);
@@ -30,6 +31,7 @@
   var fromHere = function () { return $('input[name=fromHere]').checked; };
 
   var HINTS = {
+    target: 'Tik op de kaart of zoek een adres. Geen route: op de watch wijst het kompas naar je doel.',
     point: 'Tik op de kaart waar je naartoe wilt. Tik meer punten om via die punten te gaan.',
     loop: 'Een rondrit van ongeveer die lengte, terug naar het vertrekpunt. Opnieuw plannen geeft een andere rondrit.',
     nodes: 'Zoom in tot je de knooppunten ziet en tik ze aan in de volgorde van je tocht.',
@@ -54,7 +56,8 @@
     document.getElementById('plansummary').textContent =
       mode() === 'loop' ? (start() ? 'Vertrek: ' + (start().ref ? 'knooppunt ' + start().ref : start() === here ? 'jouw locatie' : 'gekozen punt') : 'Kies een vertrekpunt.')
         : mode() === 'nodes' ? (n ? 'Knooppunten: ' + picked.map(function (p) { return p.ref; }).join(' › ') : 'Nog geen knooppunten gekozen.')
-          : (n ? n + (n === 1 ? ' punt' : ' punten') + ' gekozen.' : 'Nog geen bestemming.');
+          : mode() === 'target' ? (n ? 'Doel gekozen.' : 'Nog geen doel.')
+            : (n ? n + (n === 1 ? ' punt' : ' punten') + ' gekozen.' : 'Nog geen bestemming.');
   }
 
   function start() { return fromHere() && here ? here : picked[0]; }
@@ -63,10 +66,16 @@
     var m = mode();
     root.querySelectorAll('[data-for]').forEach(function (x) { x.hidden = x.dataset.for !== m; });
     document.getElementById('planhint').textContent = HINTS[m];
-    if (m === 'loop' && picked.length > 1) picked = picked.slice(0, 1);
+    if ((m === 'loop' || m === 'target') && picked.length > 1) picked = picked.slice(-1);
+    if (m === 'target' && picked.some(function (p) { return p.ref; })) picked = [];
+    document.getElementById('fromHereField').hidden = m === 'target';
+    document.getElementById('profileField').hidden = m === 'target';
+    var go = document.getElementById('plango');
+    go.textContent = m === 'target' ? 'Doel bewaren' : 'Plan route';
+    go.disabled = m !== 'target' && !configured;
     if (m === 'point' && picked.some(function (p) { return p.ref; })) picked = [];
     if (m === 'nodes' && picked.some(function (p) { return !p.ref; })) picked = [];
-    document.getElementById('profileField').hidden = m === 'loop' && loopType() !== 'road';
+    if (m !== 'target') document.getElementById('profileField').hidden = m === 'loop' && loopType() !== 'road';
     if (currentNet()) loadNodes(); else { nodeLayer.clearLayers(); nodes = []; }
     redraw();
   }
@@ -137,8 +146,46 @@
     var m = mode();
     if (m === 'nodes') return;                      // junctions are picked by tapping them
     var p = { lat: e.latlng.lat, lon: e.latlng.lng };
-    if (m === 'loop') { picked = [p]; $('input[name=fromHere]').checked = false; } else picked.push(p);
+    if (m === 'loop') { picked = [p]; $('input[name=fromHere]').checked = false; }
+    else if (m === 'target') picked = [p];
+    else picked.push(p);
     redraw();
+  });
+
+  // --- address search ---
+  var results = document.getElementById('planresults');
+  function choose(r) {
+    results.hidden = true;
+    map.setView([r.lat, r.lon], 15);
+    var p = { lat: r.lat, lon: r.lon };
+    var m = mode();
+    if (m === 'nodes') return;                      // just show the place; junctions are tapped
+    if (m === 'loop') { picked = [p]; $('input[name=fromHere]').checked = false; }
+    else if (m === 'target') picked = [p];
+    else picked.push(p);
+    if (m === 'target' && !$('input[name=name]').value) $('input[name=name]').value = r.name.split(',').slice(0, 2).join(',').trim();
+    redraw();
+  }
+  document.getElementById('plansearch').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var q = this.q.value.trim();
+    if (q.length < 3) return;
+    var b = map.getBounds();
+    results.hidden = false;
+    results.innerHTML = '<li class="muted">Zoeken…</li>';
+    fetch('/plannen/zoek?' + new URLSearchParams({ q: q, s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() }), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); }).then(function (list) {
+        results.innerHTML = '';
+        if (list.error || !list.length) { results.innerHTML = '<li class="muted"></li>'; results.firstChild.textContent = list.error || 'Niets gevonden.'; return; }
+        list.forEach(function (r) {
+          var li = document.createElement('li');
+          var a = document.createElement('button');
+          a.type = 'button'; a.className = 'linkbtn'; a.textContent = r.name;
+          a.addEventListener('click', function () { choose(r); });
+          li.appendChild(a); results.appendChild(li);
+        });
+        if (list.length === 1) choose(list[0]);
+      }).catch(function () { results.innerHTML = '<li class="muted">Zoeken lukte niet.</li>'; });
   });
   map.on('moveend', function () { if (currentNet()) loadNodes(); });
   $('select[name=loopType]').addEventListener('change', function () {
@@ -162,17 +209,18 @@
     var btn = this, err = document.getElementById('planerror');
     err.hidden = true;
     var pts = [];
-    if (fromHere()) {
+    var m = mode();
+    if (fromHere() && m !== 'target') {
       if (!here) { err.textContent = 'Je locatie is nog niet bekend. Wacht even of zet "Vertrek vanaf mijn locatie" uit.'; err.hidden = false; return; }
       pts.push([here.lat, here.lon]);
     }
     picked.forEach(function (p) { pts.push([p.lat, p.lon]); });
-    var m = mode();
-    if (m === 'loop' ? pts.length < 1 : pts.length < 2) {
-      err.textContent = m === 'loop' ? 'Kies een vertrekpunt.' : m === 'nodes' ? 'Kies minstens twee knooppunten (of één, vanaf je locatie).' : 'Tik je bestemming aan op de kaart.';
+    if (m === 'loop' || m === 'target' ? pts.length < 1 : pts.length < 2) {
+      err.textContent = m === 'target' ? 'Kies een doel: tik op de kaart of zoek een adres.' : m === 'loop' ? 'Kies een vertrekpunt.' : m === 'nodes' ? 'Kies minstens twee knooppunten (of één, vanaf je locatie).' : 'Tik je bestemming aan op de kaart.';
       err.hidden = false; return;
     }
-    btn.disabled = true; btn.textContent = 'Bezig met plannen…';
+    var label = btn.textContent;
+    btn.disabled = true; btn.textContent = m === 'target' ? 'Bewaren…' : 'Bezig met plannen…';
     fetch('/plannen', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'x-csrf': csrf },
@@ -185,10 +233,10 @@
     }).then(function (r) { return r.json(); }).then(function (res) {
       if (res.id) { location.href = '/routes/' + res.id; return; }
       err.textContent = res.error || 'Plannen lukte niet.'; err.hidden = false;
-      btn.disabled = false; btn.textContent = 'Plan route';
+      btn.disabled = false; btn.textContent = label;
     }).catch(function () {
       err.textContent = 'Geen verbinding met de server.'; err.hidden = false;
-      btn.disabled = false; btn.textContent = 'Plan route';
+      btn.disabled = false; btn.textContent = label;
     });
   });
 

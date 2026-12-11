@@ -3,13 +3,18 @@
   var el = document.getElementById('map');
   if (!el || !window.L) return;
   var pts = JSON.parse(el.dataset.geo || '[]');
-  if (pts.length < 2) { el.remove(); return; }
+  if (pts.length < 1) { el.remove(); return; }
   var accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#aaff00';
   var map = L.map(el, { scrollWheelZoom: false });
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(map);
+  if (pts.length === 1) {   // a target without a route
+    L.circleMarker(pts[0], { radius: 10, color: '#000', weight: 3, fillColor: accent, fillOpacity: 1 }).bindTooltip('Doel').addTo(map);
+    map.setView(pts[0], 15);
+    return;
+  }
   // Black casing under the line keeps it readable on busy map areas.
   L.polyline(pts, { color: '#000', weight: 9, opacity: 0.9 }).addTo(map);
   var line = L.polyline(pts, { color: accent, weight: 5 }).addTo(map);

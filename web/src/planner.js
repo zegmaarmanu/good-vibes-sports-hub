@@ -5,6 +5,9 @@
 const ORS_URL = (process.env.ORS_URL || 'https://api.openrouteservice.org').replace(/\/$/, '');
 const OVERPASS_URL = process.env.OVERPASS_URL || 'https://overpass-api.de/api/interpreter';
 const UA = 'GoodVibesSportsHUB/1.0 (route planner)';
+const NOMINATIM_URL = (process.env.NOMINATIM_URL || 'https://nominatim.openstreetmap.org').replace(/\/$/, '');
+const geoCache = new Map();   // query -> { at, list }
+let lastGeo = 0;
 
 /** openrouteservice profiles, in the order shown. */
 export const PROFILES = {
@@ -150,4 +153,30 @@ export async function planNodeLoop({ net, start, km, seed = 0 }, fetchImpl = fet
     radius *= target / Math.max(result.distanceM, 1);
   }
   return best;
+}
+
+/**
+ * Address search (OpenStreetMap Nominatim): [{ name, lat, lon }], at most 6.
+ * Results lean towards the map view (viewbox) without being limited to it. Cached 24 h;
+ * at most one request per second to the public service, as its usage policy asks.
+ */
+export async function searchAddress({ q, south, west, north, east }, fetchImpl = fetch) {
+  const text = String(q || '').trim().slice(0, 200);
+  if (text.length < 3) throw new PlanError('Typ minstens 3 tekens.');
+  const box = [west, north, east, south].map(Number);
+  const key = text.toLowerCase() + '|' + (box.every(Number.isFinite) ? box.map((v) => v.toFixed(1)).join(',') : '');
+  const hit = geoCache.get(key);
+  if (hit && Date.now() - hit.at < DAY) return hit.list;
+  const wait = lastGeo + 1000 - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastGeo = Date.now();
+  const qs = new URLSearchParams({ q: text, format: 'jsonv2', limit: '6', addressdetails: '0', 'accept-language': 'nl' });
+  if (box.every(Number.isFinite)) qs.set('viewbox', box.join(','));
+  const res = await fetchImpl(`${NOMINATIM_URL}/search?${qs}`, { headers: { 'user-agent': UA, accept: 'application/json' } });
+  if (!res.ok) throw new Error(`nominatim ${res.status}`);
+  const list = (await res.json()).map((r) => ({ name: String(r.display_name || '').slice(0, 160), lat: Number(r.lat), lon: Number(r.lon) }))
+    .filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lon));
+  if (geoCache.size > 500) geoCache.clear();
+  geoCache.set(key, { at: Date.now(), list });
+  return list;
 }

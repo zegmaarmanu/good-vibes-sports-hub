@@ -141,3 +141,15 @@ test('planner: round trip over junctions of about the asked length', async () =>
   const c = orsBody.coordinates;
   assert.deepEqual(c[0], [4.3, 51.0]); assert.deepEqual(c[c.length - 1], [4.3, 51.0]);   // back to the start
 });
+
+test('address search: viewbox, mapping, cache, short query', async () => {
+  const { searchAddress, PlanError } = await import('../src/planner.js');
+  let calls = 0, url = '';
+  const f = async (u) => { calls++; url = u; return { ok: true, json: async () => [{ display_name: 'Korenmarkt, Gent, België', lat: '51.0546', lon: '3.7213' }, { display_name: 'x', lat: 'nan', lon: '1' }] }; };
+  const a = await searchAddress({ q: 'Korenmarkt Gent', south: 51, west: 3.6, north: 51.1, east: 3.8 }, f);
+  assert.deepEqual(a, [{ name: 'Korenmarkt, Gent, België', lat: 51.0546, lon: 3.7213 }]);
+  assert.match(url, /viewbox=3\.6%2C51\.1%2C3\.8%2C51/);
+  await searchAddress({ q: 'korenmarkt gent ', south: 51, west: 3.6, north: 51.1, east: 3.8 }, f);
+  assert.equal(calls, 1);
+  await assert.rejects(searchAddress({ q: 'ab' }, f), PlanError);
+});
