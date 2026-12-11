@@ -36,6 +36,7 @@ object Constants {
     const val KEY_NAV_OFF_DIST                      = 10027
     const val KEY_NAV_ROUTE_NAME                    = 10028
     const val KEY_NAV_PATH                          = 10029   // bytes: route piece around the rider
+    const val KEY_SCREENS                           = 10030   // bytes: ride screens, see WatchScreens
 
     // NAV_STATE values (phone -> watch)
     const val NAV_NONE      = 0   // no route active
@@ -83,6 +84,7 @@ object Constants {
     const val PREF_ACTIVE_ROUTE         = "active_route_id"      // id of the route to follow, "" = none
     const val PREF_SERVER_URL           = "server_url"           // e.g. https://sport.zegmaarmanu.be
     const val PREF_SERVER_TOKEN         = "server_token"         // API token from the web app
+    const val PREF_WATCH_SCREENS        = "watch_screens"        // JSON, see WatchScreens
     const val PREF_THEME                = "theme"                // dark | light | auto
 
     const val NOTIF_CHANNEL_ID = "gps_tracking"

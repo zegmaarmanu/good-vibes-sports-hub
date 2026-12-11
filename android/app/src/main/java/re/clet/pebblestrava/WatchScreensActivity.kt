@@ -1,0 +1,175 @@
+package re.clet.pebblestrava
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.Bundle
+import android.view.MotionEvent
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+
+/**
+ * Settings › Watch-schermen: the pages you see on the watch during a ride.
+ * Per page: a preview of the watch screen (tap a box to choose what it shows)
+ * and the layout. Every change is saved and sent to the watch right away.
+ */
+class WatchScreensActivity : AppCompatActivity() {
+
+    companion object {
+        fun load(c: Context): WatchScreens = WatchScreens.fromJson(
+            c.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE).getString(Constants.PREF_WATCH_SCREENS, null))
+
+        /** Sends the screens to the watch (also done each time the watch app opens). */
+        fun send(c: Context) = PebbleMessenger(c).sendScreens(load(c).toBytes())
+    }
+
+    private lateinit var screens: WatchScreens
+    private lateinit var list: LinearLayout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Ui.apply(this)
+        screens = load(this)
+        val page = Ui.page(this)
+        page.addView(Ui.title(this, "Watch-schermen"))
+        page.addView(Ui.hint(this, "Tijdens een rit wissel je met de onderste knop van scherm. Tik een vak aan om te kiezen wat erin staat. Schermen met route-gegevens verschijnen alleen als je een route volgt."))
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        page.addView(list)
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(Ui.PAPER)
+            addView(page)
+        })
+        render()
+    }
+
+    private fun save(next: WatchScreens) {
+        screens = next
+        getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(Constants.PREF_WATCH_SCREENS, next.toJson()).apply()
+        send(this)
+        render()
+    }
+
+    private fun render() {
+        list.removeAllViews()
+        list.addView(Ui.title(this, "Kleuren op de watch"))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun half(v: View) = v.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = Ui.dp(this@WatchScreensActivity, 6); bottomMargin = Ui.dp(this@WatchScreensActivity, 12)
+            }
+        }
+        row.addView(half(Ui.button(this, "Donker", primary = !screens.light) { save(screens.copy(light = false)) }))
+        row.addView(half(Ui.button(this, "Licht", primary = screens.light) { save(screens.copy(light = true)) }))
+        list.addView(row)
+
+        screens.pages.forEachIndexed { i, p ->
+            list.addView(Ui.spacer(this, 12))
+            list.addView(Ui.title(this, "Scherm ${i + 1}"))
+            list.addView(PagePreview(this, p, screens.light) { box -> pickField(i, box) })
+            list.addView(Ui.button(this, "Indeling: ${WatchScreens.layout(p.layout).name} ›") { pickLayout(i) })
+            if (screens.pages.size > 1) list.addView(Ui.button(this, "Scherm ${i + 1} verwijderen") {
+                save(screens.copy(pages = screens.pages.filterIndexed { k, _ -> k != i }))
+            })
+        }
+        list.addView(Ui.spacer(this, 12))
+        if (screens.pages.size < WatchScreens.MAX_PAGES) list.addView(Ui.button(this, "Scherm toevoegen", primary = true) {
+            save(screens.copy(pages = screens.pages + WatchScreens.Page(5, listOf(1, 4, 5, 7))))
+        })
+        list.addView(Ui.button(this, "Standaard herstellen") {
+            AlertDialog.Builder(this).setMessage("De standaardschermen terugzetten?")
+                .setPositiveButton("Herstellen") { _, _ -> save(WatchScreens.DEFAULT.copy(light = screens.light)) }
+                .setNegativeButton("Annuleren", null).show()
+        })
+        list.addView(Ui.button(this, "Opnieuw naar de watch sturen") {
+            send(this); Toast.makeText(this, "Verstuurd. Open de app op de watch als hij dicht is.", Toast.LENGTH_SHORT).show()
+        })
+    }
+
+    private fun pickField(page: Int, box: Int) {
+        val p = screens.pages[page]
+        val names = WatchScreens.FIELDS.map { it.name + if (it.needsRoute) "  (route)" else "" }.toTypedArray()
+        val current = WatchScreens.FIELDS.indexOfFirst { it.id == p.fields.getOrElse(box) { 0 } }
+        AlertDialog.Builder(this).setTitle("Vak ${box + 1}")
+            .setSingleChoiceItems(names, current) { d, which ->
+                val f = p.fields.toMutableList().also { while (it.size < WatchScreens.CELLS) it.add(0) }
+                f[box] = WatchScreens.FIELDS[which].id
+                save(screens.withPage(page, p.copy(fields = f)))
+                d.dismiss()
+            }.show()
+    }
+
+    private fun pickLayout(page: Int) {
+        val p = screens.pages[page]
+        val names = WatchScreens.LAYOUTS.map { it.name }.toTypedArray()
+        val current = WatchScreens.LAYOUTS.indexOfFirst { it.id == p.layout }
+        AlertDialog.Builder(this).setTitle("Indeling")
+            .setSingleChoiceItems(names, current) { d, which ->
+                save(screens.withPage(page, p.copy(layout = WatchScreens.LAYOUTS[which].id)))
+                d.dismiss()
+            }.show()
+    }
+
+    /** The watch screen drawn at phone size; tap a box to change it. */
+    @SuppressLint("ViewConstructor")
+    private class PagePreview(c: Context, val page: WatchScreens.Page, val light: Boolean,
+                              val onBox: (Int) -> Unit) : View(c) {
+        private val bg = if (light) Color.WHITE else Color.BLACK
+        private val fg = if (light) Color.BLACK else Color.WHITE
+        private val dim = if (light) Color.DKGRAY else Color.LTGRAY
+        private val boxes = WatchScreens.layout(page.layout).boxes
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val wPx = Ui.dp(c, 220)
+        private val hPx = wPx * 228 / 200
+
+        init {
+            layoutParams = LinearLayout.LayoutParams(wPx, hPx).apply { bottomMargin = Ui.dp(c, 12) }
+            contentDescription = "Voorbeeld van het scherm"
+            isClickable = true
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val s = width / 200f
+            p.style = Paint.Style.FILL; p.color = bg
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
+            boxes.forEachIndexed { i, b ->
+                val r = RectF(b[0] * s, b[1] * s, (b[0] + b[2]) * s, (b[1] + b[3]) * s)
+                val f = WatchScreens.field(page.fields.getOrElse(i) { 0 })
+                if (f.id == 11) { p.color = Ui.LIME; p.style = Paint.Style.STROKE; p.strokeWidth = 5 * s
+                    canvas.drawLine(r.centerX() - 10 * s, r.bottom - 8 * s, r.centerX() + 14 * s, r.top + 10 * s, p) }
+                p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * s; p.color = dim
+                canvas.drawRect(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1, p)
+                p.style = Paint.Style.FILL
+                p.color = if (f.id == 0) dim else fg
+                p.isFakeBoldText = true
+                p.textAlign = Paint.Align.CENTER
+                p.textSize = 14 * s
+                canvas.drawText(f.name, r.centerX(), r.centerY() + 5 * s, p)
+                p.textSize = 10 * s; p.color = dim; p.textAlign = Paint.Align.LEFT
+                canvas.drawText("${i + 1}", r.left + 5 * s, r.top + 13 * s, p)
+            }
+            p.color = dim; p.textSize = 11 * s; p.textAlign = Paint.Align.LEFT; p.isFakeBoldText = false
+            canvas.drawText("HRM ✓  GPS ✓", 4 * s, 221 * s, p)
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            if (e.action == MotionEvent.ACTION_UP) {
+                val s = width / 200f
+                val x = e.x / s; val y = e.y / s
+                val i = boxes.indexOfFirst { x >= it[0] && x < it[0] + it[2] && y >= it[1] && y < it[1] + it[3] }
+                if (i >= 0) { performClick(); onBox(i) }
+            }
+            return true
+        }
+
+        override fun performClick(): Boolean { super.performClick(); return true }
+    }
+}

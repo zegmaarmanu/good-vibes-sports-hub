@@ -10,6 +10,7 @@ import * as V from './views.js';
 import { activityStats, ascentOf, hrPerPoint, hrZones, routeLength } from './stats.js';
 import { parseActivityGpx, parseRouteGpx, activityToGpx, routeToGpx, safeFileName } from './gpx.js';
 import { lineChart, barChart } from './charts.js';
+import { PROFILES, NETWORKS, PlanError, planRoute, networkNodes, plannerConfigured } from './planner.js';
 
 export const app = new Hono();
 const SPORT_KEYS = ['cycling', 'running', 'walking'];
@@ -276,6 +277,40 @@ web.post('/routes/import', async (c) => {
   }
   if (!lastId) return c.redirect('/routes?fout=1');
   return c.redirect(files.length === 1 ? `/routes/${lastId}` : '/routes');
+});
+
+// === Route planner ===
+
+web.get('/plannen', (c) => c.html(V.planPage({ configured: plannerConfigured(), profiles: PROFILES, networks: NETWORKS, csrf: csrf(c) })));
+
+web.get('/plannen/knooppunten', async (c) => {
+  const q = c.req.query();
+  try {
+    return c.json(await networkNodes({ net: q.net, south: q.s, west: q.w, north: q.n, east: q.e }));
+  } catch (e) {
+    return c.json({ error: e instanceof PlanError ? e.message : 'Knooppunten ophalen lukte niet.' }, e instanceof PlanError ? 400 : 502);
+  }
+});
+
+web.post('/plannen', async (c) => {
+  if (!auth.csrfValid(c, c.req.header('x-csrf'))) return c.json({ error: 'Pagina verlopen, laad ze opnieuw.' }, 403);
+  const b = await c.req.json().catch(() => null);
+  if (!b) return c.json({ error: 'Ongeldige aanvraag.' }, 400);
+  const mode = ['point', 'loop', 'nodes'].includes(b.mode) ? b.mode : 'point';
+  try {
+    const plan = await planRoute({ profile: b.profile, points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed: Number(b.seed) || 0 });
+    const refs = Array.isArray(b.refs) ? b.refs.map((r) => String(r).slice(0, 8)).slice(0, 50) : [];
+    const name = String(b.name || '').trim().slice(0, 120) || (
+      mode === 'nodes' && refs.length ? `Knooppunten ${refs.join('-')}`.slice(0, 120)
+        : mode === 'loop' ? `Rondje ${Math.round(plan.distanceM / 1000)} km (${PROFILES[b.profile]})`
+          : `${PROFILES[b.profile]} ${V.km(plan.distanceM)}`);
+    const [r] = await sql`INSERT INTO routes (name, distance_m, ascent_m, points, source)
+      VALUES (${name}, ${routeLength(plan.points)}, ${ascentOf(plan.points.map((p) => p[2]))}, ${sql.json(plan.points)}, ${'plan-' + mode}) RETURNING id`;
+    return c.json({ id: String(r.id) });
+  } catch (e) {
+    if (!(e instanceof PlanError)) console.error('plan failed', e);
+    return c.json({ error: e instanceof PlanError ? e.message : 'Plannen lukte niet. Probeer het zo opnieuw.' }, e instanceof PlanError ? 400 : 502);
+  }
 });
 
 web.get(`/routes${idParam}`, async (c) => {

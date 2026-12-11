@@ -22,6 +22,21 @@
 #define PERSIST_KEY_GPS_ACCURACY  6
 #define PERSIST_KEY_UNITS         7
 #define PERSIST_KEY_SUBFOLDER     8
+#define PERSIST_KEY_SCREENS       9
+
+// Ride screens: pages of boxes, see "Ride screens" below.
+#define MAX_PAGES 5
+#define CELLS     4
+enum { F_NONE, F_SPEED, F_AVG, F_PACE, F_DIST, F_TIME, F_CLOCK, F_HR, F_TO_END, F_NEXT_TURN, F_COMPASS, F_MAP, F_COUNT };
+enum { L_ONE = 1, L_TWO_ROWS, L_BIG_TWO, L_TWO_BIG, L_GRID, L_THREE_ROWS, L_FOUR_ROWS, L_COUNT };
+typedef struct { uint8_t layout; uint8_t f[CELLS]; } Page;
+static Page s_pages[MAX_PAGES] = {
+  { L_GRID,    { F_SPEED, F_DIST, F_TIME, F_HR } },
+  { L_BIG_TWO, { F_MAP, F_NEXT_TURN, F_TO_END, F_NONE } },
+};
+static int  s_page_n = 2;
+static int  s_page   = 0;
+static bool s_light  = false;
 
 #define SPORT_CYCLING 0
 #define SPORT_RUNNING 1
@@ -44,11 +59,15 @@
 #define NAV_FINISHED  3
 
 // Palette (DESIGN.md): black background, white text, lime accent. Grey only for hints.
-#define C_BG      GColorBlack
-#define C_FG      GColorWhite
-#define C_ACCENT  GColorSpringBud   // lime, #AAFF00
-#define C_DIM     GColorLightGray   // secondary text and button hints
-#define C_FAINT   GColorDarkGray    // disabled
+// Dark (default) or light, set from the phone app. Lime stays lime as a fill (C_LIME,
+// black text on it); as text or line the accent is lime on black and black on white.
+static GColor s_col_bg, s_col_fg, s_col_dim, s_col_faint, s_col_accent;
+#define C_BG      s_col_bg
+#define C_FG      s_col_fg
+#define C_ACCENT  s_col_accent
+#define C_DIM     s_col_dim         // secondary text and button hints
+#define C_FAINT   s_col_faint       // disabled, lines between boxes
+#define C_LIME    GColorSpringBud   // #AAFF00
 
 #define NAV_TURN_WARN_M 60
 #define NAV_MAP_M       250  // metres from the rider to the top of the map
@@ -101,22 +120,8 @@ static TextLayer *s_sel_gps;
 static GFont      s_icon_font_14;
 
 static Window    *s_workout_win;
-static TextLayer *s_wk_time;
-static TextLayer *s_wk_dist;
-static TextLayer *s_wk_speed;
-static TextLayer *s_wk_bpm;
-static TextLayer *s_wk_status;
-static TextLayer *s_wk_up_hint;
-static TextLayer *s_wk_sel_hint;
-static TextLayer *s_wk_back_hint;
 
 // Navigation window (phase 3)
-static Window    *s_nav_win;
-static Layer     *s_nav_map;
-static TextLayer *s_nav_top;
-static TextLayer *s_nav_dist;
-static TextLayer *s_nav_info;
-static TextLayer *s_wk_down_hint;
 
 static int  s_nav_state     = NAV_NONE;
 static int  s_nav_bearing   = 0;     // absolute direction to steer to, degrees from north
@@ -130,75 +135,13 @@ static bool s_compass_on    = false;
 static char s_nav_name[25]  = "";
 static int16_t s_nav_path[NAV_PATH_MAX * 2];   // x east, y north, metres from the rider
 static int  s_nav_path_n    = 0;
-static char s_nav_top_buf[32];
-static char s_nav_dist_buf[20];
-static char s_nav_info_buf[40];
 
 // Persistent display buffers (TextLayer holds pointer, not a copy)
 static char s_sel_sport_buf[16];
 static char s_sel_gps_buf[24];
-static char s_wk_time_buf[16];
-static char s_wk_dist_buf[20];
-static char s_wk_speed_buf[24];
-static char s_wk_bpm_buf[16];
 static char s_wk_status_buf[40];
 
 // === Formatting ===
-
-static void fmt_time(char *buf, size_t n, uint32_t secs) {
-  unsigned long h = secs / 3600;
-  unsigned long m = (secs % 3600) / 60;
-  unsigned long s = secs % 60;
-  if (h > 0) snprintf(buf, n, "%lu:%02lu:%02lu", h, m, s);
-  else        snprintf(buf, n, "%02lu:%02lu", m, s);
-}
-
-static void fmt_dist(char *buf, size_t n, uint32_t m) {
-  if (!s_imperial) {
-    if (m < 1000) {
-      snprintf(buf, n, "%lu m", (unsigned long)m);
-    } else {
-      unsigned long km  = m / 1000;
-      unsigned long dec = (m % 1000) / 10;
-      snprintf(buf, n, "%lu.%02lu km", km, dec);
-    }
-  } else {
-    if (m < 1609) {
-      unsigned long ft = (unsigned long)m * 5000 / 1524;  // m → feet
-      snprintf(buf, n, "%lu ft", ft);
-    } else {
-      unsigned long mi  = m / 1609;
-      unsigned long dec = (m % 1609) * 100 / 1609;
-      snprintf(buf, n, "%lu.%02lu mi", mi, dec);
-    }
-  }
-}
-
-static void fmt_speed(char *buf, size_t n, uint32_t cms, int sport) {
-  if (sport == SPORT_CYCLING) {
-    if (!s_imperial) {
-      if (cms < 10) { snprintf(buf, n, "0.0 km/h"); return; }
-      unsigned long i = (cms * 36) / 1000;
-      unsigned long d = ((cms * 36) % 1000) / 10;
-      snprintf(buf, n, "%lu.%02lu km/h", i, d);
-    } else {
-      if (cms < 10) { snprintf(buf, n, "0.0 mph"); return; }
-      unsigned long i = (cms * 36) / 1609;
-      unsigned long d = ((cms * 36) % 1609) * 100 / 1609;
-      snprintf(buf, n, "%lu.%02lu mph", i, d);
-    }
-  } else {
-    if (!s_imperial) {
-      if (cms < 10) { snprintf(buf, n, "--:-- /km"); return; }
-      unsigned long spk = 100000 / cms;
-      snprintf(buf, n, "%lu:%02lu /km", spk / 60, spk % 60);
-    } else {
-      if (cms < 10) { snprintf(buf, n, "--:-- /mi"); return; }
-      unsigned long spm = 160934 / cms;
-      snprintf(buf, n, "%lu:%02lu /mi", spm / 60, spm % 60);
-    }
-  }
-}
 
 static uint32_t get_elapsed(void) {
   if (s_state == STATE_ACTIVE)
@@ -214,7 +157,8 @@ static void action_cancel(void);
 static void prv_reset_workout_state(void);
 static void prv_upload_done_cb(void *ctx);
 static void start_timer(void);
-static void update_nav_display(void);
+static void prv_next_page(void);
+static void prv_screens_apply(DictionaryIterator *iter);
 static void prv_nav_apply(DictionaryIterator *iter);
 
 // === AppMessage ===
@@ -249,6 +193,7 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
   }
 
   prv_nav_apply(iter);
+  prv_screens_apply(iter);
 
   // Response to our CMD_STATUS request (sent at app launch): restores an
   // in-progress workout that kept running in the background while the app
@@ -406,71 +351,17 @@ static void prv_read_hr(void) {
   }
 }
 
-// === Workout display ===
-
-static void update_workout_display(void) {
-  fmt_time(s_wk_time_buf,   sizeof(s_wk_time_buf),  get_elapsed());
-  fmt_dist(s_wk_dist_buf,   sizeof(s_wk_dist_buf),  s_distance_m);
-  fmt_speed(s_wk_speed_buf, sizeof(s_wk_speed_buf), s_speed_cms, s_sport);
-
-  if (s_hr_bpm > 0) snprintf(s_wk_bpm_buf, sizeof(s_wk_bpm_buf), "%d bpm", s_hr_bpm);
-  else              snprintf(s_wk_bpm_buf, sizeof(s_wk_bpm_buf), "-- bpm");
-
-  // Status row: HRM/GPS icons normally; state messages override when needed.
-  // STATE_DONE: leave s_wk_status_buf as-is (set by inbox handler with result).
-  if (s_state == STATE_UPLOADING) {
-    snprintf(s_wk_status_buf, sizeof(s_wk_status_buf), "Sending GPX email...");
-  } else if (s_state != STATE_DONE) {
-    snprintf(s_wk_status_buf, sizeof(s_wk_status_buf),
-             "HRM %s  GPS %s",
-             s_hr_bpm > 0 ? "\xe2\x9c\x93" : "--",   // ✓ U+2713
-             s_gps_fix    ? "\xe2\x9c\x93" : "--");
-  }
-
-  // Dim elapsed timer when paused — subtle state indicator
-  text_layer_set_text_color(s_wk_time,
-    s_state == STATE_PAUSED ? C_DIM : C_FG);
-
-  // SELECT hint: || when active (will pause), ▶ when paused (will resume)
-  text_layer_set_text(s_wk_sel_hint,
-    s_state == STATE_ACTIVE ? "||" : "\xe2\x96\xb6");
-  text_layer_set_text_color(s_wk_sel_hint,
-    (s_state == STATE_UPLOADING || s_state == STATE_DONE) ? C_FAINT : C_DIM);
-  // Status text: black for done/error result, gray otherwise
-  text_layer_set_text_color(s_wk_status,
-    s_state == STATE_DONE ? C_FG : C_DIM);
-
-  text_layer_set_text(s_wk_time,     s_wk_time_buf);
-  text_layer_set_text(s_wk_dist,     s_wk_dist_buf);
-  text_layer_set_text(s_wk_speed,    s_wk_speed_buf);
-  text_layer_set_text(s_wk_bpm,      s_wk_bpm_buf);
-  text_layer_set_text(s_wk_status,   s_wk_status_buf);
-}
-
-// === Workout tick (1 s via TickTimerService) — minimal redraws for power efficiency ===
-// Only the elapsed time changes every second; dist/speed/status are refreshed
-// by the GPS inbox handler when new data arrives. HR refreshes on its own interval.
+// === Workout tick (1 s) ===
 
 static void prv_tick(struct tm *tick_time, TimeUnits units_changed) {
   if (s_state != STATE_ACTIVE) return;
-
-  // HR: read and send on its interval; redraw only if the value changed.
   s_hr_tick_count++;
   if (s_hr_tick_count >= s_hr_interval_s[s_sport]) {
     s_hr_tick_count = 0;
-    int16_t prev_hr = s_hr_bpm;
     prv_read_hr();
     prv_send_hr();
-    if (s_hr_bpm != prev_hr) {
-      if (s_hr_bpm > 0) snprintf(s_wk_bpm_buf, sizeof(s_wk_bpm_buf), "%d bpm", s_hr_bpm);
-      else              snprintf(s_wk_bpm_buf, sizeof(s_wk_bpm_buf), "-- bpm");
-      text_layer_set_text(s_wk_bpm, s_wk_bpm_buf);
-    }
   }
-
-  // Elapsed time is the only field that changes every second — redraw it alone.
-  fmt_time(s_wk_time_buf, sizeof(s_wk_time_buf), get_elapsed());
-  text_layer_set_text(s_wk_time, s_wk_time_buf);
+  update_workout_display();
 }
 
 static void start_timer(void) {
@@ -525,7 +416,6 @@ static void action_resume(void) {
 }
 
 static void action_stop(void) {
-  if (window_stack_get_top_window() == s_nav_win) window_stack_pop(false);
   s_elapsed_offset = get_elapsed();
   APP_LOG(APP_LOG_LEVEL_INFO, "Stopped: elapsed=%lus dist=%lum", (unsigned long)s_elapsed_offset, (unsigned long)s_distance_m);
   s_state = STATE_UPLOADING;
@@ -555,7 +445,6 @@ static void action_cancel(void) {
   APP_LOG(APP_LOG_LEVEL_INFO, "Workout cancelled");
   vibes_short_pulse();
   s_nav_state = NAV_NONE;
-  if (window_stack_contains_window(s_nav_win)) window_stack_remove(s_nav_win, false);
   window_stack_pop(true);
 }
 
@@ -597,8 +486,7 @@ static void prv_wk_up(ClickRecognizerRef r, void *ctx) {
     action_stop();
   } else {
     s_up_armed = true;
-    snprintf(s_wk_status_buf, sizeof(s_wk_status_buf), "Press UP again to stop");
-    text_layer_set_text(s_wk_status, s_wk_status_buf);
+    update_workout_display();
     s_up_timer = app_timer_register(3000, prv_up_timer_cb, NULL);
   }
 }
@@ -624,10 +512,10 @@ static void prv_wk_back_long(ClickRecognizerRef r, void *ctx) {
   if (s_state == STATE_ACTIVE || s_state == STATE_PAUSED) action_cancel();
 }
 
-// DOWN: switch to the route screen (only when a route is being followed).
+// DOWN: next page of the ride screens.
 static void prv_wk_down(ClickRecognizerRef r, void *ctx) {
-  if (s_nav_state == NAV_NONE || (s_state != STATE_ACTIVE && s_state != STATE_PAUSED)) return;
-  window_stack_push(s_nav_win, false);
+  if (s_state != STATE_ACTIVE && s_state != STATE_PAUSED) return;
+  prv_next_page();
 }
 
 static void prv_wk_click_config(void *ctx) {
@@ -763,147 +651,161 @@ static void prv_select_unload(Window *win) {
   text_layer_destroy(s_sel_dn_hint);
 }
 
-// === Workout window ===
+// === Ride screens ===
+// One window with pages. Each page has a layout (where the boxes are) and a field per
+// box (what it shows). Set up in the phone app; defaults below. DOWN goes to the next page.
 
-static void prv_workout_load(Window *win) {
-  Layer *root   = window_get_root_layer(win);
-  GRect  bounds = layer_get_bounds(root);
-  int    w      = bounds.size.w;
+static Layer *s_cells_root;              // holds the boxes of the current page
+static Layer *s_cell_layers[CELLS];
+static Layer *s_status_layer;            // bottom line: GPS/HRM, pause, messages, page dots
+static int    s_cell_count = 0;
 
-  // Layout (200×228): time(y=14) / dist(y=74) / speed(y=114) / bpm(y=154) / status(y=194)
-  // Text layers span full w so they centre on the 200px screen.
-  // The ▶ hint on the right edge is a separate layer drawn on top.
+static GFont s_num_fonts[7];
+static const char *const NUM_FONT_KEYS[7] = {
+  FONT_KEY_ROBOTO_BOLD_SUBSET_49, FONT_KEY_LECO_42_NUMBERS, FONT_KEY_LECO_38_BOLD_NUMBERS,
+  FONT_KEY_LECO_36_BOLD_NUMBERS, FONT_KEY_LECO_32_BOLD_NUMBERS, FONT_KEY_LECO_28_LIGHT_NUMBERS,
+  FONT_KEY_LECO_20_BOLD_NUMBERS,
+};
 
-  // Elapsed time — large, dims to gray on pause
-  s_wk_time = text_layer_create(GRect(0, 14, w, 56));
-  text_layer_set_text_alignment(s_wk_time, GTextAlignmentCenter);
-  text_layer_set_font(s_wk_time, fonts_get_system_font(FONT_KEY_BITHAM_42_BOLD));
-  text_layer_set_background_color(s_wk_time, GColorClear);
-  text_layer_set_text_color(s_wk_time, C_FG);
-  layer_add_child(root, text_layer_get_layer(s_wk_time));
+static bool prv_field_needs_route(int f) { return f == F_TO_END || f == F_NEXT_TURN || f == F_MAP; }
 
-  // Distance — bumped from GOTHIC_28_BOLD to the larger/heavier BITHAM_30_BLACK for legibility
-  s_wk_dist = text_layer_create(GRect(0, 74, w, 36));
-  text_layer_set_text_alignment(s_wk_dist, GTextAlignmentCenter);
-  text_layer_set_font(s_wk_dist, fonts_get_system_font(FONT_KEY_BITHAM_30_BLACK));
-  text_layer_set_background_color(s_wk_dist, GColorClear);
-  text_layer_set_text_color(s_wk_dist, C_FG);
-  layer_add_child(root, text_layer_get_layer(s_wk_dist));
-
-  // Speed / pace
-  s_wk_speed = text_layer_create(GRect(0, 114, w, 36));
-  text_layer_set_text_alignment(s_wk_speed, GTextAlignmentCenter);
-  text_layer_set_font(s_wk_speed, fonts_get_system_font(FONT_KEY_BITHAM_30_BLACK));
-  text_layer_set_background_color(s_wk_speed, GColorClear);
-  text_layer_set_text_color(s_wk_speed, C_ACCENT);
-  layer_add_child(root, text_layer_get_layer(s_wk_speed));
-
-  // Heart rate
-  s_wk_bpm = text_layer_create(GRect(0, 154, w, 36));
-  text_layer_set_text_alignment(s_wk_bpm, GTextAlignmentCenter);
-  text_layer_set_font(s_wk_bpm, fonts_get_system_font(FONT_KEY_BITHAM_30_BLACK));
-  text_layer_set_background_color(s_wk_bpm, GColorClear);
-  text_layer_set_text_color(s_wk_bpm, C_FG);
-  layer_add_child(root, text_layer_get_layer(s_wk_bpm));
-
-  // HRM ✓  GPS ✓ — small dimmed status row (same style as select screen)
-  s_wk_status = text_layer_create(GRect(0, 194, w, 16));
-  text_layer_set_text_alignment(s_wk_status, GTextAlignmentCenter);
-  text_layer_set_font(s_wk_status, s_icon_font_14);
-  text_layer_set_background_color(s_wk_status, GColorClear);
-  text_layer_set_text_color(s_wk_status, C_DIM);
-  layer_add_child(root, text_layer_get_layer(s_wk_status));
-
-  // UP hint (■ stop) — top-right, aligned with UP button (~y=42), double-press to stop+upload
-  s_wk_up_hint = text_layer_create(GRect(w - 20, 42, 20, 24));
-  text_layer_set_text(s_wk_up_hint, "\xe2\x96\xa0");  // ■ U+25A0
-  text_layer_set_text_alignment(s_wk_up_hint, GTextAlignmentCenter);
-  text_layer_set_font(s_wk_up_hint, s_icon_font_14);
-  text_layer_set_background_color(s_wk_up_hint, GColorClear);
-  text_layer_set_text_color(s_wk_up_hint, C_FAINT);
-  layer_add_child(root, text_layer_get_layer(s_wk_up_hint));
-
-  // SELECT hint (▶/||) — right edge, aligned with SELECT button (~y=101)
-  s_wk_sel_hint = text_layer_create(GRect(w - 20, 101, 20, 24));
-  text_layer_set_text(s_wk_sel_hint, "\xe2\x96\xb6");  // ▶ U+25B6
-  text_layer_set_text_alignment(s_wk_sel_hint, GTextAlignmentCenter);
-  text_layer_set_font(s_wk_sel_hint, s_icon_font_14);
-  text_layer_set_background_color(s_wk_sel_hint, GColorClear);
-  text_layer_set_text_color(s_wk_sel_hint, C_DIM);
-  layer_add_child(root, text_layer_get_layer(s_wk_sel_hint));
-
-  // BACK hint (◀ cancel) — left edge, aligned with BACK button (~y=42), double-press to cancel
-  s_wk_back_hint = text_layer_create(GRect(0, 42, 20, 24));
-  text_layer_set_text(s_wk_back_hint, "\xe2\x97\x80");  // ◀ U+25C0
-  text_layer_set_text_alignment(s_wk_back_hint, GTextAlignmentCenter);
-  text_layer_set_font(s_wk_back_hint, s_icon_font_14);
-  text_layer_set_background_color(s_wk_back_hint, GColorClear);
-  text_layer_set_text_color(s_wk_back_hint, C_FAINT);
-  layer_add_child(root, text_layer_get_layer(s_wk_back_hint));
-
-  // DOWN hint (▼ route) — only shown while a route is followed
-  s_wk_down_hint = text_layer_create(GRect(w - 20, 161, 20, 24));
-  text_layer_set_text(s_wk_down_hint, "\xe2\x96\xbc");  // ▼ U+25BC
-  text_layer_set_text_alignment(s_wk_down_hint, GTextAlignmentCenter);
-  text_layer_set_font(s_wk_down_hint, s_icon_font_14);
-  text_layer_set_background_color(s_wk_down_hint, GColorClear);
-  text_layer_set_text_color(s_wk_down_hint, C_DIM);
-  layer_set_hidden(text_layer_get_layer(s_wk_down_hint), s_nav_state == NAV_NONE);
-  layer_add_child(root, text_layer_get_layer(s_wk_down_hint));
-
-  update_workout_display();
+static bool prv_page_has(int p, int f1, int f2) {
+  for (int i = 0; i < CELLS; i++) if (s_pages[p].f[i] == f1 || s_pages[p].f[i] == f2) return true;
+  return false;
 }
 
-static void prv_workout_unload(Window *win) {
-  text_layer_destroy(s_wk_down_hint);
-  s_wk_down_hint = NULL;
-  text_layer_destroy(s_wk_time);
-  text_layer_destroy(s_wk_dist);
-  text_layer_destroy(s_wk_speed);
-  text_layer_destroy(s_wk_bpm);
-  text_layer_destroy(s_wk_status);
-  text_layer_destroy(s_wk_up_hint);
-  text_layer_destroy(s_wk_sel_hint);
-  text_layer_destroy(s_wk_back_hint);
+static bool prv_page_visible(int p) {
+  if (s_nav_state != NAV_NONE) return true;
+  for (int i = 0; i < CELLS; i++) if (prv_field_needs_route(s_pages[p].f[i])) return false;
+  return true;
 }
 
-
-// === Navigation window (phase 3) ===
-
-static int prv_heading_deg(void) {
-  if (s_compass_deg >= 0) return s_compass_deg;
-  return s_nav_course;   // -1 when unknown
+static int prv_visible_count(void) {
+  int n = 0;
+  for (int p = 0; p < s_page_n; p++) if (prv_page_visible(p)) n++;
+  return n;
 }
 
-static void prv_compass_handler(CompassHeadingData data) {
-  int prev = s_compass_deg;
-  if (data.compass_status >= CompassStatusCalibrating) {
-    // magnetic_heading grows counter-clockwise (north is at +heading on screen, see
-    // tools/compass-test), so the direction the watch top points to is 360 - heading.
-    int mh = (int)TRIGANGLE_TO_DEG(data.magnetic_heading);
-    s_compass_deg = (360 - mh) % 360;
-  } else {
-    s_compass_deg = -1;
+/** Box rectangles for a layout, inside the 200 x 206 area above the status line. */
+static int prv_layout_cells(int layout, GRect *r) {
+  switch (layout) {
+    case L_ONE:
+      r[0] = GRect(0, 0, 200, 206); return 1;
+    case L_TWO_ROWS:
+      r[0] = GRect(0, 0, 200, 103); r[1] = GRect(0, 103, 200, 103); return 2;
+    case L_BIG_TWO:
+      r[0] = GRect(0, 0, 200, 124); r[1] = GRect(0, 124, 100, 82); r[2] = GRect(100, 124, 100, 82); return 3;
+    case L_TWO_BIG:
+      r[0] = GRect(0, 0, 100, 82); r[1] = GRect(100, 0, 100, 82); r[2] = GRect(0, 82, 200, 124); return 3;
+    case L_THREE_ROWS:
+      r[0] = GRect(0, 0, 200, 69); r[1] = GRect(0, 69, 200, 69); r[2] = GRect(0, 138, 200, 68); return 3;
+    case L_FOUR_ROWS:
+      r[0] = GRect(0, 0, 200, 52); r[1] = GRect(0, 52, 200, 51); r[2] = GRect(0, 103, 200, 52); r[3] = GRect(0, 155, 200, 51); return 4;
+    case L_GRID:
+    default:
+      r[0] = GRect(0, 0, 100, 103); r[1] = GRect(100, 0, 100, 103);
+      r[2] = GRect(0, 103, 100, 103); r[3] = GRect(100, 103, 100, 103); return 4;
   }
-  if (s_compass_deg != prev && s_nav_map) layer_mark_dirty(s_nav_map);
 }
 
-static void prv_compass_start(void) {
-  if (s_compass_on) return;
-  compass_service_set_heading_filter(TRIG_MAX_ANGLE / 72);   // 5 degrees
-  compass_service_subscribe(prv_compass_handler);
-  s_compass_on = true;
+// --- numbers without units (the unit goes next to the label) ---
+
+static const char *prv_num_dist(char *buf, size_t n, uint32_t m) {
+  if (!s_imperial) {
+    if (m < 1000) { snprintf(buf, n, "%lu", (unsigned long)m); return "m"; }
+    if (m < 10000) snprintf(buf, n, "%lu.%02lu", (unsigned long)(m / 1000), (unsigned long)((m % 1000) / 10));
+    else           snprintf(buf, n, "%lu.%lu", (unsigned long)(m / 1000), (unsigned long)((m % 1000) / 100));
+    return "km";
+  }
+  if (m < 1609) { snprintf(buf, n, "%lu", (unsigned long)m * 5000 / 1524); return "ft"; }
+  snprintf(buf, n, "%lu.%02lu", (unsigned long)(m / 1609), (unsigned long)((m % 1609) * 100 / 1609));
+  return "mi";
 }
 
-static void prv_compass_stop(void) {
-  if (!s_compass_on) return;
-  compass_service_unsubscribe();
-  s_compass_on = false;
-  s_compass_deg = -1;
+static const char *prv_num_speed(char *buf, size_t n, uint32_t cms) {
+  uint32_t div = s_imperial ? 1609 : 1000;
+  uint32_t v10 = cms * 360 / div;                      // tenths of km/h (or mph)
+  snprintf(buf, n, "%lu.%lu", (unsigned long)(v10 / 10), (unsigned long)(v10 % 10));
+  return s_imperial ? "mph" : "km/h";
 }
 
-// Map: the route piece around the rider, turned so the way you face is up
-// (compass, else GPS course; north-up when neither is known).
+static const char *prv_num_pace(char *buf, size_t n, uint32_t cms) {
+  if (cms < 30) { snprintf(buf, n, "-:--"); }
+  else {
+    unsigned long s = (s_imperial ? 160934UL : 100000UL) / cms;
+    if (s > 5999) s = 5999;
+    snprintf(buf, n, "%lu:%02lu", s / 60, s % 60);
+  }
+  return s_imperial ? "/mi" : "/km";
+}
+
+typedef struct {
+  char        val[16];
+  const char *label;
+  const char *unit;
+  bool        alarm;       // lime box with black text (off route)
+} CellText;
+
+static void prv_field_text(int f, CellText *c) {
+  c->val[0] = 0; c->label = ""; c->unit = ""; c->alarm = false;
+  size_t n = sizeof(c->val);
+  uint32_t el = get_elapsed();
+  switch (f) {
+    case F_SPEED: c->label = "SPEED"; c->unit = prv_num_speed(c->val, n, s_speed_cms); break;
+    case F_AVG:   c->label = "AVG";   c->unit = prv_num_speed(c->val, n, el ? s_distance_m * 100 / el : 0); break;
+    case F_PACE:  c->label = "PACE";  c->unit = prv_num_pace(c->val, n, s_speed_cms); break;
+    case F_DIST:  c->label = "DIST";  c->unit = prv_num_dist(c->val, n, s_distance_m); break;
+    case F_TIME: {
+      c->label = "TIME";
+      unsigned long h = el / 3600, m = (el % 3600) / 60, s = el % 60;
+      if (h) snprintf(c->val, n, "%lu:%02lu:%02lu", h, m, s); else snprintf(c->val, n, "%02lu:%02lu", m, s);
+      break;
+    }
+    case F_CLOCK: {
+      c->label = "CLOCK";
+      time_t now = time(NULL);
+      strftime(c->val, n, clock_is_24h_style() ? "%H:%M" : "%I:%M", localtime(&now));
+      break;
+    }
+    case F_HR:
+      c->label = "HR"; c->unit = "bpm";
+      if (s_hr_bpm > 0) snprintf(c->val, n, "%d", s_hr_bpm); else snprintf(c->val, n, "-");
+      break;
+    case F_TO_END:
+      c->label = "TO END";
+      c->unit = prv_num_dist(c->val, n, (uint32_t)s_nav_dist_end);
+      break;
+    case F_NEXT_TURN:
+      if (s_nav_state == NAV_OFF_ROUTE) {
+        c->label = "BACK"; c->alarm = true;
+        c->unit = prv_num_dist(c->val, n, (uint32_t)s_nav_off_dist);
+      } else if (s_nav_state == NAV_FINISHED) {
+        c->label = "FINISH"; c->unit = prv_num_dist(c->val, n, s_distance_m);
+      } else if (s_nav_dist_turn >= 0) {
+        c->label = s_nav_turn_dir < 0 ? "< LEFT" : "RIGHT >";
+        c->unit = prv_num_dist(c->val, n, (uint32_t)s_nav_dist_turn);
+      } else {
+        c->label = "TO FINISH"; c->unit = prv_num_dist(c->val, n, (uint32_t)s_nav_dist_end);
+      }
+      break;
+    default: break;
+  }
+}
+
+/** Largest number font whose text fits in w x h. */
+static GFont prv_fit_font(const char *txt, int w, int h, GSize *out) {
+  for (int i = 0; i < 7; i++) {
+    GSize sz = graphics_text_layout_get_content_size(txt, s_num_fonts[i], GRect(0, 0, 400, 120),
+                                                     GTextOverflowModeWordWrap, GTextAlignmentLeft);
+    if (sz.w <= w && sz.h <= h) { *out = sz; return s_num_fonts[i]; }
+  }
+  *out = graphics_text_layout_get_content_size(txt, s_num_fonts[6], GRect(0, 0, 400, 120),
+                                               GTextOverflowModeWordWrap, GTextAlignmentLeft);
+  return s_num_fonts[6];
+}
+
+// --- map and compass ---
+
 static GPoint prv_map_pt(int x, int y, GPoint me, int32_t sn, int32_t cs, int px_per_map) {
   int64_t xr = ((int64_t)x * cs - (int64_t)y * sn) / TRIG_MAX_RATIO;
   int64_t yr = ((int64_t)x * sn + (int64_t)y * cs) / TRIG_MAX_RATIO;
@@ -930,45 +832,87 @@ static void prv_fill_poly(GContext *ctx, GPoint *pts, int n, GColor fill, GColor
 #define ROT(cx, cy, rad, ang) (GPoint){ (cx) + sin_lookup(ang) * (rad) / TRIG_MAX_RATIO, \
                                        (cy) - cos_lookup(ang) * (rad) / TRIG_MAX_RATIO }
 
-static void prv_nav_map_update(Layer *layer, GContext *ctx) {
-  if (s_nav_state == NAV_NONE) return;
-  GRect  b  = layer_get_bounds(layer);
-  GPoint me = GPoint(b.size.w / 2, b.size.h * 2 / 3);
+static int prv_heading_deg(void) {
+  if (s_compass_deg >= 0) return s_compass_deg;
+  return s_nav_course;   // -1 when unknown
+}
+
+/** Compass needle: lime (or black on white) to north, outline tail. */
+static void prv_draw_needle(GContext *ctx, GPoint cc, int r, int up) {
+  int32_t na = DEG_TO_TRIGANGLE((360 - up) % 360);
+  GPoint north[] = { ROT(cc.x, cc.y, r, na), ROT(cc.x, cc.y, r / 3, na + TRIG_MAX_ANGLE / 4),
+                     ROT(cc.x, cc.y, r / 3, na - TRIG_MAX_ANGLE / 4) };
+  GPoint south[] = { ROT(cc.x, cc.y, r, na + TRIG_MAX_ANGLE / 2), ROT(cc.x, cc.y, r / 3, na + TRIG_MAX_ANGLE / 4),
+                     ROT(cc.x, cc.y, r / 3, na - TRIG_MAX_ANGLE / 4) };
+  prv_fill_poly(ctx, south, 3, C_BG, C_FG);
+  prv_fill_poly(ctx, north, 3, C_LIME, s_light ? GColorBlack : C_LIME);
+}
+
+static void prv_draw_compass(GContext *ctx, GRect b) {
   int heading = prv_heading_deg();
-  int up      = heading >= 0 ? heading : 0;          // north-up when the direction is unknown
+  GPoint cc = GPoint(b.size.w / 2, b.size.h / 2 + 4);
+  int r = (b.size.w < b.size.h ? b.size.w : b.size.h) / 2 - 8;
+  graphics_context_set_stroke_color(ctx, C_FG);
+  graphics_context_set_stroke_width(ctx, 2);
+  graphics_draw_circle(ctx, cc, r);
+  if (heading < 0) {
+    graphics_context_set_text_color(ctx, C_DIM);
+    graphics_draw_text(ctx, "NO COMPASS", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                       GRect(0, cc.y - 9, b.size.w, 18), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    return;
+  }
+  // N on the ring, needle inside.
+  int32_t na = DEG_TO_TRIGANGLE((360 - heading) % 360);
+  GPoint np = ROT(cc.x, cc.y, r - 12, na);
+  graphics_context_set_text_color(ctx, C_FG);
+  graphics_draw_text(ctx, "N", fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+                     GRect(np.x - 10, np.y - 13, 20, 20), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+  prv_draw_needle(ctx, cc, r - 24, heading);
+  char deg[12];
+  snprintf(deg, sizeof(deg), "%d", heading);
+  graphics_context_set_text_color(ctx, C_DIM);
+  graphics_draw_text(ctx, deg, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                     GRect(4, 2, 40, 16), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+}
+
+// The route piece around the rider, turned so the way you face is up
+// (compass, else GPS course; north-up when neither is known).
+static void prv_draw_map(GContext *ctx, GRect b) {
+  // Top band: route name, OFF ROUTE (lime) or FINISH (inverted).
+  const char *top = s_nav_name[0] ? s_nav_name : "ROUTE";
+  GColor band = C_BG, txt = C_DIM;
+  if (s_nav_state == NAV_OFF_ROUTE) { top = "OFF ROUTE"; band = C_LIME; txt = GColorBlack; }
+  else if (s_nav_state == NAV_FINISHED) { top = "FINISH"; band = C_FG; txt = C_BG; }
+
+  GPoint me = GPoint(b.size.w / 2, 20 + (b.size.h - 20) * 2 / 3);
+  int heading = prv_heading_deg();
+  int up      = heading >= 0 ? heading : 0;
   int32_t ha  = DEG_TO_TRIGANGLE(up);
   int32_t sn  = sin_lookup(ha), cs = cos_lookup(ha);
-  int px      = me.y - 4;
+  int px      = me.y - 24;
 
-  // Route: thick lime line.
-  graphics_context_set_stroke_color(ctx, C_ACCENT);
-  graphics_context_set_stroke_width(ctx, 5);
-  for (int i = 1; i < s_nav_path_n; i++) {
-    GPoint a = prv_map_pt(s_nav_path[2 * i - 2], s_nav_path[2 * i - 1], me, sn, cs, px);
-    GPoint c = prv_map_pt(s_nav_path[2 * i],     s_nav_path[2 * i + 1], me, sn, cs, px);
-    graphics_draw_line(ctx, a, c);
+  // Route: thick lime line on a black casing (readable on white too).
+  for (int pass = 0; pass < 2; pass++) {
+    graphics_context_set_stroke_color(ctx, pass ? C_LIME : GColorBlack);
+    graphics_context_set_stroke_width(ctx, pass ? 5 : (s_light ? 9 : 5));
+    for (int i = 1; i < s_nav_path_n; i++) {
+      GPoint a = prv_map_pt(s_nav_path[2 * i - 2], s_nav_path[2 * i - 1], me, sn, cs, px);
+      GPoint c = prv_map_pt(s_nav_path[2 * i],     s_nav_path[2 * i + 1], me, sn, cs, px);
+      graphics_draw_line(ctx, a, c);
+    }
   }
-  // Route end: white ring when it is close.
   if (s_nav_path_n >= 2 && s_nav_dist_end < NAV_MAP_M * 2) {
     GPoint e = prv_map_pt(s_nav_path[2 * s_nav_path_n - 2], s_nav_path[2 * s_nav_path_n - 1], me, sn, cs, px);
     graphics_context_set_stroke_color(ctx, C_FG);
     graphics_context_set_stroke_width(ctx, 3);
     graphics_draw_circle(ctx, e, 6);
   }
-
-  // Off route: white chevron pointing back to the route.
   if (s_nav_state == NAV_OFF_ROUTE) {
     int32_t a = DEG_TO_TRIGANGLE((((s_nav_bearing - up) % 360) + 360) % 360);
-    GPoint chev[] = {
-      ROT(me.x, me.y, 36, a),
-      ROT(me.x, me.y, 22, a + TRIG_MAX_ANGLE / 12),
-      ROT(me.x, me.y, 27, a),
-      ROT(me.x, me.y, 22, a - TRIG_MAX_ANGLE / 12),
-    };
+    GPoint chev[] = { ROT(me.x, me.y, 36, a), ROT(me.x, me.y, 22, a + TRIG_MAX_ANGLE / 12),
+                      ROT(me.x, me.y, 27, a), ROT(me.x, me.y, 22, a - TRIG_MAX_ANGLE / 12) };
     prv_fill_poly(ctx, chev, 4, C_FG, C_BG);
   }
-
-  // Rider: white triangle pointing the way you face; a dot when the direction is unknown.
   if (heading >= 0) {
     GPoint tri[] = { GPoint(me.x, me.y - 11), GPoint(me.x + 8, me.y + 8),
                      GPoint(me.x, me.y + 4),  GPoint(me.x - 8, me.y + 8) };
@@ -980,61 +924,222 @@ static void prv_nav_map_update(Layer *layer, GContext *ctx) {
     graphics_fill_circle(ctx, me, 6);
   }
 
-  // Small compass, top right: lime needle to north, white tail.
-  GPoint  cc = GPoint(b.size.w - 22, 18);
-  int32_t na = DEG_TO_TRIGANGLE((360 - up) % 360);
+  // Small compass, top right under the band.
+  GPoint cc = GPoint(b.size.w - 18, 38);
   graphics_context_set_fill_color(ctx, C_BG);
-  graphics_fill_circle(ctx, cc, 15);
+  graphics_fill_circle(ctx, cc, 14);
   graphics_context_set_stroke_color(ctx, C_FG);
   graphics_context_set_stroke_width(ctx, 1);
-  graphics_draw_circle(ctx, cc, 15);
-  GPoint north[] = { ROT(cc.x, cc.y, 12, na), ROT(cc.x, cc.y, 4, na + TRIG_MAX_ANGLE / 4),
-                     ROT(cc.x, cc.y, 4, na - TRIG_MAX_ANGLE / 4) };
-  GPoint south[] = { ROT(cc.x, cc.y, 12, na + TRIG_MAX_ANGLE / 2), ROT(cc.x, cc.y, 4, na + TRIG_MAX_ANGLE / 4),
-                     ROT(cc.x, cc.y, 4, na - TRIG_MAX_ANGLE / 4) };
-  prv_fill_poly(ctx, south, 3, C_FG, C_FG);
-  prv_fill_poly(ctx, north, 3, C_ACCENT, C_ACCENT);
+  graphics_draw_circle(ctx, cc, 14);
+  prv_draw_needle(ctx, cc, 11, up);
+
+  graphics_context_set_fill_color(ctx, band);
+  graphics_fill_rect(ctx, GRect(0, 0, b.size.w, 20), 0, GCornerNone);
+  graphics_context_set_text_color(ctx, txt);
+  graphics_draw_text(ctx, top, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD), GRect(4, 1, b.size.w - 8, 18),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
 }
 #undef ROT
 
-static void update_nav_display(void) {
-  if (!s_nav_top) return;
+// --- one box ---
 
-  if (s_nav_state == NAV_OFF_ROUTE) {
-    snprintf(s_nav_top_buf, sizeof(s_nav_top_buf), "OFF ROUTE");
-    text_layer_set_background_color(s_nav_top, C_ACCENT);
-    text_layer_set_text_color(s_nav_top, C_BG);
-  } else if (s_nav_state == NAV_FINISHED) {
-    snprintf(s_nav_top_buf, sizeof(s_nav_top_buf), "FINISH");
-    text_layer_set_background_color(s_nav_top, C_FG);
-    text_layer_set_text_color(s_nav_top, C_BG);
-  } else {
-    snprintf(s_nav_top_buf, sizeof(s_nav_top_buf), "%s", s_nav_name[0] ? s_nav_name : "ROUTE");
-    text_layer_set_background_color(s_nav_top, C_BG);
-    text_layer_set_text_color(s_nav_top, C_DIM);
-  }
-  text_layer_set_text(s_nav_top, s_nav_top_buf);
+static void prv_cell_update(Layer *layer, GContext *ctx) {
+  int idx = *(int *)layer_get_data(layer);
+  GRect b = layer_get_bounds(layer);
+  int f = s_pages[s_page].f[idx];
 
-  char end_buf[16];
-  fmt_dist(end_buf, sizeof(end_buf), (uint32_t)s_nav_dist_end);
-  if (s_nav_state == NAV_OFF_ROUTE) {
-    fmt_dist(s_nav_dist_buf, sizeof(s_nav_dist_buf), (uint32_t)s_nav_off_dist);
-    snprintf(s_nav_info_buf, sizeof(s_nav_info_buf), "back to route");
-  } else if (s_nav_state == NAV_FINISHED) {
-    fmt_dist(s_nav_dist_buf, sizeof(s_nav_dist_buf), s_distance_m);
-    snprintf(s_nav_info_buf, sizeof(s_nav_info_buf), "route done");
-  } else if (s_nav_dist_turn >= 0) {
-    fmt_dist(s_nav_dist_buf, sizeof(s_nav_dist_buf), (uint32_t)s_nav_dist_turn);
-    snprintf(s_nav_info_buf, sizeof(s_nav_info_buf), "%s  \xc2\xb7  %s left",
-             s_nav_turn_dir < 0 ? "turn LEFT" : "turn RIGHT", end_buf);
-  } else {
-    fmt_dist(s_nav_dist_buf, sizeof(s_nav_dist_buf), (uint32_t)s_nav_dist_end);
-    snprintf(s_nav_info_buf, sizeof(s_nav_info_buf), "to finish");
+  if (f == F_MAP)          prv_draw_map(ctx, b);
+  else if (f == F_COMPASS) prv_draw_compass(ctx, b);
+  else if (f != F_NONE) {
+    CellText c;
+    prv_field_text(f, &c);
+    GColor fg = C_FG, dim = C_DIM;
+    if (c.alarm) {
+      graphics_context_set_fill_color(ctx, C_LIME);
+      graphics_fill_rect(ctx, b, 0, GCornerNone);
+      fg = GColorBlack; dim = GColorBlack;
+    }
+    char label[24];
+    snprintf(label, sizeof(label), c.unit[0] ? "%s %s" : "%s", c.label, c.unit);
+    GSize sz;
+    if (b.size.h < 60) {
+      // Row: label left, number right.
+      graphics_context_set_text_color(ctx, dim);
+      graphics_draw_text(ctx, label, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                         GRect(6, b.size.h / 2 - 10, 80, 18), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+      GFont font = prv_fit_font(c.val, b.size.w - 92, b.size.h - 2, &sz);
+      graphics_context_set_text_color(ctx, fg);
+      graphics_draw_text(ctx, c.val, font, GRect(b.size.w - 6 - sz.w, (b.size.h - sz.h) / 2 - 2, sz.w + 2, sz.h + 4),
+                         GTextOverflowModeFill, GTextAlignmentRight, NULL);
+    } else {
+      // Box: label top left, number centred below it.
+      graphics_context_set_text_color(ctx, dim);
+      graphics_draw_text(ctx, label, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                         GRect(6, 2, b.size.w - 12, 18), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+      GFont font = prv_fit_font(c.val, b.size.w - 8, b.size.h - 20, &sz);
+      graphics_context_set_text_color(ctx, fg);
+      int top = 18 + (b.size.h - 18 - sz.h) / 2 - 2;
+      graphics_draw_text(ctx, c.val, font, GRect((b.size.w - sz.w) / 2, top, sz.w + 2, sz.h + 4),
+                         GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    }
   }
-  text_layer_set_text(s_nav_dist, s_nav_dist_buf);
-  text_layer_set_text(s_nav_info, s_nav_info_buf);
-  text_layer_set_text_color(s_nav_dist, s_nav_state == NAV_OFF_ROUTE ? C_ACCENT : C_FG);
-  layer_mark_dirty(s_nav_map);
+
+  // Thin lines between boxes.
+  GRect fr = layer_get_frame(layer);
+  graphics_context_set_stroke_color(ctx, C_FAINT);
+  graphics_context_set_stroke_width(ctx, 1);
+  if (fr.origin.x + fr.size.w < 200) graphics_draw_line(ctx, GPoint(b.size.w - 1, 0), GPoint(b.size.w - 1, b.size.h - 1));
+  if (fr.origin.y + fr.size.h < 206) graphics_draw_line(ctx, GPoint(0, b.size.h - 1), GPoint(b.size.w - 1, b.size.h - 1));
+}
+
+// --- status line ---
+
+static void prv_status_update(Layer *layer, GContext *ctx) {
+  GRect b = layer_get_bounds(layer);
+  GFont font = s_icon_font_14;
+  const char *msg = NULL;
+  char buf[40];
+  bool band = false;
+
+  if (s_state == STATE_UPLOADING || s_state == STATE_DONE) msg = s_wk_status_buf;
+  else if (s_up_armed) { msg = "Press UP again to stop"; band = true; }
+  else if (s_state == STATE_PAUSED) { msg = "PAUSED  \xe2\x96\xb6"; band = true; }
+  else {
+    snprintf(buf, sizeof(buf), "HRM %s  GPS %s",
+             s_hr_bpm > 0 ? "\xe2\x9c\x93" : "--", s_gps_fix ? "\xe2\x9c\x93" : "--");
+    msg = buf;
+  }
+  if (band) {
+    graphics_context_set_fill_color(ctx, C_LIME);
+    graphics_fill_rect(ctx, b, 0, GCornerNone);
+  }
+  graphics_context_set_text_color(ctx, band ? GColorBlack : (s_state == STATE_DONE ? C_FG : C_DIM));
+  graphics_draw_text(ctx, msg, font, GRect(4, 2, b.size.w - 40, 18), GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentLeft, NULL);
+
+  // Page dots, right.
+  int total = prv_visible_count(), cur = 0, k = 0;
+  for (int p = 0; p < s_page_n; p++) if (prv_page_visible(p)) { if (p == s_page) cur = k; k++; }
+  if (total > 1) {
+    for (int i = 0; i < total; i++) {
+      GPoint d = GPoint(b.size.w - 8 - (total - 1 - i) * 9, b.size.h / 2);
+      graphics_context_set_fill_color(ctx, band ? GColorBlack : (i == cur ? C_FG : C_FAINT));
+      if (i == cur) graphics_fill_circle(ctx, d, 3); else graphics_fill_circle(ctx, d, 2);
+    }
+  }
+}
+
+// --- building a page ---
+
+static void prv_compass_handler(CompassHeadingData data) {
+  int prev = s_compass_deg;
+  if (data.compass_status >= CompassStatusCalibrating) {
+    // magnetic_heading grows counter-clockwise (north is at +heading on screen, see
+    // tools/compass-test), so the direction the watch top points to is 360 - heading.
+    int mh = (int)TRIGANGLE_TO_DEG(data.magnetic_heading);
+    s_compass_deg = (360 - mh) % 360;
+  } else {
+    s_compass_deg = -1;
+  }
+  if (s_compass_deg != prev && s_cells_root) layer_mark_dirty(s_cells_root);
+}
+
+static void prv_compass_start(void) {
+  if (s_compass_on) return;
+  compass_service_set_heading_filter(TRIG_MAX_ANGLE / 72);   // 5 degrees
+  compass_service_subscribe(prv_compass_handler);
+  s_compass_on = true;
+}
+
+static void prv_compass_stop(void) {
+  if (!s_compass_on) return;
+  compass_service_unsubscribe();
+  s_compass_on = false;
+  s_compass_deg = -1;
+}
+
+static void prv_build_page(void) {
+  if (!s_cells_root) return;
+  for (int i = 0; i < s_cell_count; i++) layer_destroy(s_cell_layers[i]);
+  s_cell_count = 0;
+  if (!prv_page_visible(s_page) && prv_visible_count() > 0) {
+    for (int p = 0; p < s_page_n; p++) if (prv_page_visible(p)) { s_page = p; break; }
+  }
+  GRect r[CELLS];
+  int n = prv_layout_cells(s_pages[s_page].layout, r);
+  for (int i = 0; i < n; i++) {
+    s_cell_layers[i] = layer_create_with_data(r[i], sizeof(int));
+    *(int *)layer_get_data(s_cell_layers[i]) = i;
+    layer_set_update_proc(s_cell_layers[i], prv_cell_update);
+    layer_add_child(s_cells_root, s_cell_layers[i]);
+  }
+  s_cell_count = n;
+  if (prv_page_has(s_page, F_MAP, F_COMPASS) && window_stack_get_top_window() == s_workout_win) prv_compass_start();
+  else prv_compass_stop();
+  layer_mark_dirty(s_cells_root);
+}
+
+static void prv_goto_page(int p) {
+  if (p == s_page) return;
+  s_page = p;
+  prv_build_page();
+}
+
+static void update_workout_display(void) {
+  if (s_cells_root) layer_mark_dirty(s_cells_root);
+  if (s_status_layer) layer_mark_dirty(s_status_layer);
+}
+
+static void prv_next_page(void) {
+  for (int k = 1; k <= s_page_n; k++) {
+    int p = (s_page + k) % s_page_n;
+    if (prv_page_visible(p)) { prv_goto_page(p); break; }
+  }
+  update_workout_display();
+}
+
+// --- settings from the phone: SCREENS = [version 1, flags, n, (layout, f0..f3) x n] ---
+
+static bool prv_screens_from_bytes(const uint8_t *d, int len) {
+  if (len < 3 || d[0] != 1) return false;
+  int n = d[2];
+  if (n < 1 || n > MAX_PAGES || len < 3 + n * (1 + CELLS)) return false;
+  for (int p = 0; p < n; p++) {
+    const uint8_t *q = d + 3 + p * (1 + CELLS);
+    if (q[0] < 1 || q[0] >= L_COUNT) return false;
+    for (int i = 0; i < CELLS; i++) if (q[1 + i] >= F_COUNT) return false;
+  }
+  s_light  = d[1] & 1;
+  s_page_n = n;
+  for (int p = 0; p < n; p++) {
+    const uint8_t *q = d + 3 + p * (1 + CELLS);
+    s_pages[p].layout = q[0];
+    for (int i = 0; i < CELLS; i++) s_pages[p].f[i] = q[1 + i];
+  }
+  if (s_page >= s_page_n) s_page = 0;
+  return true;
+}
+
+static void prv_apply_theme(void) {
+  s_col_bg     = s_light ? GColorWhite : GColorBlack;
+  s_col_fg     = s_light ? GColorBlack : GColorWhite;
+  s_col_dim    = s_light ? GColorDarkGray : GColorLightGray;
+  s_col_faint  = s_light ? GColorLightGray : GColorDarkGray;
+  s_col_accent = s_light ? GColorBlack : GColorSpringBud;
+  if (s_select_win)  window_set_background_color(s_select_win, C_BG);
+  if (s_workout_win) window_set_background_color(s_workout_win, C_BG);
+}
+
+static void prv_screens_apply(DictionaryIterator *iter) {
+  Tuple *t = dict_find(iter, MESSAGE_KEY_SCREENS);
+  if (!t || t->type != TUPLE_BYTE_ARRAY) return;
+  if (!prv_screens_from_bytes(t->value->data, t->length)) return;
+  persist_write_data(PERSIST_KEY_SCREENS, t->value->data, t->length);
+  prv_apply_theme();
+  prv_build_page();
+  update_workout_display();
+  Window *top = window_stack_get_top_window();
+  if (top) layer_mark_dirty(window_get_root_layer(top));
 }
 
 static void prv_nav_apply(DictionaryIterator *iter) {
@@ -1074,84 +1179,51 @@ static void prv_nav_apply(DictionaryIterator *iter) {
     }
   }
 
-  if (s_wk_down_hint) layer_set_hidden(text_layer_get_layer(s_wk_down_hint), s_nav_state == NAV_NONE);
-  if (s_nav_state == NAV_NONE && window_stack_get_top_window() == s_nav_win) {
-    window_stack_pop(false);
-    return;
+  // Route pages appear or disappear with the route.
+  if ((prev_state == NAV_NONE) != (s_nav_state == NAV_NONE)) prv_build_page();
+  // Off route: jump to a page that shows the way back, if this one does not.
+  if (s_nav_state == NAV_OFF_ROUTE && prev_state != NAV_OFF_ROUTE && !prv_page_has(s_page, F_MAP, F_NEXT_TURN)) {
+    for (int p = 0; p < s_page_n; p++) if (prv_page_has(p, F_MAP, F_NEXT_TURN)) { prv_goto_page(p); break; }
   }
-  if (window_stack_get_top_window() == s_nav_win) update_nav_display();
+  update_workout_display();
 }
 
-static void prv_nav_down(ClickRecognizerRef r, void *ctx) { window_stack_pop(false); }
+// === Workout window ===
 
-static void prv_nav_up(ClickRecognizerRef r, void *ctx) {
-  if (s_state == STATE_UPLOADING || s_state == STATE_DONE) return;
-  if (s_up_armed) {
-    if (s_up_timer) { app_timer_cancel(s_up_timer); s_up_timer = NULL; }
-    s_up_armed = false;
-    action_stop();
-  } else {
-    s_up_armed = true;
-    snprintf(s_nav_info_buf, sizeof(s_nav_info_buf), "Press UP again to stop");
-    text_layer_set_text(s_nav_info, s_nav_info_buf);
-    s_up_timer = app_timer_register(3000, prv_up_timer_cb, NULL);
-  }
-}
-
-static void prv_nav_click_config(void *ctx) {
-  window_single_click_subscribe(BUTTON_ID_DOWN,   prv_nav_down);
-  window_single_click_subscribe(BUTTON_ID_UP,     prv_nav_up);
-  window_single_click_subscribe(BUTTON_ID_SELECT, prv_wk_select);
-  window_single_click_subscribe(BUTTON_ID_BACK,   prv_wk_back);
-  window_long_click_subscribe(BUTTON_ID_BACK, 2000, prv_wk_back_long, NULL);
-}
-
-static void prv_nav_load(Window *win) {
+static void prv_workout_load(Window *win) {
   Layer *root = window_get_root_layer(win);
-  int    w    = layer_get_bounds(root).size.w;
-
-  // 200x228: route name / map / big distance / one line of info.
-  s_nav_map = layer_create(GRect(0, 22, w, 132));
-  layer_set_update_proc(s_nav_map, prv_nav_map_update);
-  layer_add_child(root, s_nav_map);
-
-  s_nav_top = text_layer_create(GRect(0, 0, w, 24));
-  text_layer_set_font(s_nav_top, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD));
-  text_layer_set_text_alignment(s_nav_top, GTextAlignmentCenter);
-  text_layer_set_text_color(s_nav_top, C_DIM);
-  text_layer_set_background_color(s_nav_top, C_BG);
-  layer_add_child(root, text_layer_get_layer(s_nav_top));
-
-  s_nav_dist = text_layer_create(GRect(0, 152, w, 40));
-  text_layer_set_font(s_nav_dist, fonts_get_system_font(FONT_KEY_BITHAM_30_BLACK));
-  text_layer_set_text_alignment(s_nav_dist, GTextAlignmentCenter);
-  text_layer_set_background_color(s_nav_dist, GColorClear);
-  layer_add_child(root, text_layer_get_layer(s_nav_dist));
-
-  s_nav_info = text_layer_create(GRect(0, 194, w, 26));
-  text_layer_set_font(s_nav_info, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD));
-  text_layer_set_text_alignment(s_nav_info, GTextAlignmentCenter);
-  text_layer_set_text_color(s_nav_info, C_DIM);
-  text_layer_set_background_color(s_nav_info, GColorClear);
-  layer_add_child(root, text_layer_get_layer(s_nav_info));
-
-  update_nav_display();
+  s_cells_root = layer_create(GRect(0, 0, 200, 206));
+  layer_add_child(root, s_cells_root);
+  s_status_layer = layer_create(GRect(0, 206, 200, 22));
+  layer_set_update_proc(s_status_layer, prv_status_update);
+  layer_add_child(root, s_status_layer);
+  prv_build_page();
 }
 
-static void prv_nav_appear(Window *win) { prv_compass_start(); update_nav_display(); }
-static void prv_nav_disappear(Window *win) { prv_compass_stop(); }
+static void prv_workout_appear(Window *win) { prv_build_page(); }
+static void prv_workout_disappear(Window *win) { prv_compass_stop(); }
 
-static void prv_nav_unload(Window *win) {
-  text_layer_destroy(s_nav_top);   s_nav_top = NULL;
-  text_layer_destroy(s_nav_dist);  s_nav_dist = NULL;
-  text_layer_destroy(s_nav_info);  s_nav_info = NULL;
-  layer_destroy(s_nav_map);      s_nav_map = NULL;
+static void prv_workout_unload(Window *win) {
+  for (int i = 0; i < s_cell_count; i++) layer_destroy(s_cell_layers[i]);
+  s_cell_count = 0;
+  layer_destroy(s_cells_root);   s_cells_root = NULL;
+  layer_destroy(s_status_layer); s_status_layer = NULL;
 }
 
 // === Init / Deinit ===
 
 static void prv_init(void) {
   s_icon_font_14 = fonts_load_custom_font(resource_get_handle(RESOURCE_ID_FONT_ICONS_14));
+  for (int i = 0; i < 7; i++) s_num_fonts[i] = fonts_get_system_font(NUM_FONT_KEYS[i]);
+  {
+    uint8_t buf[3 + MAX_PAGES * (1 + CELLS)];
+    int len = persist_get_size(PERSIST_KEY_SCREENS);
+    if (len > 0 && len <= (int)sizeof(buf)) {
+      persist_read_data(PERSIST_KEY_SCREENS, buf, len);
+      prv_screens_from_bytes(buf, len);
+    }
+  }
+  prv_apply_theme();
   int iv;
   iv = persist_read_int(PERSIST_KEY_HR_CYCLING);
   if (iv >= 1 && iv <= 30) s_hr_interval_s[SPORT_CYCLING] = iv;
@@ -1176,18 +1248,10 @@ static void prv_init(void) {
   window_set_background_color(s_workout_win, C_BG);
   window_set_click_config_provider(s_workout_win, prv_wk_click_config);
   window_set_window_handlers(s_workout_win, (WindowHandlers){
-    .load   = prv_workout_load,
-    .unload = prv_workout_unload,
-  });
-
-  s_nav_win = window_create();
-  window_set_background_color(s_nav_win, C_BG);
-  window_set_click_config_provider(s_nav_win, prv_nav_click_config);
-  window_set_window_handlers(s_nav_win, (WindowHandlers){
-    .load      = prv_nav_load,
-    .appear    = prv_nav_appear,
-    .disappear = prv_nav_disappear,
-    .unload    = prv_nav_unload,
+    .load      = prv_workout_load,
+    .appear    = prv_workout_appear,
+    .disappear = prv_workout_disappear,
+    .unload    = prv_workout_unload,
   });
 
   app_message_open(512, 512);
@@ -1207,7 +1271,6 @@ static void prv_deinit(void) {
   window_destroy(s_select_win);
   window_destroy(s_workout_win);
   prv_compass_stop();
-  window_destroy(s_nav_win);
   fonts_unload_custom_font(s_icon_font_14);
 }
 

@@ -51,6 +51,13 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   const auth = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
   assert.equal((await req('/api/ping', { headers: auth })).status, 200);
 
+  // Planner page; without ORS key the plan request explains why.
+  assert.match(await (await req('/plannen')).text(), /sleutel van openrouteservice ontbreekt/);
+  const pc = await csrfFrom('/plannen');
+  const pr = await req('/plannen', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf': pc }, body: JSON.stringify({ mode: 'point', profile: 'cycling-regular', points: [[51, 4], [51.1, 4.1]] }) });
+  assert.equal(pr.status, 400); assert.match((await pr.json()).error, /ORS_API_KEY/);
+  assert.equal((await req('/plannen', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf': 'fout' }, body: '{}' })).status, 403);
+
   // The app's WebView logs in with the token and gets the page without the web menu.
   const saved0 = cookie; cookie = '';
   const al = await req('/app-login?next=/routes', { headers: { authorization: `Bearer ${token}` } });

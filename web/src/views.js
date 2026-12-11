@@ -171,7 +171,8 @@ export function routesPage({ list, csrf, error }) {
   return layout({
     title: 'Routes', active: 'routes', body: html`
     <h1>Routes</h1>
-    <p class="muted">Routes die je hier zet, haal je op in de app (Routes › Van sport.zegmaarmanu.be halen) en volg je op de watch.</p>
+    <p><a class="button primary" href="/plannen">Route plannen</a></p>
+    <p class="muted">Plan een route of importeer een GPX. Open de route daarna in de app en tik op <b>Start op de watch</b>.</p>
     <form method="post" action="/routes/import" enctype="multipart/form-data" class="box stack">
       <input type="hidden" name="csrf" value="${csrf}">
       <label>GPX-route importeren <span class="muted small">(Komoot, Strava, RideWithGPS, knooppuntenplanner…)</span>
@@ -194,7 +195,7 @@ export function routePage({ r, chart, geo, csrf }) {
     <div class="stats big">${stat(km(r.distance_m), 'afstand')}${stat(`${Math.round(r.ascent_m)} m`, 'stijgen')}</div>
     ${raw(chart)}
     <div class="actions">
-      ${(requestCtx.getStore() || {}).app ? html`<a class="button primary" href="gvsports://follow?id=${r.id}">Volg op de watch</a>` : ''}
+      ${(requestCtx.getStore() || {}).app ? html`<a class="button primary" href="gvsports://follow?id=${r.id}&amp;start=1">Start op de watch</a>` : ''}
       <a class="button" href="/routes/${r.id}.gpx">GPX downloaden</a>
       <details class="box"><summary>Naam wijzigen of verwijderen</summary>
         <form method="post" action="/routes/${r.id}/naam" class="stack">
@@ -209,6 +210,38 @@ export function routePage({ r, chart, geo, csrf }) {
       </details>
     </div>
     <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/map.js"></script>` });
+}
+
+export function planPage({ configured, profiles, networks, csrf }) {
+  const opt = (o) => Object.entries(o).map(([k, v]) => html`<option value="${k}">${v}</option>`);
+  return layout({
+    title: 'Route plannen', active: 'routes', body: html`
+    <p class="crumb"><a href="/routes">‹ Routes</a></p>
+    <h1>Route plannen</h1>
+    ${configured ? '' : html`<p class="alarm">De routeplanner is nog niet ingesteld: de sleutel van openrouteservice ontbreekt op de server.</p>`}
+    <div id="planner" class="stack" data-csrf="${csrf}">
+      <div class="choices segmented" role="radiogroup" aria-label="Soort">
+        <label><input type="radio" name="mode" value="point" checked><span>Naar een punt</span></label>
+        <label><input type="radio" name="mode" value="loop"><span>Rondje</span></label>
+        <label><input type="radio" name="mode" value="nodes"><span>Knooppunten</span></label>
+      </div>
+      <div class="row2">
+        <label>Soort route<select name="profile">${opt(profiles)}</select></label>
+        <label data-for="loop">Lengte (km)<input name="km" type="number" min="1" max="200" step="1" value="30" inputmode="numeric"></label>
+        <label data-for="nodes">Netwerk<select name="net">${opt(networks)}</select></label>
+      </div>
+      <label class="check"><input type="checkbox" name="fromHere" checked> Vertrek vanaf mijn locatie</label>
+      <label data-for="nodes">Knooppunten na elkaar <span class="muted small">(typ ze, of tik ze aan op de kaart)</span>
+        <input name="refs" placeholder="bv. 12 34 56 12" autocomplete="off"></label>
+      <p class="hint muted small" id="planhint"></p>
+      <div id="planmap" class="map tall"></div>
+      <p class="small"><b id="plansummary"></b> <button type="button" class="linkbtn" id="planclear">Wissen</button></p>
+      <label>Naam <span class="muted small">(mag leeg)</span><input name="name" maxlength="120"></label>
+      <p class="alarm" id="planerror" hidden></p>
+      <button type="button" class="primary" id="plango" ${configured ? '' : 'disabled'}>Plan route</button>
+    </div>
+    <p class="muted small">Routes: openrouteservice. Knooppunten: OpenStreetMap (Overpass).</p>
+    <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/plan.js"></script>` });
 }
 
 export function pairPage({ link, token, csrf }) {

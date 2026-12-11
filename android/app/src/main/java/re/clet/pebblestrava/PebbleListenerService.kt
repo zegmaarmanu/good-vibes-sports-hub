@@ -62,6 +62,7 @@ class PebbleListenerService : BasePebbleListenerService() {
         if (watchappUUID != Constants.APP_UUID) return
         getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putLong(Constants.PREF_LAST_APP_OPENED, System.currentTimeMillis()).apply()
+        WatchScreensActivity.send(this)   // ride screens as set in the app
         try {
             ContextCompat.startForegroundService(this, Intent(this, GpsService::class.java))
             Log.d(TAG, "startForegroundService(GpsService) sent")

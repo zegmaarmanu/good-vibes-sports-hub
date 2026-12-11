@@ -16,6 +16,23 @@ class PebbleMessenger(context: Context) {
     private val sender = DefaultPebbleSender(context)
     private val scope  = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
+    /** Opens the Sports HUB app on the watch. */
+    fun startWatchApp() {
+        scope.launch {
+            val result = sender.startAppOnTheWatch(Constants.APP_UUID)
+            Log.d(TAG, "startWatchApp result=$result")
+        }
+    }
+
+    fun sendScreens(bytes: ByteArray) {
+        scope.launch {
+            val result = sender.sendDataToPebble(Constants.APP_UUID, mapOf(
+                Constants.KEY_SCREENS.toUInt() to PebbleDictionaryItem.Bytes(bytes),
+            ))
+            Log.d(TAG, "sendScreens ${bytes.size} bytes result=$result")
+        }
+    }
+
     fun sendGpsFix(hasFix: Boolean) {
         scope.launch {
             val result = sender.sendDataToPebble(Constants.APP_UUID, mapOf(

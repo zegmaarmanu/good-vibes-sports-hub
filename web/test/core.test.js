@@ -79,3 +79,39 @@ test('charts render and survive flat or empty data', () => {
   assert.equal(String(lineChart({ xs: [0], ys: [1], title: 'x' })), '');
   assert.equal(safeFileName('Één rit: Gent/Brugge'), 'Een_rit_GentBrugge.gpx');
 });
+
+test('planner: openrouteservice request and answer', async () => {
+  const { planRoute, networkNodes, PlanError } = await import('../src/planner.js');
+  delete process.env.ORS_API_KEY;
+  await assert.rejects(planRoute({ profile: 'cycling-regular', points: [[51, 4], [51.1, 4.1]] }), PlanError);
+  process.env.ORS_API_KEY = 'k';
+  let seen;
+  const fake = async (url, init) => {
+    seen = { url, body: JSON.parse(init.body), auth: init.headers.authorization };
+    return new Response(JSON.stringify({ features: [{ geometry: { coordinates: [[4, 51, 10], [4.1, 51.1, 12]] }, properties: { summary: { distance: 13000 } } }] }), { status: 200 });
+  };
+  const r = await planRoute({ profile: 'foot-hiking', points: [[51, 4], [51.1, 4.1]] }, fake);
+  assert.match(seen.url, /\/v2\/directions\/foot-hiking\/geojson$/);
+  assert.deepEqual(seen.body.coordinates, [[4, 51], [4.1, 51.1]]);
+  assert.equal(seen.auth, 'k');
+  assert.deepEqual(r.points, [[51, 4, 10], [51.1, 4.1, 12]]);
+  assert.equal(r.distanceM, 13000);
+  await planRoute({ profile: 'cycling-road', points: [[51, 4]], roundTripKm: 40, seed: 3 }, fake);
+  assert.deepEqual(seen.body.options, { round_trip: { length: 40000, points: 5, seed: 3 } });
+  await assert.rejects(planRoute({ profile: 'nope', points: [[51, 4], [51, 5]] }, fake), /Onbekende/);
+  const bad = async () => new Response(JSON.stringify({ error: { code: 2010, message: 'Could not find point' } }), { status: 404 });
+  await assert.rejects(planRoute({ profile: 'cycling-regular', points: [[51, 4], [51, 5]] }, bad), /Could not find point/);
+
+  // Junctions from Overpass, cached per tile.
+  let calls = 0;
+  const op = async (url, init) => {
+    calls++;
+    assert.match(String(init.body), /rwn_ref/);
+    return new Response(JSON.stringify({ elements: [{ type: 'node', lat: 51.01, lon: 4.02, tags: { rwn_ref: '12' } }, { type: 'node', lat: 51, lon: 4, tags: {} }] }));
+  };
+  const n1 = await networkNodes({ net: 'rwn', south: 51.0, west: 4.0, north: 51.05, east: 4.05 }, op);
+  const n2 = await networkNodes({ net: 'rwn', south: 51.01, west: 4.01, north: 51.04, east: 4.04 }, op);
+  assert.deepEqual(n1, [{ ref: '12', lat: 51.01, lon: 4.02 }]);
+  assert.deepEqual(n2, n1); assert.equal(calls, 1);
+  await assert.rejects(networkNodes({ net: 'rwn', south: 50, west: 3, north: 51, east: 5 }, op), /Zoom/);
+});

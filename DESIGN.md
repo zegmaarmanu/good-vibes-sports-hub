@@ -37,13 +37,16 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 
 ## Watch (Pebble Time 2, 200×228)
 
-- Maximaal **3 waarden** per scherm.
+- **Ritschermen zijn instelbaar** in de app (Instellingen › Watch-schermen): tot 5 schermen, elk met een indeling (1 groot vak, 2 of 3 of 4 rijen, 4 vakken, groot + 2) en per vak een waarde: snelheid, gem. snelheid, tempo, afstand, tijd, klok, hartslag, tot het einde, volgende afslag, kompas of routekaart. Standaard: 4 vakken (snelheid, afstand, tijd, hartslag) en een routescherm (kaart, afslag, tot het einde).
+- In een vak: label + eenheid klein linksboven, het getal zo groot als past (Roboto 49 tot LECO 20). Rijen: label links, getal rechts. Dunne lijnen tussen de vakken.
+- Schermen met route-gegevens verschijnen alleen als je een route volgt. Van de route af: de watch springt naar een scherm met kaart of afslag.
+- Statusregel onderaan: HRM/GPS, of een limoen balk bij pauze en "nog eens UP om te stoppen"; rechts bolletjes voor het aantal schermen.
+- Donker of licht, ook in te stellen bij Watch-schermen.
 - **Knoppen hebben overal dezelfde rol:**
   - SELECT: hoofdactie (start, pauze, verder).
   - UP: stoppen (2× drukken).
-  - DOWN: wisselen tussen statistieken en navigatie.
+  - DOWN: volgend scherm.
   - BACK kort: naar de wijzerplaat, opname loopt door. BACK lang: annuleren.
-- Knophints als kleine pijltjes aan de rand, ter hoogte van de knop.
 - Alarm (van de route af): limoen balk bovenaan met zwarte tekst + trillen, één keer per afwijking.
 - **Navigatiescherm:** kaartje met de route als dikke limoen lijn, jij als wit driehoekje (of een stip als de richting onbekend is). De kijkrichting staat boven (kompas, anders GPS-koers); rechtsboven een klein kompas met een limoen naald naar het noorden. Bovenkant kaart = 250 m vooruit. Daaronder de afstand tot de volgende afslag, groot.
 
@@ -53,6 +56,8 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 - ⚙ Instellingen (native): statuslijst (watch, locatie, batterij, online, route) met ✓ of een actie, Weergave, en "Op deze telefoon": ritten en routes die ook zonder internet werken.
 - Geen internet: een melding met knoppen naar de ritten en routes op de telefoon.
 - Lijsten: één regel per item met datum, sport en de twee belangrijkste cijfers. Tik = openen, lang drukken = verwijderen (met bevestiging).
+
+- **Route plannen** gebeurt op de site (Routes › Route plannen), ook in de app: naar een punt (via extra punten), een rondje van X km of via knooppunten (fiets of wandel), per soort route (fiets, racefiets, MTB, e-bike, wandelen, trektocht). Daarna **Start op de watch**: de app haalt de route op, zet ze klaar en opent de app op de watch.
 
 ## Web (sport.zegmaarmanu.be)
 

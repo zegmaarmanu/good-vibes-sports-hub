@@ -66,7 +66,13 @@ class SettingsActivity : AppCompatActivity() {
         addRow("route", "Route") { startActivity(Intent(this, RoutesActivity::class.java)) }
 
         page.addView(Ui.spacer(this, 24))
-        page.addView(Ui.title(this, "Weergave"))
+        page.addView(Ui.title(this, "Watch"))
+        page.addView(Ui.button(this, "Watch-schermen indelen", primary = true) {
+            startActivity(Intent(this, WatchScreensActivity::class.java))
+        })
+
+        page.addView(Ui.spacer(this, 16))
+        page.addView(Ui.title(this, "Weergave in de app"))
         val current = Ui.theme(this)
         for ((key, label) in Ui.THEMES) {
             page.addView(Ui.button(this, label, primary = key == current) {

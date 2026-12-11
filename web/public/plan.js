@@ -1,0 +1,177 @@
+// Route planner page: pick points or junctions on the map, the server plans the route.
+(function () {
+  var root = document.getElementById('planner');
+  var el = document.getElementById('planmap');
+  if (!root || !el || !window.L) return;
+  var $ = function (sel) { return root.querySelector(sel); };
+  var csrf = root.dataset.csrf;
+  var accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#aaff00';
+
+  var map = L.map(el, { zoomControl: true }).setView([50.85, 4.35], 8);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  }).addTo(map);
+
+  var here = null, hereMarker = null;
+  var picked = [];          // [{lat, lon, ref?}]
+  var nodes = [];           // junctions of the current network in view
+  var nodeLayer = L.layerGroup().addTo(map);
+  var pickLayer = L.layerGroup().addTo(map);
+
+  var mode = function () { return root.querySelector('input[name=mode]:checked').value; };
+  var fromHere = function () { return $('input[name=fromHere]').checked; };
+
+  var HINTS = {
+    point: 'Tik op de kaart waar je naartoe wilt. Tik meer punten om via die punten te gaan.',
+    loop: 'Een rondje van ongeveer die lengte, terug naar het vertrekpunt. Opnieuw plannen geeft een ander rondje.',
+    nodes: 'Zoom in tot je de knooppunten ziet en tik ze aan in de volgorde van je tocht.',
+  };
+
+  function dot(p, fill, label) {
+    var m = L.circleMarker([p.lat, p.lon], { radius: 8, color: '#000', weight: 2, fillColor: fill, fillOpacity: 1 });
+    if (label) m.bindTooltip(label, { permanent: true, direction: 'top', className: 'pin' });
+    return m;
+  }
+
+  function redraw() {
+    pickLayer.clearLayers();
+    var line = [];
+    if (fromHere() && here) line.push([here.lat, here.lon]);
+    picked.forEach(function (p, i) {
+      line.push([p.lat, p.lon]);
+      dot(p, i === picked.length - 1 ? accent : '#fff', p.ref || String(i + 1)).addTo(pickLayer);
+    });
+    if (line.length > 1 && mode() !== 'loop') L.polyline(line, { color: '#000', weight: 3, dashArray: '6 8' }).addTo(pickLayer);
+    var n = picked.length;
+    document.getElementById('plansummary').textContent =
+      mode() === 'loop' ? (start() ? 'Vertrekpunt gekozen.' : 'Kies een vertrekpunt.')
+        : mode() === 'nodes' ? (n ? 'Knooppunten: ' + picked.map(function (p) { return p.ref; }).join(' › ') : 'Nog geen knooppunten gekozen.')
+          : (n ? n + (n === 1 ? ' punt' : ' punten') + ' gekozen.' : 'Nog geen bestemming.');
+  }
+
+  function start() { return fromHere() && here ? here : picked[0]; }
+
+  function showMode() {
+    var m = mode();
+    root.querySelectorAll('[data-for]').forEach(function (x) { x.hidden = x.dataset.for !== m; });
+    document.getElementById('planhint').textContent = HINTS[m];
+    if (m === 'loop' && picked.length > 1) picked = picked.slice(0, 1);
+    if (m !== 'nodes') { nodeLayer.clearLayers(); nodes = []; if (picked.some(function (p) { return p.ref; })) picked = []; }
+    else { if (picked.some(function (p) { return !p.ref; })) picked = []; loadNodes(); }
+    redraw();
+  }
+
+  // --- my location ---
+  function locate() {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      here = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+      if (hereMarker) hereMarker.remove();
+      hereMarker = L.circleMarker([here.lat, here.lon], { radius: 7, color: '#fff', weight: 3, fillColor: '#000', fillOpacity: 1 })
+        .bindTooltip('Jij').addTo(map);
+      if (!picked.length) map.setView([here.lat, here.lon], 14);
+      redraw();
+    }, function () {
+      document.getElementById('planhint').textContent = 'Je locatie is niet beschikbaar. Zet "Vertrek vanaf mijn locatie" uit en tik je vertrekpunt aan.';
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  }
+
+  // --- junctions ---
+  var loadTimer = null;
+  function loadNodes() {
+    clearTimeout(loadTimer);
+    loadTimer = setTimeout(function () {
+      if (mode() !== 'nodes') return;
+      if (map.getZoom() < 12) { nodeLayer.clearLayers(); document.getElementById('planhint').textContent = 'Zoom verder in om de knooppunten te zien.'; return; }
+      var b = map.getBounds();
+      var q = new URLSearchParams({ net: $('select[name=net]').value, s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() });
+      fetch('/plannen/knooppunten?' + q, { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (list) {
+        if (list.error) { document.getElementById('planhint').textContent = list.error; return; }
+        nodes = list;
+        document.getElementById('planhint').textContent = HINTS.nodes;
+        nodeLayer.clearLayers();
+        list.forEach(function (n) {
+          L.circleMarker([n.lat, n.lon], { radius: 11, color: '#000', weight: 2, fillColor: '#fff', fillOpacity: 1 })
+            .bindTooltip(n.ref, { permanent: true, direction: 'center', className: 'node' })
+            .on('click', function () { picked.push({ lat: n.lat, lon: n.lon, ref: n.ref }); syncRefs(); redraw(); })
+            .addTo(nodeLayer);
+        });
+      }).catch(function () { document.getElementById('planhint').textContent = 'Knooppunten ophalen lukte niet.'; });
+    }, 400);
+  }
+  function syncRefs() { $('input[name=refs]').value = picked.map(function (p) { return p.ref; }).join(' '); }
+
+  // Typed numbers: each one is the nearest junction with that number to the previous one.
+  function refsTyped() {
+    var refs = $('input[name=refs]').value.split(/[^0-9A-Za-z]+/).filter(Boolean);
+    var prev = start() || { lat: map.getCenter().lat, lon: map.getCenter().lng };
+    var out = [];
+    refs.forEach(function (ref) {
+      var best = null, bd = Infinity;
+      nodes.forEach(function (n) {
+        if (n.ref !== ref) return;
+        var d = Math.pow(n.lat - prev.lat, 2) + Math.pow((n.lon - prev.lon) * Math.cos(prev.lat * Math.PI / 180), 2);
+        if (d < bd) { bd = d; best = n; }
+      });
+      if (best) { out.push({ lat: best.lat, lon: best.lon, ref: ref }); prev = best; }
+    });
+    picked = out;
+    redraw();
+  }
+
+  map.on('click', function (e) {
+    var m = mode();
+    if (m === 'nodes') return;                      // junctions are picked by tapping them
+    var p = { lat: e.latlng.lat, lon: e.latlng.lng };
+    if (m === 'loop') picked = [p]; else picked.push(p);
+    redraw();
+  });
+  map.on('moveend', function () { if (mode() === 'nodes') loadNodes(); });
+
+  root.querySelectorAll('input[name=mode]').forEach(function (x) { x.addEventListener('change', showMode); });
+  $('input[name=fromHere]').addEventListener('change', function () { if (fromHere()) locate(); redraw(); });
+  $('select[name=profile]').addEventListener('change', function () {
+    $('select[name=net]').value = /^foot/.test(this.value) ? 'rwn' : 'rcn';
+    if (mode() === 'nodes') { picked = []; syncRefs(); loadNodes(); redraw(); }
+  });
+  $('select[name=net]').addEventListener('change', function () { picked = []; syncRefs(); loadNodes(); redraw(); });
+  $('input[name=refs]').addEventListener('change', refsTyped);
+  document.getElementById('planclear').addEventListener('click', function () { picked = []; syncRefs(); redraw(); });
+
+  var seed = 0;
+  document.getElementById('plango').addEventListener('click', function () {
+    var btn = this, err = document.getElementById('planerror');
+    err.hidden = true;
+    var pts = [];
+    if (fromHere()) {
+      if (!here) { err.textContent = 'Je locatie is nog niet bekend. Wacht even of zet "Vertrek vanaf mijn locatie" uit.'; err.hidden = false; return; }
+      pts.push([here.lat, here.lon]);
+    }
+    picked.forEach(function (p) { pts.push([p.lat, p.lon]); });
+    var m = mode();
+    if (m === 'loop' ? pts.length < 1 : pts.length < 2) {
+      err.textContent = m === 'loop' ? 'Kies een vertrekpunt.' : m === 'nodes' ? 'Kies minstens twee knooppunten (of één, vanaf je locatie).' : 'Tik je bestemming aan op de kaart.';
+      err.hidden = false; return;
+    }
+    btn.disabled = true; btn.textContent = 'Bezig met plannen…';
+    fetch('/plannen', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', 'x-csrf': csrf },
+      body: JSON.stringify({
+        mode: m, profile: $('select[name=profile]').value, points: m === 'loop' ? pts.slice(0, 1) : pts,
+        km: Number($('input[name=km]').value), seed: seed++, name: $('input[name=name]').value,
+        refs: picked.map(function (p) { return p.ref; }).filter(Boolean),
+      }),
+    }).then(function (r) { return r.json(); }).then(function (res) {
+      if (res.id) { location.href = '/routes/' + res.id; return; }
+      err.textContent = res.error || 'Plannen lukte niet.'; err.hidden = false;
+      btn.disabled = false; btn.textContent = 'Plan route';
+    }).catch(function () {
+      err.textContent = 'Geen verbinding met de server.'; err.hidden = false;
+      btn.disabled = false; btn.textContent = 'Plan route';
+    });
+  });
+
+  showMode();
+  if (fromHere()) locate();
+})();

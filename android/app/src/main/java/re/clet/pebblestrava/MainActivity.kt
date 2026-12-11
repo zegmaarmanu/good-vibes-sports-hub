@@ -61,9 +61,16 @@ class MainActivity : AppCompatActivity() {
         web = WebView(this).apply {
             settings.javaScriptEnabled = true      // the site's own scripts (map, confirm dialogs)
             settings.domStorageEnabled = true
+            settings.setGeolocationEnabled(true)  // route planner: "vertrek vanaf mijn locatie"
             setBackgroundColor(Ui.PAPER)
             webViewClient = Client()
             webChromeClient = object : WebChromeClient() {
+                override fun onGeolocationPermissionsShowPrompt(origin: String, callback: android.webkit.GeolocationPermissions.Callback) {
+                    val ours = Uri.parse(origin).host == Uri.parse(server.serverUrl).host
+                    val granted = androidx.core.content.ContextCompat.checkSelfPermission(this@MainActivity,
+                        android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    callback.invoke(origin, ours && granted, false)
+                }
                 override fun onShowFileChooser(v: WebView, cb: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
                     fileCallback?.onReceiveValue(null)
                     fileCallback = cb
@@ -220,6 +227,7 @@ class MainActivity : AppCompatActivity() {
             }
             "follow" -> {
                 val id = data.getQueryParameter("id")?.takeIf { it.all(Char::isDigit) } ?: return true
+                val startOnWatch = data.getQueryParameter("start") == "1"
                 Thread {
                     val r = try { server.downloadRoute(id) } catch (_: Exception) { null }
                     Handler(Looper.getMainLooper()).post {
@@ -228,7 +236,10 @@ class MainActivity : AppCompatActivity() {
                         } else {
                             getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE).edit()
                                 .putString(Constants.PREF_ACTIVE_ROUTE, r.id).apply()
-                            Toast.makeText(this, "Je watch volgt nu: ${r.name}", Toast.LENGTH_LONG).show()
+                            if (startOnWatch) PebbleMessenger(this).startWatchApp()
+                            Toast.makeText(this,
+                                if (startOnWatch) "${r.name} staat klaar. Start je rit op de watch." else "Je watch volgt nu: ${r.name}",
+                                Toast.LENGTH_LONG).show()
                         }
                     }
                 }.start()

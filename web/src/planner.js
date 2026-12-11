@@ -1,0 +1,97 @@
+// Route planning: openrouteservice computes the route, the Overpass API (OpenStreetMap)
+// gives the junctions of the walking and cycling node networks (knooppunten).
+// The API key stays on the server (ORS_API_KEY); the phone and browser never see it.
+
+const ORS_URL = (process.env.ORS_URL || 'https://api.openrouteservice.org').replace(/\/$/, '');
+const OVERPASS_URL = process.env.OVERPASS_URL || 'https://overpass-api.de/api/interpreter';
+const UA = 'GoodVibesSportsHUB/1.0 (route planner)';
+
+/** openrouteservice profiles, in the order shown. */
+export const PROFILES = {
+  'cycling-regular': 'Fiets',
+  'cycling-road': 'Racefiets',
+  'cycling-mountain': 'Mountainbike',
+  'cycling-electric': 'E-bike',
+  'foot-walking': 'Wandelen',
+  'foot-hiking': 'Trektocht',
+};
+/** Node networks: rcn = cycling (fietsknooppunten), rwn = walking (wandelknooppunten). */
+export const NETWORKS = { rcn: 'Fietsknooppunten', rwn: 'Wandelknooppunten' };
+
+export const plannerConfigured = () => !!process.env.ORS_API_KEY;
+
+export class PlanError extends Error {}
+
+const validLatLon = (p) => Array.isArray(p) && Number.isFinite(+p[0]) && Number.isFinite(+p[1])
+  && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180;
+
+/**
+ * Plans a route. points: [[lat, lon], ...] (2-50; 1 for a round trip with roundTripKm).
+ * Returns { points: [[lat, lon, ele], ...], distanceM }.
+ */
+export async function planRoute({ profile, points, roundTripKm = 0, seed = 0 }, fetchImpl = fetch) {
+  if (!plannerConfigured()) throw new PlanError('De routeplanner is nog niet ingesteld (ORS_API_KEY ontbreekt).');
+  if (!PROFILES[profile]) throw new PlanError('Onbekende soort route.');
+  if (!Array.isArray(points) || !points.every(validLatLon)) throw new PlanError('Ongeldige punten.');
+  const round = roundTripKm > 0;
+  if (round ? points.length < 1 : points.length < 2) throw new PlanError(round ? 'Kies een vertrekpunt.' : 'Kies minstens een vertrek- en eindpunt.');
+  if (points.length > 50) throw new PlanError('Maximaal 50 punten.');
+  const body = {
+    coordinates: (round ? points.slice(0, 1) : points).map((p) => [+p[1], +p[0]]),
+    elevation: true,
+    instructions: false,
+  };
+  if (round) body.options = { round_trip: { length: Math.min(Math.max(roundTripKm, 1), 200) * 1000, points: 5, seed: seed | 0 } };
+  const res = await fetchImpl(`${ORS_URL}/v2/directions/${profile}/geojson`, {
+    method: 'POST',
+    headers: { authorization: process.env.ORS_API_KEY, 'content-type': 'application/json', accept: 'application/geo+json', 'user-agent': UA },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30000),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const msg = data?.error?.message || data?.error || `HTTP ${res.status}`;
+    throw new PlanError(`De routeplanner gaf een fout: ${typeof msg === 'string' ? msg : JSON.stringify(msg)}`);
+  }
+  const f = data?.features?.[0];
+  const coords = f?.geometry?.coordinates || [];
+  if (coords.length < 2) throw new PlanError('Geen route gevonden tussen die punten.');
+  return {
+    points: coords.map((c) => [c[1], c[0], Number.isFinite(c[2]) ? c[2] : 0]),
+    distanceM: f.properties?.summary?.distance || 0,
+  };
+}
+
+// Junction cache: per 0.1° tile and network, a day long.
+const nodeCache = new Map();
+const DAY = 24 * 3600 * 1000;
+
+/** Junctions of a node network inside a bounding box: [{ ref, lat, lon }]. */
+export async function networkNodes({ net, south, west, north, east }, fetchImpl = fetch) {
+  if (!NETWORKS[net]) throw new PlanError('Onbekend netwerk.');
+  const b = [south, west, north, east].map(Number);
+  if (!b.every(Number.isFinite) || b[0] >= b[2] || b[1] >= b[3]) throw new PlanError('Ongeldig gebied.');
+  if (b[2] - b[0] > 0.4 || b[3] - b[1] > 0.6) throw new PlanError('Zoom verder in om de knooppunten te zien.');
+  // Snap outwards to 0.1° tiles so nearby views share the cache.
+  const s = Math.floor(b[0] * 10) / 10, w = Math.floor(b[1] * 10) / 10;
+  const n = Math.ceil(b[2] * 10) / 10, e = Math.ceil(b[3] * 10) / 10;
+  const key = `${net}:${s},${w},${n},${e}`;
+  const hit = nodeCache.get(key);
+  if (hit && Date.now() - hit.at < DAY) return hit.nodes;
+
+  const q = `[out:json][timeout:25];node["${net}_ref"](${s},${w},${n},${e});out;`;
+  const res = await fetchImpl(OVERPASS_URL, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': UA },
+    body: new URLSearchParams({ data: q }),
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!res.ok) throw new PlanError(`Knooppunten ophalen lukte niet (HTTP ${res.status}). Probeer het zo opnieuw.`);
+  const data = await res.json();
+  const nodes = (data.elements || [])
+    .filter((el) => el.type === 'node' && el.tags?.[`${net}_ref`])
+    .map((el) => ({ ref: String(el.tags[`${net}_ref`]).slice(0, 8), lat: el.lat, lon: el.lon }));
+  if (nodeCache.size > 300) nodeCache.delete(nodeCache.keys().next().value);
+  nodeCache.set(key, { at: Date.now(), nodes });
+  return nodes;
+}
