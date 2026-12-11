@@ -691,10 +691,17 @@ static bool prv_page_has(int p, int f1, int f2) {
   return false;
 }
 
+// Without a route, a page is hidden only when everything on it needs the route.
+static int prv_layout_cells(int layout, GRect *r);
 static bool prv_page_visible(int p) {
   if (s_nav_state != NAV_NONE) return true;
-  for (int i = 0; i < CELLS; i++) if (prv_field_needs_route(s_pages[p].f[i])) return false;
-  return true;
+  GRect r[CELLS];
+  int n = prv_layout_cells(s_pages[p].layout, r);
+  for (int i = 0; i < n; i++) {
+    int f = s_pages[p].f[i];
+    if (f != F_NONE && !prv_field_needs_route(f)) return true;
+  }
+  return false;
 }
 
 static int prv_visible_count(void) {
@@ -790,10 +797,13 @@ static void prv_field_text(int f, CellText *c) {
       break;
     case F_TO_END:
       c->label = "TO END";
+      if (s_nav_state == NAV_NONE) { c->label = "NO ROUTE"; snprintf(c->val, n, "--"); break; }
       c->unit = prv_num_dist(c->val, n, (uint32_t)s_nav_dist_end);
       break;
     case F_NEXT_TURN:
-      if (s_nav_state == NAV_OFF_ROUTE) {
+      if (s_nav_state == NAV_NONE) {
+        c->label = "NO ROUTE"; snprintf(c->val, n, "--");
+      } else if (s_nav_state == NAV_OFF_ROUTE) {
         c->label = "BACK"; c->alarm = true;
         c->unit = prv_num_dist(c->val, n, (uint32_t)s_nav_off_dist);
       } else if (s_nav_state == NAV_FINISHED) {
@@ -950,6 +960,12 @@ static void prv_draw_compass(GContext *ctx, GRect b) {
 // The route piece around the rider, turned so the way you face is up
 // (compass, else GPS course; north-up when neither is known).
 static void prv_draw_map(GContext *ctx, GRect b) {
+  if (s_nav_state == NAV_NONE) {
+    graphics_context_set_text_color(ctx, C_DIM);
+    graphics_draw_text(ctx, "NO ROUTE", fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+                       GRect(0, b.size.h / 2 - 12, b.size.w, 24), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    return;
+  }
   // Top band: route name, OFF ROUTE (lime) or FINISH (inverted).
   const char *top = s_nav_name[0] ? s_nav_name : "ROUTE";
   GColor band = C_BG, txt = C_DIM;
