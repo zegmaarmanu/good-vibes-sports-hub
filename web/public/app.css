@@ -275,3 +275,13 @@ a.cta:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 /* Ride filter: one row of four */
 nav.tabs { flex-wrap: nowrap; }
 nav.tabs a { flex: 1; justify-content: center; padding: 10px 6px; }
+
+/* Phone: the main action sits at the bottom, under the thumb; wide screens: at the top. */
+@media (max-width: 719px) { .desktop-only { display: none !important; } }
+@media (min-width: 720px) { .mobile-only { display: none !important; } }
+.actionbar .button.primary { min-height: 56px; font-size: 18px; }
+@media (max-width: 719px) {
+  /* Fixed, also on a short page; the page gets room so nothing hides behind it. */
+  .actionbar { position: fixed; left: 0; right: 0; bottom: var(--tabbar-h); margin: 0; z-index: 1050; }
+  body:has(.actionbar) main { padding-bottom: calc(96px + var(--tabbar-h)); }
+}

@@ -154,11 +154,11 @@ Een kort BACK na de vraag houdt de rit; na 5 s verdwijnt de vraag vanzelf.
 
 ## Eén volgende stap per scherm (mobile first, 2026-12-11)
 
-Regel: elk scherm toont bovenaan wat je er het vaakst komt doen; zeldzame dingen (GPX importeren, naam wijzigen, verwijderen) staan dichtgeklapt onderaan.
+Regel: de duim zit onderaan. Op de telefoon staat de ene volgende stap vast onderaan het scherm (boven de tabbalk), op een breed scherm bovenaan. Inhoud toont bovenaan wat je er het vaakst komt bekijken; zeldzame dingen (GPX importeren, naam wijzigen, verwijderen) staan dichtgeklapt onderaan.
 
 - **Menu op de telefoon**: tabbalk onderaan (Overzicht, Ritten, Routes, Instellingen, met icoon), zoals de tabs in de Android-app; bovenaan alleen logo en licht/donker. Op een breed scherm blijft het menu bovenaan.
-- **Overzicht**: grote limoen kaart "Route plannen", dan deze week, de laatste 3 ritten, daarna maand, jaar en de grafiek.
-- **Routes**: kaart "Route plannen" bovenaan, dan de lijst, GPX importeren dichtgeklapt onderaan.
+- **Overzicht**: "Route plannen" (telefoon: vaste knop onderaan; breed scherm: grote limoen kaart bovenaan), dan deze week, de laatste 3 ritten, daarna maand, jaar en de grafiek.
+- **Routes**: "Route plannen" vast onderaan (telefoon) of bovenaan (breed scherm), dan de lijst, GPX importeren dichtgeklapt onderaan.
 - **Route (in de app)**: "Start op de watch" staat vast onderaan het scherm. In de browser: uitleg dat dit in de app gebeurt.
 - **Ritten**: filter op één rij van vier; GPX importeren onderaan.
 - **Instellingen**: zolang er geen telefoon gekoppeld is, staat "Telefoon koppelen" bovenaan.
