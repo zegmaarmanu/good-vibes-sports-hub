@@ -352,6 +352,7 @@ class GpsService : Service() {
     private fun handleCmd(action: Int, sportVal: Int) {
         when (action) {
             Constants.CMD_START -> {
+                messenger.sendScreens(WatchScreensActivity.load(this).toBytes())
                 sport        = sportVal
                 // Walking is a slow activity — send GPS to watch every 10 s to save BLE
                 gpsTickLimit = if (sportVal == Constants.SPORT_WALKING) 10 else Constants.GPS_SEND_EVERY
@@ -430,6 +431,7 @@ class GpsService : Service() {
                     speedCms  = lastSpeedCms,
                     hrBpm     = lastHr,
                     hasFix    = lastGpsFix ?: false,
+                    screens   = WatchScreensActivity.load(this).toBytes(),
                 )
                 // The watch app was (re)opened: resend the route name with the next guidance.
                 navNameSent = false

@@ -27,11 +27,6 @@ class PebbleListenerService : BasePebbleListenerService() {
         Log.d(TAG, "onMessageReceived uuid=$watchappUUID keys=${data.keys}")
         if (watchappUUID != Constants.APP_UUID) return ReceiveResult.Ack
 
-        // The watch asks for the ride status right after it starts and can receive
-        // messages: the moment to (re)send the ride screens. Also at the start of a ride.
-        val cmd = getInt(data, Constants.KEY_CMD_ACTION)
-        if (cmd == Constants.CMD_STATUS || cmd == Constants.CMD_START) WatchScreensActivity.send(this)
-
         val intent = Intent(this, GpsService::class.java).apply {
             action = GpsService.ACTION_PEBBLE_DATA
             getInt(data, Constants.KEY_CMD_ACTION)?.let {
@@ -67,7 +62,6 @@ class PebbleListenerService : BasePebbleListenerService() {
         if (watchappUUID != Constants.APP_UUID) return
         getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putLong(Constants.PREF_LAST_APP_OPENED, System.currentTimeMillis()).apply()
-        WatchScreensActivity.send(this)   // ride screens as set in the app
         try {
             ContextCompat.startForegroundService(this, Intent(this, GpsService::class.java))
             Log.d(TAG, "startForegroundService(GpsService) sent")

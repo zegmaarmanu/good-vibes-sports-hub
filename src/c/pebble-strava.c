@@ -1087,7 +1087,12 @@ static void prv_status_update(Layer *layer, GContext *ctx) {
 
   if (s_state == STATE_UPLOADING || s_state == STATE_DONE) msg = s_wk_status_buf;
   else if (s_up_armed) { msg = "Press UP again to stop"; band = true; }
-  else if (s_only_one) { msg = "1 screen - add more in the app"; band = true; }
+  else if (s_only_one) {
+    // Say why there is nothing to switch to: no screens received, or the others need a route.
+    if (s_page_n > 1) snprintf(buf, sizeof(buf), "%d screens, others need a route", s_page_n);
+    else snprintf(buf, sizeof(buf), "1 screen - add more in the app");
+    msg = buf; band = true;
+  }
   else if (s_state == STATE_PAUSED) { msg = "PAUSED  \xe2\x96\xb6"; band = true; }
   else {
     snprintf(buf, sizeof(buf), "HRM %s  GPS %s",

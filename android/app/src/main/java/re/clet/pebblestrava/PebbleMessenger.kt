@@ -76,12 +76,15 @@ class PebbleMessenger(context: Context) {
 
     // Response to CMD_STATUS — lets the watch restore an in-progress workout
     // (started, then left running in the background) when the app reopens.
-    fun sendStatus(state: Int, sport: Int, elapsedS: Int, distanceM: Int, speedCms: Int, hrBpm: Int, hasFix: Boolean) {
+    fun sendStatus(state: Int, sport: Int, elapsedS: Int, distanceM: Int, speedCms: Int, hrBpm: Int, hasFix: Boolean,
+                   screens: ByteArray? = null) {
         scope.launch {
             val dict = mutableMapOf<UInt, PebbleDictionaryItem>(
                 Constants.KEY_STATUS_STATE.toUInt()   to PebbleDictionaryItem.Int8(state.toByte()),
                 Constants.KEY_STATUS_ELAPSED.toUInt() to PebbleDictionaryItem.Int32(elapsedS),
             )
+            // Ride screens travel with the status answer: the watch has just started and listens.
+            if (screens != null) dict[Constants.KEY_SCREENS.toUInt()] = PebbleDictionaryItem.Bytes(screens)
             if (state != Constants.STATUS_NONE) {
                 dict[Constants.KEY_CMD_SPORT.toUInt()]    = PebbleDictionaryItem.Int8(sport.toByte())
                 dict[Constants.KEY_GPS_DISTANCE.toUInt()] = PebbleDictionaryItem.Int32(distanceM)

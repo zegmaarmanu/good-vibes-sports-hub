@@ -27,7 +27,7 @@ class WatchScreensActivity : AppCompatActivity() {
             c.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE).getString(Constants.PREF_WATCH_SCREENS, null))
 
         /** Sends the screens to the watch (also done each time the watch app opens). */
-        fun send(c: Context) = PebbleMessenger(c).sendScreens(load(c).toBytes())
+        fun send(c: Context) = PebbleMessenger(c.applicationContext).sendScreens(load(c).toBytes())
     }
 
     private lateinit var screens: WatchScreens
