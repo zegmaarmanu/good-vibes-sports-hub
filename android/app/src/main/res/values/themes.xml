@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Light, high-contrast theme (see DESIGN.md): black on white, orange accent. -->
-    <style name="Theme.PebbleStrava" parent="Theme.MaterialComponents.Light.NoActionBar">
-        <item name="colorPrimary">#FF5500</item>
-        <item name="colorPrimaryVariant">#CC4400</item>
-        <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="colorSecondary">#000000</item>
-        <item name="android:windowBackground">#FFFFFF</item>
-        <item name="android:statusBarColor">#FFFFFF</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:navigationBarColor">#FFFFFF</item>
+    <!-- Dark, high-contrast theme (see DESIGN.md): white on black, lime accent. -->
+    <style name="Theme.PebbleStrava" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">#AAFF00</item>
+        <item name="colorPrimaryVariant">#88CC00</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorSecondary">#FFFFFF</item>
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">#000000</item>
     </style>
 </resources>

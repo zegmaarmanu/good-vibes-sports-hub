@@ -53,6 +53,9 @@ class Navigator(rawPoints: List<GeoPoint>) {
 
     private var lastSeg = -1
     private var offRoute = false
+    private var lastProgress = 0.0
+    private var lastPx = 0.0
+    private var lastPy = 0.0
 
     init {
         require(rawPoints.size >= 2) { "A route needs at least 2 points" }
@@ -137,6 +140,26 @@ class Navigator(rawPoints: List<GeoPoint>) {
         return (xs[s] + t * (xs[s + 1] - xs[s])) to (ys[s] + t * (ys[s + 1] - ys[s]))
     }
 
+    /**
+     * The piece of route around the last position from [update], for the map on the watch:
+     * points in metres relative to that position (x east, y north), from [behindM] before
+     * to [aheadM] after the current spot on the route. At most [maxPoints] points.
+     */
+    fun localPath(behindM: Double = 120.0, aheadM: Double = 500.0, maxPoints: Int = 40): List<Pair<Int, Int>> {
+        val from = (lastProgress - behindM).coerceAtLeast(0.0)
+        val to = (lastProgress + aheadM).coerceAtMost(totalM)
+        val out = mutableListOf<Pair<Double, Double>>()
+        out.add(pointAtProgress(from))
+        for (i in points.indices) if (cum[i] > from && cum[i] < to) out.add(xs[i] to ys[i])
+        out.add(pointAtProgress(to))
+        // Too many points (a twisty piece): keep every n-th, always the last one.
+        val step = (out.size + maxPoints - 2) / (maxPoints - 1)
+        val kept = if (step <= 1) out else out.filterIndexed { i, _ -> i % step == 0 || i == out.size - 1 }
+        return kept.map { (x, y) ->
+            (x - lastPx).roundToInt().coerceIn(-30000, 30000) to (y - lastPy).roundToInt().coerceIn(-30000, 30000)
+        }
+    }
+
     fun update(lat: Double, lon: Double): Guidance {
         val px = (lon - lon0) * kx
         val py = (lat - lat0) * ky
@@ -160,6 +183,7 @@ class Navigator(rawPoints: List<GeoPoint>) {
 
         offRoute = if (offRoute) dist > BACK_ON_ROUTE_M else dist > OFF_ROUTE_M
         val progress = progressAt(seg, t)
+        lastProgress = progress; lastPx = px; lastPy = py
         val remaining = (totalM - progress).coerceAtLeast(0.0)
 
         val distToLast = hypot(px - xs.last(), py - ys.last())

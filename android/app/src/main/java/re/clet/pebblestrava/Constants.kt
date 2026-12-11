@@ -35,6 +35,7 @@ object Constants {
     const val KEY_NAV_COURSE                        = 10026
     const val KEY_NAV_OFF_DIST                      = 10027
     const val KEY_NAV_ROUTE_NAME                    = 10028
+    const val KEY_NAV_PATH                          = 10029   // bytes: route piece around the rider
 
     // NAV_STATE values (phone -> watch)
     const val NAV_NONE      = 0   // no route active

@@ -448,7 +448,7 @@ class GpsService : Service() {
         if (g.state == lastNavState && navNameSent && navTick < 2) return
         navTick = 0
         lastNavState = g.state
-        messenger.sendNav(g, courseDeg, if (navNameSent) null else routeName)
+        messenger.sendNav(g, courseDeg, if (navNameSent) null else routeName, nav.localPath())
         navNameSent = true
     }
 

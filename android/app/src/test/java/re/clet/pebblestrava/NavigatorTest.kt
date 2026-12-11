@@ -79,6 +79,17 @@ class NavigatorTest {
         assertEquals(100.0, last.distEndM.toDouble(), 15.0)
     }
 
+    @Test fun localPathAroundTheRider() {
+        val nav = Navigator(lRoute())
+        nav.update(p(2.0, 800.0).lat, p(2.0, 800.0).lon)   // 200 m before the turn, 2 m east of the line
+        val path = nav.localPath(behindM = 100.0, aheadM = 500.0)
+        // Starts 100 m behind, goes through the corner (200 m ahead, north) and ends 300 m east of it.
+        assertEquals(-2, path.first().first); assertEquals(-100.0, path.first().second.toDouble(), 2.0)
+        assertTrue("corner in the path: $path", path.any { (x, y) -> x == -2 && Math.abs(y - 200) <= 2 })
+        assertEquals(298.0, path.last().first.toDouble(), 3.0); assertEquals(200.0, path.last().second.toDouble(), 2.0)
+        assertTrue(path.size <= 40)
+    }
+
     @Test fun parsesTrackAndRouteGpx() {
         val trk = """<?xml version="1.0"?><gpx><metadata><name>Rondje &amp; terug</name></metadata>
             <trk><trkseg>

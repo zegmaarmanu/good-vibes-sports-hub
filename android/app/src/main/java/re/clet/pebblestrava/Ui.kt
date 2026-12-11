@@ -11,15 +11,15 @@ import android.widget.TextView
 
 /**
  * Design tokens and small view builders, following DESIGN.md:
- * black on white, one orange accent, big numbers, big tap targets.
+ * white on black, one lime accent, big numbers, big tap targets.
  */
 object Ui {
-    val INK    = Color.parseColor("#000000")
-    val PAPER  = Color.parseColor("#FFFFFF")
-    val MUTED  = Color.parseColor("#5C5C5C")
-    val LINE   = Color.parseColor("#D9D9D9")
-    val ACCENT = Color.parseColor("#FF5500")
-    val ALARM  = Color.parseColor("#D00000")
+    val INK    = Color.parseColor("#FFFFFF")   // text
+    val PAPER  = Color.parseColor("#000000")   // background
+    val MUTED  = Color.parseColor("#A8A8A8")
+    val LINE   = Color.parseColor("#333333")
+    val ACCENT = Color.parseColor("#AAFF00")   // lime
+    val ALARM  = ACCENT                         // only black, white and lime
 
     fun dp(c: Context, v: Int) = (v * c.resources.displayMetrics.density).toInt()
 
@@ -44,14 +44,14 @@ object Ui {
         setPadding(0, 0, 0, dp(c, 16))
     }
 
-    /** Full-width button. primary = orange fill, otherwise black outline. */
+    /** Full-width button. primary = lime fill with black text, otherwise white outline. */
     fun button(c: Context, text: String, primary: Boolean = false, onClick: () -> Unit) = TextView(c).apply {
         this.text = text
         gravity = Gravity.CENTER
         textSize = 18f
         setTypeface(Typeface.DEFAULT, Typeface.BOLD)
         minHeight = dp(c, 60)
-        setTextColor(if (primary) PAPER else INK)
+        setTextColor(if (primary) Color.BLACK else INK)
         background = GradientDrawable().apply {
             cornerRadius = dp(c, 6).toFloat()
             if (primary) setColor(ACCENT) else { setColor(PAPER); setStroke(dp(c, 2), INK) }

@@ -1,6 +1,6 @@
 # Ontwerprichtlijnen — Good Vibes Sports HUB
 
-_Opgesteld 2026-12-11. Geldt voor de watch, de Android-app en sport.zegmaarmanu.be._
+_Opgesteld 2026-12-11, kleuren aangepast op vraag van Manu dezelfde dag (zwart, wit, limoengroen). Geldt voor de watch, de Android-app en sport.zegmaarmanu.be._
 
 Doel: **minimalistisch, hoog contrast, heel bruikbaar en makkelijk in gebruik**, ook tijdens het fietsen, in volle zon en met handschoenen.
 
@@ -8,24 +8,23 @@ Doel: **minimalistisch, hoog contrast, heel bruikbaar en makkelijk in gebruik**,
 
 1. **Eén ding per scherm.** Elk scherm heeft één hoofdactie of één hoofdgegeven. Geen menu's in menu's.
 2. **Cijfers eerst.** Waarden zijn groot en vet; labels zijn klein of weg als de eenheid al zegt wat het is (`24.3 km/h`, `142 bpm`).
-3. **Contrast boven kleur.** Zwart op wit (of wit op zwart in donkere modus). Kleur draagt nooit alleen betekenis.
-4. **Eén accent.** Oranje `#FF5500` voor de hoofdactie en de belangrijkste waarde. Rood `#D00000` enkel voor alarm (van de route af, fout).
+3. **Contrast boven kleur.** Wit op zwart, overal. Kleur draagt nooit alleen betekenis.
+4. **Drie kleuren: zwart, wit, limoengroen.** Limoen `#AAFF00` voor de hoofdactie, de belangrijkste waarde, de route en alarm. Geen rood of oranje; alarm herken je aan een limoen balk plus trillen. Grijs enkel voor hulptekst.
 5. **Groot aantikken.** Tikvlakken minstens 56 px hoog in app en web; knoppen over de volle breedte op de telefoon.
-6. **Rust.** Geen schaduwen, verlopen of decoratie. Dunne lijnen (1 px, grijs `#D9D9D9`) om te scheiden, veel witruimte.
+6. **Rust.** Geen schaduwen, verlopen of decoratie. Dunne lijnen (1 px, donkergrijs `#333333`) om te scheiden, veel ruimte.
 7. **Gewone taal.** Korte woorden, geen jargon. Nederlands in app en web; op de watch korte Engelse of neutrale labels waar ruimte schaars is.
 
 ## Kleuren
 
-| Token | Licht | Donker | Gebruik |
-|---|---|---|---|
-| `ink` | `#000000` | `#FFFFFF` | tekst, cijfers, iconen |
-| `paper` | `#FFFFFF` | `#000000` | achtergrond |
-| `muted` | `#5C5C5C` | `#A3A3A3` | labels, hulptekst |
-| `line` | `#D9D9D9` | `#333333` | scheidingslijnen |
-| `accent` | `#FF5500` | `#FF6A1F` | hoofdactie, kerngegeven |
-| `alarm` | `#D00000` | `#FF4D4D` | van de route af, fout |
+| Token | Waarde | Gebruik |
+|---|---|---|
+| `ink` | `#FFFFFF` | tekst, cijfers, iconen |
+| `paper` | `#000000` | achtergrond |
+| `muted` | `#A8A8A8` | labels, hulptekst |
+| `line` | `#333333` | scheidingslijnen |
+| `accent` | `#AAFF00` | hoofdactie, kerngegeven, route, alarm (tekst erop zwart) |
 
-Watch (64 kleuren): `GColorBlack`, `GColorWhite`, `GColorOrange` (accent), `GColorRed` (alarm), `GColorDarkGray` (labels).
+Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColorSpringBud` (limoen accent), `GColorLightGray` (labels, knophints), `GColorDarkGray` (uitgeschakeld).
 
 ## Typografie
 
@@ -42,7 +41,8 @@ Watch (64 kleuren): `GColorBlack`, `GColorWhite`, `GColorOrange` (accent), `GCol
   - DOWN: wisselen tussen statistieken en navigatie.
   - BACK kort: naar de wijzerplaat, opname loopt door. BACK lang: annuleren.
 - Knophints als kleine pijltjes aan de rand, ter hoogte van de knop.
-- Alarm (van de route af): rode balk bovenaan + trillen, één keer per afwijking.
+- Alarm (van de route af): limoen balk bovenaan met zwarte tekst + trillen, één keer per afwijking.
+- **Navigatiescherm:** kaartje met de route als dikke limoen lijn, jij als wit driehoekje (of een stip als de richting onbekend is). De kijkrichting staat boven (kompas, anders GPS-koers); rechtsboven een klein kompas met een limoen naald naar het noorden. Bovenkant kaart = 250 m vooruit. Daaronder de afstand tot de volgende afslag, groot.
 
 ## Android-app
 
@@ -55,4 +55,4 @@ Watch (64 kleuren): `GColorBlack`, `GColorWhite`, `GColorOrange` (accent), `GCol
 - Bovenaan een eenvoudige navigatie: **Overzicht · Ritten · Routes**.
 - Ritpagina: kaart, daaronder de kerncijfers in een rij, dan grafieken (hoogte, snelheid, hartslag) met dezelfde tijdas.
 - Grafieken: één lijnkleur (`ink`), het accent enkel voor de geselecteerde waarde; hartslagzones als grijstinten met een label.
-- Kaarten: OpenStreetMap, route in `accent` met 4 px dikte.
+- Kaarten: OpenStreetMap in zwart-wit (omgekeerd), route in `accent` met 5 px dikte op een zwarte rand.

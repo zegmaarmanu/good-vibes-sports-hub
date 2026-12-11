@@ -31,7 +31,7 @@ class RidesActivity : AppCompatActivity() {
     private lateinit var emptyView: TextView
     private var rides: List<RideStore.Ride> = emptyList()
 
-    private val orange = Ui.ACCENT
+    private val accent = Ui.ACCENT
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -180,7 +180,7 @@ class RidesActivity : AppCompatActivity() {
             }
             (row.getChildAt(2) as TextView).apply {
                 text = statsText(r)
-                setTextColor(if (r.state == RideStore.STATE_RECORDING) orange else Ui.INK)
+                setTextColor(if (r.state == RideStore.STATE_RECORDING) accent else Ui.INK)
                 textSize = 16f
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, dp(4), 0, 0)
