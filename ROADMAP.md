@@ -19,7 +19,7 @@ Eén app, twee delen:
 
 ## Fases
 
-### Fase 2: ritten bewaren
+### Fase 2: ritten bewaren — gebouwd 2026-12-11, nog te testen op echte toestellen
 - Trackpoints tijdens de rit naar schijf schrijven (nu staan ze enkel in het geheugen tot het stoppen; als Android de app afsluit, is de rit weg).
 - Lijst met alle ritten in de app: datum, sport, afstand, duur, gemiddelde hartslag.
 - Per rit: GPX opnieuw exporteren en delen (Strava, Komoot, bestanden).
@@ -31,7 +31,7 @@ Eén app, twee delen:
   - afstand tot de volgende afslag en tot het einde,
   - trillen bij afwijken van de route (drempel instelbaar, bv. 30 m).
 - Watch: met DOWN wisselen tussen statistieken en navigatie; UP/SELECT houden hun huidige rol.
-- Eerst nagaan: heeft de PT2 een bruikbaar kompas (`compass_service`)? Zo niet, enkel GPS-koers gebruiken (werkt alleen in beweging).
+- Eerst nagaan: heeft de PT2 een bruikbaar kompas (`compass_service`)? Testapp: `tools/compass-test/`. Zo niet, enkel GPS-koers gebruiken (werkt alleen in beweging).
 
 ### Fase 4: route maken
 - Kaart in de app met OpenStreetMap-data.

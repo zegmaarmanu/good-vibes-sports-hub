@@ -19,21 +19,30 @@ Op 2026-12-11 besliste Manu dat dit project samengaat met het cockpitproject "Pe
   - `GpsService` houdt de verstreken actieve tijd zelf bij (starttijd plus pauzes).
 - **Fix GPX-decimaalteken**: lat/lon/ele (en de getallen in `<desc>`) werden met een komma geschreven op toestellen met een Nederlandse of Belgische taalinstelling. Dat maakte de GPX ongeldig. Nu altijd `Locale.US` (`GpsService.kt`).
 - **Leesbaarheid**: licht thema (witte achtergrond, donkere tekst) op beide schermen; afstand, snelheid en hartslag in een groter, vetter lettertype (`BITHAM_30_BLACK`).
+- **Fase 2: ritten bewaren** (nog niet op echte toestellen getest):
+  - `RideStore.kt`: elk GPS-punt en elke hartslag wordt tijdens de rit meteen naar `filesDir/rides/<id>.csv` geschreven. De status (actief of gepauzeerd, verstreken tijd) staat in `<id>.json`.
+  - Sluit Android de app af tijdens een rit, dan herstart `GpsService` (START_STICKY) en gaat de rit verder vanaf schijf. De timer loopt door vanaf de oorspronkelijke start. Is de rit ouder dan 6 uur, dan wordt ze afgesloten als "interrupted" en blijft ze exporteerbaar.
+  - `GpxBuilder.kt`: GPX-opbouw los van de service, zodat ook de rittenlijst ze gebruikt. Namen worden nu XML-veilig gemaakt (`&`, `<`).
+  - `RidesActivity.kt`: knop "My rides" in de app toont alle ritten met datum, sport, afstand, duur en gemiddelde hartslag. Tik = GPX delen (Strava, Komoot, Drive…), lang drukken = verwijderen.
+  - Unit-tests in `android/app/src/test/` (`./gradlew testDebugUnitTest`): opslaan en teruglezen, hervatten na een kill (ook met een half geschreven regel), GPX met punt als decimaalteken onder `nl_BE`.
+- **Kompastest** (`tools/compass-test/`): aparte watchapp "GV Kompastest" die de richting, de ijkstatus en de tijd tot ijken toont. Pijl en berekening getest op de basalt-emulator; de emery-emulator heeft geen kompas.
 - **Bouwomgeving**: watch-app bouwt met `pebble build`; Android-APK bouwt lokaal met `./gradlew assembleDebug` (Android SDK in `~/Android/Sdk`, Java 17 volstaat).
 
 ## Deels gebouwd
 
 - De opnamekant is door Manu op zijn echte watch en telefoon getest en werkt (bevestigd 2026-12-11).
-- De regressietest voor de GPX-kommafix is een losse Java-controle (niet in de repo); er is geen testinfrastructuur in het project.
+- Fase 2 is gebouwd en de unit-tests slagen, maar ze is nog niet getest met een echte rit. Ritten van vóór deze versie staan niet in de lijst (enkel in `Downloads/`).
+- Het kompas van de echte PT2 is nog niet getest: Manu moet de kompastest op zijn watch draaien.
 
 ## Ontbreekt nog om het doel te halen
 
 Zie [ROADMAP.md](ROADMAP.md) voor de volledige fasering. Kort:
 
-1. **Fase 2:** ritten tijdens de rit op schijf bewaren, lijst van ritten, GPX opnieuw exporteren.
-2. **Fase 3:** GPX-route importeren en volgen op de watch (richtingspijl, afstand, trillen bij afwijken), wisselen tussen statistieken en navigatie. Eerst nagaan of het kompas van de PT2 bruikbaar is.
-3. **Fase 4:** route maken op een OSM-kaart met BRouter (online plannen).
-4. **Fase 5:** knooppuntenmodus voor wandelen en fietsen (OSM `rwn_ref`/`rcn_ref`).
+1. **Fase 2 testen:** een echte rit opnemen, de rit in "My rides" terugvinden en de GPX delen.
+2. **Kompastest op de PT2:** werkt het kompas, hoe snel is het geijkt, en klopt het met een telefoonkompas?
+3. **Fase 3:** GPX-route importeren en volgen op de watch (richtingspijl, afstand, trillen bij afwijken), wisselen tussen statistieken en navigatie. De keuze tussen kompas en GPS-koers hangt af van de kompastest.
+4. **Fase 4:** route maken op een OSM-kaart met BRouter (online plannen).
+5. **Fase 5:** knooppuntenmodus voor wandelen en fietsen (OSM `rwn_ref`/`rcn_ref`).
 
 ## Genomen beslissingen
 
@@ -52,6 +61,7 @@ Zie [ROADMAP.md](ROADMAP.md) voor de volledige fasering. Kort:
 ## Onzeker
 
 - Of Core Devices `onAppClosed()` ook roept wanneer de watch de Bluetooth-verbinding verliest, en wat er dan met een lopende workout gebeurt.
-- Of Android bij weinig geheugen het hele proces afsluit; dan zijn de trackpoints in het geheugen weg (ze worden pas bij stoppen naar schijf geschreven).
+- Of het hervatten na een kill in de praktijk werkt: Android moet de service via START_STICKY herstarten, en dat kan op sommige toestellen uren duren. Tot dan is er een gat in de rit (de punten van vóór de kill zijn wel veilig).
+- Na een herstart weet de service de instellingen van de watch (eenheden, GPS-nauwkeurigheid) niet meer. Hij valt terug op 25 m en metrisch tot de watch opnieuw verbindt.
 - Hoe de app zich gedraagt als de watch na een lange pauze opnieuw opent terwijl de telefoon net een GPX aan het opslaan is.
 - Het lettertype `BITHAM_30_BLACK` is getest tot "99.99 km/h"; langere imperiale waarden zijn niet getest.

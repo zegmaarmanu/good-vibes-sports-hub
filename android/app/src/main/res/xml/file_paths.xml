@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- GPX files written just before sharing them from the ride list -->
+    <cache-path name="shared_gpx" path="share/" />
+</paths>

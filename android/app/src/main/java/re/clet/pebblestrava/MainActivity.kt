@@ -60,6 +60,10 @@ class MainActivity : AppCompatActivity() {
             if (allPermissionsGranted()) openAppSettings() else requestPermissions()
         }
 
+        findViewById<Button>(R.id.btn_rides).setOnClickListener {
+            startActivity(Intent(this, RidesActivity::class.java))
+        }
+
         btnBattery.setOnClickListener {
             startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
                 data = Uri.parse("package:$packageName")

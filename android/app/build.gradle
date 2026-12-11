@@ -49,4 +49,7 @@ dependencies {
     implementation 'com.google.android.material:material:1.11.0'
     implementation 'io.rebble.pebblekit2:client:1.0.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'   // real JSONObject for JVM tests
 }

@@ -29,15 +29,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import kotlin.math.*
 
 class GpsService : Service() {
 
-    data class Trackpoint(val lat: Double, val lon: Double, val alt: Double, val time: Long)
-    data class HrSample(val hr: Int, val ts: Long)
-
     private lateinit var locationManager: LocationManager
     private lateinit var messenger: PebbleMessenger
+    private lateinit var store: RideStore
+    private var rideId = 0L        // id of the ride being recorded (0 = none)
+    private var lastHr = 0         // latest HR sample, also outside a ride
     private var gpsStarted    = false
     private var gpsRateActive = false          // true = active recording rate (1s/1m)
     private var lastGpsFix: Boolean? = null    // last fix state sent to watch; null = never sent
@@ -61,6 +60,8 @@ class GpsService : Service() {
         // when the watchapp closes — see onAppClosed() in PebbleListenerService.
         @Volatile var currentWorkoutState: Int = Constants.STATUS_NONE
             private set
+
+        private const val RESUME_MAX_AGE_MS = 6 * 60 * 60 * 1000L   // 6 h
     }
 
     @Volatile private var isUploading = false
@@ -77,8 +78,8 @@ class GpsService : Service() {
         }
     }
 
-    private val trackpoints = mutableListOf<Trackpoint>()
-    private val hrSamples   = mutableListOf<HrSample>()
+    private val trackpoints = mutableListOf<RideStore.Trackpoint>()
+    private val hrSamples   = mutableListOf<RideStore.HrSample>()
 
     private var isActive      = false
     private var sport         = Constants.SPORT_CYCLING
@@ -118,6 +119,7 @@ class GpsService : Service() {
         Log.d(TAG, "onCreate")
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
         messenger = PebbleMessenger(this)
+        store = RideStore(this)
         createNotificationChannel()
         ServiceCompat.startForeground(
             this,
@@ -125,7 +127,48 @@ class GpsService : Service() {
             buildNotification("Waiting for Pebble…"),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0,
         )
+        restoreRide()
         requestCredentials()
+    }
+
+    /**
+     * If Android killed the process mid-ride, START_STICKY restarts this service and we
+     * continue the ride from disk. The timer keeps running from the original start, since
+     * the user kept moving while the app was gone. Rides older than RESUME_MAX_AGE_MS are
+     * closed as "interrupted" instead (still exportable from the ride list).
+     */
+    private fun restoreRide() {
+        val rec = store.findRecording() ?: return
+        val data = store.readData(rec.id)
+        val lastActivity = maxOf(data.points.lastOrNull()?.time ?: 0L, rec.activeStartMs, rec.id)
+        if (System.currentTimeMillis() - lastActivity > RESUME_MAX_AGE_MS ||
+            rec.workoutState == Constants.STATUS_NONE) {
+            Log.w(TAG, "Closing stale ride ${rec.id} as interrupted")
+            store.markInterrupted(rec.id)
+            return
+        }
+        Log.w(TAG, "Resuming ride ${rec.id} after restart (${data.points.size} points)")
+        rideId = rec.id
+        sport = rec.sport
+        gpsTickLimit = if (sport == Constants.SPORT_WALKING) 10 else Constants.GPS_SEND_EVERY
+        trackpoints.clear(); trackpoints.addAll(data.points)
+        hrSamples.clear();   hrSamples.addAll(data.hr)
+        lastHr = data.hr.lastOrNull()?.hr ?: 0
+        totalDistM = distanceOf(data.points)
+        accumulatedElapsedMs = rec.accumulatedElapsedMs
+        activeStartMs = rec.activeStartMs
+        isActive = rec.workoutState == Constants.STATUS_ACTIVE
+        workoutState = rec.workoutState
+        lastLat = Double.NaN
+        lastLon = Double.NaN
+        gpsTick = 0
+        store.reopen(rideId)
+        setGpsRate(isActive)
+        updateNotification(if (isActive) "Recording ${sportWord()}… (resumed)" else "Paused")
+    }
+
+    private fun sportWord() = when (sport) {
+        Constants.SPORT_CYCLING -> "ride"; Constants.SPORT_RUNNING -> "run"; else -> "walk"
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -150,7 +193,14 @@ class GpsService : Service() {
                 handleCmd(cmdAction, sportVal)
             }
             val hr = intent.getIntExtra(EXTRA_HR_BPM, 0)
-            if (hr > 0) hrSamples.add(HrSample(hr, System.currentTimeMillis()))
+            if (hr > 0) {
+                lastHr = hr
+                if (workoutState != Constants.STATUS_NONE) {
+                    val sample = RideStore.HrSample(hr, System.currentTimeMillis())
+                    hrSamples.add(sample)
+                    store.appendHr(sample)
+                }
+            }
 
             val subfolder = intent.getStringExtra(EXTRA_DOWNLOAD_SUBFOLDER)
             if (subfolder != null) prefs().edit().putString(Constants.PREF_DOWNLOAD_SUBFOLDER, subfolder).apply()
@@ -181,6 +231,8 @@ class GpsService : Service() {
     override fun onDestroy() {
         credRetryHandler.removeCallbacks(credRetryRunnable)
         stopGps()
+        // A ride still in progress stays "recording" on disk and resumes on the next start.
+        store.closeWriter()
         messenger.close()
         super.onDestroy()
     }
@@ -254,7 +306,9 @@ class GpsService : Service() {
             }
             lastLat = lat
             lastLon = lon
-            trackpoints.add(Trackpoint(lat, lon, alt, System.currentTimeMillis()))
+            val tp = RideStore.Trackpoint(lat, lon, alt, System.currentTimeMillis())
+            trackpoints.add(tp)
+            store.appendPoint(tp)
 
             lastSpeedCms = (spd * 100).toInt()
 
@@ -290,8 +344,10 @@ class GpsService : Service() {
                 accumulatedElapsedMs = 0L
                 activeStartMs        = System.currentTimeMillis()
                 workoutState = Constants.STATUS_ACTIVE
+                rideId = activeStartMs
+                store.begin(rideId, sport)
                 setGpsRate(true)   // switch to high-rate GPS
-                updateNotification("Recording ${when (sport) { Constants.SPORT_CYCLING -> "ride"; Constants.SPORT_RUNNING -> "run"; else -> "walk" }}…")
+                updateNotification("Recording ${sportWord()}…")
             }
             Constants.CMD_STOP -> {
                 accumulatedElapsedMs = currentElapsedMs()
@@ -300,6 +356,8 @@ class GpsService : Service() {
                 setGpsRate(false)  // back to idle rate
                 updateNotification("Uploading GPX…")
                 if (trackpoints.isEmpty()) {
+                    if (rideId != 0L) store.delete(rideId)
+                    rideId = 0L
                     messenger.sendUploadStatus(Constants.UPLOAD_ERROR, "No GPS data")
                     updateNotification("No GPS data")
                     return
@@ -312,6 +370,7 @@ class GpsService : Service() {
                 workoutState = Constants.STATUS_PAUSED
                 lastLat  = Double.NaN
                 lastLon  = Double.NaN
+                if (rideId != 0L) store.saveState(rideId, workoutState, accumulatedElapsedMs, activeStartMs)
                 setGpsRate(false)  // conserve battery while paused
                 updateNotification("Paused")
             }
@@ -320,8 +379,9 @@ class GpsService : Service() {
                 isActive = true
                 workoutState = Constants.STATUS_ACTIVE
                 gpsTick  = 0
+                if (rideId != 0L) store.saveState(rideId, workoutState, accumulatedElapsedMs, activeStartMs)
                 setGpsRate(true)   // full rate again
-                updateNotification("Recording ${when (sport) { Constants.SPORT_CYCLING -> "ride"; Constants.SPORT_RUNNING -> "run"; else -> "walk" }}…")
+                updateNotification("Recording ${sportWord()}…")
             }
             Constants.CMD_CANCEL -> {
                 isActive = false
@@ -330,6 +390,8 @@ class GpsService : Service() {
                 hrSamples.clear()
                 totalDistM = 0.0
                 accumulatedElapsedMs = 0L
+                if (rideId != 0L) store.delete(rideId)
+                rideId = 0L
                 setGpsRate(false)
                 updateNotification("Cancelled")
             }
@@ -340,7 +402,7 @@ class GpsService : Service() {
                     elapsedS  = (currentElapsedMs() / 1000).toInt(),
                     distanceM = totalDistM.toInt(),
                     speedCms  = lastSpeedCms,
-                    hrBpm     = hrSamples.lastOrNull()?.hr ?: 0,
+                    hrBpm     = lastHr,
                     hasFix    = lastGpsFix ?: false,
                 )
             }
@@ -388,15 +450,18 @@ class GpsService : Service() {
         Thread {
             try {
                 val activityName = buildActivityName()
-                val desc         = buildDesc()
-                val gpx          = buildGpx(activityName)
+                val durationS    = movingDurationS(trackpoints)
+                val avgHr        = avgHrOf(hrSamples)
+                val desc         = GpxBuilder.desc(totalDistM, durationS, avgHr, imperial)
+                val gpx          = GpxBuilder.build(activityName, sport, desc, trackpoints, hrSamples)
                 val startDate    = SimpleDateFormat("yyyy-MM-dd", Locale.US).also {
                     it.timeZone = TimeZone.getTimeZone("UTC")
                 }.format(Date(trackpoints.first().time))
-                val filename = activityName
-                    .replace(Regex("[^a-zA-Z0-9 _-]"), "").trim()
-                    .replace(' ', '_') + "_$startDate.gpx"
+                val filename = GpxBuilder.fileName(activityName, trackpoints.first().time)
 
+                // Ride list first: even if the Downloads copy fails, the ride is kept.
+                if (rideId != 0L) store.finish(rideId, activityName, totalDistM, durationS, avgHr)
+                rideId = 0L
                 saveGpxToDownloads(filename, gpx)
                 messenger.sendUploadStatus(Constants.UPLOAD_SUCCESS)
                 updateNotification("GPX saved ✓")
@@ -479,31 +544,6 @@ class GpsService : Service() {
 
     // === GPX builder ===
 
-    private fun buildDesc(): String {
-        // Sum only consecutive gaps ≤ 10 s — gaps larger than that are pauses and excluded
-        val durationS = if (trackpoints.size >= 2) {
-            var ms = 0L
-            for (i in 1 until trackpoints.size) {
-                val gap = trackpoints[i].time - trackpoints[i - 1].time
-                if (gap <= 10_000L) ms += gap
-            }
-            ms / 1000
-        } else 0L
-        val avgHr = if (hrSamples.isNotEmpty()) hrSamples.map { it.hr }.average().toInt() else 0
-        val parts = mutableListOf<String>()
-        if (!imperial) {
-            val distKm = totalDistM / 1000.0
-            if (distKm >= 0.01) parts.add("${"%.2f".format(Locale.US, distKm)} km")
-        } else {
-            val distMi = totalDistM / 1609.344
-            if (distMi >= 0.01) parts.add("${"%.2f".format(Locale.US, distMi)} mi")
-        }
-        val h = durationS / 3600; val m = (durationS % 3600) / 60; val s = durationS % 60
-        parts.add(if (h > 0) "${h}h ${"%02d".format(Locale.US, m)}min" else "${m}min ${"%02d".format(Locale.US, s)}s")
-        if (avgHr > 0) parts.add("avg HR ${avgHr} bpm")
-        return parts.joinToString(" · ")
-    }
-
     private fun buildActivityName(): String {
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         val tod  = when { hour < 12 -> "Morning"; hour < 17 -> "Afternoon"; else -> "Evening" }
@@ -524,59 +564,6 @@ class GpsService : Service() {
                 .getFromLocation(lat, lon, 1)
                 ?.firstOrNull()?.locality
         } catch (e: Exception) { null }
-    }
-
-    private fun buildGpx(name: String): String {
-        val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).also {
-            it.timeZone = TimeZone.getTimeZone("UTC")
-        }
-        val startTime = fmt.format(Date(trackpoints.first().time))
-        // Strava recognises the string form; numeric codes ("9"/"1") import as "workout"
-        val trackType = when (sport) {
-            Constants.SPORT_CYCLING -> "cycling"
-            Constants.SPORT_RUNNING -> "running"
-            else                    -> "walking"
-        }
-        val desc = buildDesc()
-
-        val sb = StringBuilder()
-        sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
-        sb.append("<gpx version=\"1.1\" creator=\"Pebble Time 2\"\n")
-        sb.append("  xmlns=\"http://www.topografix.com/GPX/1/1\"\n")
-        sb.append("  xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n")
-        sb.append("  xsi:schemaLocation=\"http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd\"\n")
-        sb.append("  xmlns:gpxtpx=\"http://www.garmin.com/xmlschemas/TrackPointExtension/v1\">\n")
-        sb.append("<metadata><name>$name</name><time>$startTime</time><desc>$desc</desc></metadata>\n")
-        sb.append("<trk><name>$name</name><type>$trackType</type><desc>$desc</desc><trkseg>\n")
-
-        for (tp in trackpoints) {
-            val tpTime = fmt.format(Date(tp.time))
-            val bestHr = hrSamples.minByOrNull { abs(it.ts - tp.time) }
-                ?.takeIf { abs(it.ts - tp.time) < 30_000 }?.hr ?: 0
-
-            sb.append("<trkpt lat=\"${"%.7f".format(Locale.US, tp.lat)}\" lon=\"${"%.7f".format(Locale.US, tp.lon)}\">\n")
-            sb.append("<ele>${"%.1f".format(Locale.US, tp.alt)}</ele>\n")
-            sb.append("<time>$tpTime</time>\n")
-            if (bestHr > 0) {
-                sb.append("<extensions><gpxtpx:TrackPointExtension>")
-                sb.append("<gpxtpx:hr>$bestHr</gpxtpx:hr>")
-                sb.append("</gpxtpx:TrackPointExtension></extensions>\n")
-            }
-            sb.append("</trkpt>\n")
-        }
-        sb.append("</trkseg></trk></gpx>")
-        return sb.toString()
-    }
-
-    // === Haversine ===
-
-    private fun haversine(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-        val R    = 6_371_000.0
-        val dLat = Math.toRadians(lat2 - lat1)
-        val dLon = Math.toRadians(lon2 - lon1)
-        val a    = sin(dLat / 2).pow(2) +
-                   cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2).pow(2)
-        return R * 2 * atan2(sqrt(a), sqrt(1 - a))
     }
 
     // === Notification ===
