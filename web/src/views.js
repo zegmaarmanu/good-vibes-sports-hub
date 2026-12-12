@@ -233,6 +233,9 @@ const routeIcon = (r) => {
   return html`<span class="rkind" title="${label}${nodes ? ` over ${nodes}` : ''}"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">${raw(path)}</svg>${nodes ? html`<b class="rnet">${r.net === 'rwn' ? 'W' : 'F'}</b>` : ''}<span class="sr">${label}${nodes ? ` over ${nodes}` : ''}</span></span>`;
 };
 
+// A name made by the planner for a junction route: the junction numbers first, 12-34-56 …
+const JUNCTION_NAME = /^\d{1,3}(?:-\d{1,3})+(?:\s|$)/;
+
 export function routesPage({ list, csrf, error }) {
   const inApp = !!(requestCtx.getStore() || {}).app;
   return layout({
@@ -248,6 +251,9 @@ export function routesPage({ list, csrf, error }) {
       ${inApp ? html`<a class="button small primary" href="gvsports://follow?id=${r.id}&amp;start=1">Naar de watch</a>` : ''}
       ${r.trip !== 'target' ? html`<a class="button small" href="/routes/${r.id}.gpx">GPX</a>` : ''}
       ${r.net ? html`<a class="button small" href="/routes/${r.id}/strip?net=${r.net}">Knooppuntenstrip / pdf</a>`
+        // Older junction routes did not keep their network: their name starts with the junction
+        // numbers (12-34-56 …). The strip page finds the network itself.
+        : r.trip !== 'target' && JUNCTION_NAME.test(r.name || '') ? html`<a class="button small" href="/routes/${r.id}/strip">Knooppuntenstrip / pdf</a>`
         : r.nstops > 0 ? html`<a class="button small" href="/routes/${r.id}/strip">Routelijst / pdf</a>` : ''}
     </div></li>`)}</ul>` : html`<p class="empty">Nog geen routes. Plan er een; open ze daarna in de app en tik op <b>Start op de watch</b>.</p>`}
     <details class="box"${error ? raw(' open') : ''}><summary>GPX-route importeren</summary>
