@@ -265,7 +265,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
   // A row of large tap targets instead of a dropdown: one choice, always visible.
   const seg = (name, label, options, checked) => html`<fieldset class="seg" id="${name}Field"><legend>${label}</legend>
     <div>${Object.entries(options).map(([k, v]) => html`<label><input type="radio" name="${name}" value="${k}"${k === checked ? ' checked' : ''}><span>${String(v).replace('knooppunten', '\u00ADknooppunten')}</span></label>`)}</div></fieldset>`;
-  const mode = (value, title, on) => html`<label><input type="radio" name="mode" value="${value}"${on ? ' checked' : ''}><span>${title}</span></label>`;
+  const tripOpt = (value, title, on) => html`<label><input type="radio" name="trip" value="${value}"${on ? ' checked' : ''}><span>${title}</span></label>`;
   return layout({
     title: 'Route plannen', active: 'routes', body: html`
     <p class="crumb plan-crumb"><a href="/routes">‹ Routes</a></p>
@@ -314,10 +314,13 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
           </fieldset>
           <p class="startline"><span id="startstatus" aria-live="polite"></span> <button type="button" class="linkbtn" id="startchange" hidden>Wijzig</button></p>
         </div>
-        <fieldset class="modes">
-          <legend class="sr">Wat wil je plannen?</legend>
-          ${mode('loop', 'Rondrit', true)}${mode('nodes', 'Knooppunten', false)}${mode('point', 'Naar punt', false)}${mode('target', 'Doel', false)}
+        <!-- Step 2: a round trip, or somewhere else; then over which roads. -->
+        <fieldset class="modes trip">
+          <legend class="sr">Wat wil je doen?</legend>
+          ${tripOpt('loop', 'Rondrit', true)}${tripOpt('to', 'Ergens naartoe', false)}
         </fieldset>
+        <div class="viafield">${seg('via', 'Over', { rcn: 'Fietsknooppunten', rwn: 'Wandelknooppunten', road: 'Gewone wegen' }, 'rcn')}</div>
+        <p class="startline endline" data-for="to"><span id="endstatus" aria-live="polite"></span> <button type="button" class="linkbtn" id="endchange" hidden>Wijzig</button></p>
         <div data-for="loop" class="loopctl">
           <label class="slider"><span class="sliderhead">Lengte <output id="kmOut" for="km">30 km</output></span>
             <input type="range" id="km" name="km" min="3" max="150" step="1" value="30"></label>
@@ -351,9 +354,8 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
         <div class="optshead"><b>Opties</b><button type="button" class="small primary" id="planoptsdone">Klaar</button></div>
         ${configured ? '' : html`<p class="alarm" data-noplanner>Routes langs gewone wegen plannen kan nog niet: de sleutel van openrouteservice ontbreekt op de server. Een doel en routes over knooppunten werken wel.</p>`}
         <div class="plansum" id="plansum"><span id="plansummary" aria-live="polite"></span><button type="button" class="linkbtn" id="planclear">Wissen</button></div>
-        <div data-for="loop">${seg('loopType', 'Over', { rcn: 'Fietsknooppunten', rwn: 'Wandelknooppunten', road: 'Gewone wegen' }, 'rcn')}</div>
-        <div data-for="nodes">${seg('net', 'Netwerk', networks, 'rcn')}</div>
-        ${seg('sport', 'Sport', sports, 'bike')}
+        <label class="check" data-for="to"><input type="checkbox" id="compass" name="compass"> Geen route, alleen een kompas naar het einde</label>
+        ${seg('sport', 'Sport', { bike: 'Fiets', walk: 'Te voet' }, 'bike')}
         <div id="surfaceField"><label class="slider"><span class="sliderhead">Onverhard <output id="unpavedOut" for="unpaved">25%</output></span>
           <input type="range" id="unpaved" name="unpaved" min="0" max="100" step="5" value="25"></label></div>
         <p class="small muted" id="surfaceHint">Hoeveel van de route over grind, aarde of bospaden mag lopen. De planner zoekt de route die er het dichtst bij komt; de balk toont wat ze haalt.</p>

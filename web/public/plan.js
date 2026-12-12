@@ -43,14 +43,22 @@
   var resultLayer = L.layerGroup().addTo(map);
   var preview = null;       // planned route not saved yet: { token, name }
 
-  var mode = function () { return val('mode'); };
-  var loopType = function () { return val('loopType'); };
+  // Two questions make the mode: a round trip or somewhere else (trip), and over what (via).
+  // Somewhere else over junctions is "nodes", over roads "point"; only a compass is "target".
+  var trip = function () { return val('trip'); };
+  var via = function () { return val('via'); };
+  var mode = function () {
+    if (trip() === 'loop') return 'loop';
+    if (byId('compass').checked) return 'target';
+    return via() === 'road' ? 'point' : 'nodes';
+  };
+  var loopType = via;
   // Junction network shown on the map: in "Knooppunten", and in "Rondrit" over junctions.
   var netShown = '';        // junction network switched on as a map layer ('rcn', 'rwn' or '')
   try { netShown = localStorage.getItem('gvs-netlayer') || ''; } catch (e) { netShown = ''; }
   var currentNet = function () {
     var m = mode();
-    if (m === 'nodes') return val('net');
+    if (m === 'nodes') return via();
     if (m === 'loop' && loopType() !== 'road') return loopType();
     return netShown || null;
   };
@@ -98,10 +106,11 @@
     go.disabled = !configured && needsOrs();
     byId('plansave').hidden = !preview;
     var target = m === 'target' && picked.length;
+    if (target && picked[0].name) suggestName(picked[0].name);   // the target's name, unless you typed one
     byId('routenamewrap').hidden = !preview && !target;
     byId('routename').placeholder = m === 'target' ? 'Naam van je doel' : 'Naam van de route';
     root.classList.toggle('has-plan', !!preview);
-    showStart();
+    showStart(); showEnd();
     // Undo the last tap: for routes built from taps.
     byId('planundo').hidden = !((m === 'nodes' || m === 'point') && picked.length);
     var rev = byId('planrev');
@@ -121,11 +130,13 @@
 
   // What to do next, while there is no route yet.
   function emptyText() {
-    byId('planresstats').textContent = { loop: 'Nog geen route', nodes: 'Tik knooppunten aan', point: 'Tik je bestemming aan', target: 'Tik je doel aan' }[mode()];
+    byId('planresstats').textContent = needEnd() ? 'Kies je eindpunt'
+      : mode() === 'target' ? 'Alleen kompas' : 'Nog geen route';
   }
 
   function dropPreview() {
     preview = null;
+    if (!typedName()) rname.value = '';            // the planner's name belonged to that route
     resultLayer.clearLayers();
     if (routeLine) { routeLine = null; if (nodes.length) drawNodes(); }
     emptyText();
@@ -162,7 +173,7 @@
   function searchFor() {
     var m = mode(), form = byId('plansearch'), what = ownPending ? 'Zoek het adres van je stop'
       : needStart() ? 'Zoek je vertrekpunt'
-        : m === 'target' ? 'Zoek je doel'
+        : needEnd() ? 'Zoek je eindpunt'
           : 'Zoek een adres of plek';
     form.hidden = !what;
     if (!what) byId('planresults').hidden = true;
@@ -196,27 +207,43 @@
   function setStart(p) {
     startPt = { lat: p.lat, lon: p.lon, name: p.name || '', ref: p.ref };
     setVal('from', 'pick');
-    if (mode() === 'target') { setMode('point'); return; }
-    hint(HINTS[mode()]);
+    hint(needEnd() ? 'Tik je eindpunt aan op de kaart of zoek het bovenaan.' : HINTS[mode()]);
     redraw(); showActions(); autoPlan();
   }
-  function setMode(m) { setVal('mode', m); showMode(); }
+  function setTrip(t) { setVal('trip', t); showMode(); }
+  // Somewhere else: the end is the last point; points tapped after it go before it (via).
+  function endPt() { var l = picked[picked.length - 1]; return trip() === 'to' && l ? l : null; }
+  function needEnd() { return trip() === 'to' && !picked.length; }
+  function setEnd(q) {
+    picked = picked.filter(function (p) { return !p.end; });
+    q.end = true;
+    if (mode() === 'target') picked = [q]; else picked.push(q);
+    if (q.name && mode() === 'target') suggestName(q.name);
+  }
+  function addVia(p) {
+    var l = picked[picked.length - 1];
+    if (l && l.end) picked.splice(picked.length - 1, 0, p); else picked.push(p);
+  }
+  function showEnd() {
+    var e = endPt();
+    byId('endchange').hidden = !e;
+    byId('endstatus').textContent = trip() !== 'to' || needStart() ? ''
+      : e ? 'Einde: ' + (e.name || (e.ref ? 'knooppunt ' + e.ref : 'gekozen punt'))
+        : 'Waar ga je naartoe? Tik je eindpunt aan op de kaart of zoek het bovenaan.';
+    root.classList.toggle('noend', !!byId('endstatus').textContent && !e);
+  }
 
   function showMode() {
     var m = mode();
     // A plan still on its way belongs to the old mode: drop it, or it would zoom the map away.
     reqNo++; root.classList.remove('busy'); reversed = false;
     byId('planerror').hidden = true;
-    root.querySelectorAll('[data-for]').forEach(function (x) { x.hidden = x.dataset.for !== m; });
+    root.querySelectorAll('[data-for]').forEach(function (x) { var f = x.dataset.for; x.hidden = f === 'to' ? trip() !== 'to' : f !== m; });
     hint(HINTS[m]);
-    if ((m === 'loop' || m === 'target') && picked.length > 1) picked = picked.slice(-1);
-    if (m === 'target' && picked.some(function (p) { return p.ref; })) picked = [];
-    if (m === 'point' && picked.some(function (p) { return p.ref; })) picked = [];
-    if (m === 'nodes' && picked.some(function (p) { return !p.ref; })) picked = [];
-    // A target needs no start; junctions start at the first one you tap, unless you start from here.
-    byId('fromField').hidden = m === 'target';
+    if (m === 'target' && picked.length > 1) picked = picked.slice(-1);
     // Sport only matters where the profile is not set by the network.
-    byId('sportField').hidden = m === 'target' || (m === 'loop' && loopType() !== 'road') || m === 'nodes';
+    byId('sportField').hidden = m === 'target' || via() !== 'road';
+    byId('viaField').hidden = m === 'target';
     byId('surfaceField').hidden = m === 'target';
     byId('surfaceHint').hidden = m === 'target';
     kmRange();
@@ -231,6 +258,7 @@
     redraw();
     showActions();
     autoPlan();
+    setTimeout(function () { map.invalidateSize(); }, 0);   // the sheet may have changed height
   }
 
   // --- length slider ---
@@ -319,8 +347,8 @@
         var p = { lat: n.lat, lon: n.lon, ref: n.ref, name: 'Knooppunt ' + n.ref };
         if (needStart() || mode() === 'loop') { setStart(p); return; }
         if (mode() !== 'nodes') { openCard({ lat: n.lat, lon: n.lon, ref: n.ref, kind: 'node', name: 'Knooppunt ' + n.ref }); return; }
-        picked.push(p);
-        syncRefs(); redraw(); autoPlan();
+        addVia(p);
+        syncRefs(); redraw(); showActions(); autoPlan();
       }).addTo(nodeLayer);
     });
   }
@@ -371,13 +399,12 @@
     if (!byId('poicard').hidden) { closeCard(); return; }   // a tap beside an open card only closes it
     var p = { lat: e.latlng.lat, lon: e.latlng.lng };
     if (needStart()) { setStart(p); nameStart(p); return; }   // step 1: the tap is the start
-    if (m === 'nodes') return;                      // junctions are picked by tapping them
     byId('plansearch').q.value = '';                 // a tapped point replaces a searched one
     byId('planresults').hidden = true;
     if (m === 'loop') { setStart(p); nameStart(p); return; }
-    else if (m === 'target') picked = [p];
-    else picked.push(p);
-    redraw(); autoPlan();
+    if (needEnd() || m === 'target') { setEnd(p); nameEnd(p); }   // step 2: the tap is the end
+    else addVia(p);                                 // then: go via this point
+    redraw(); showActions(); autoPlan();
   });
 
   // --- address search ---
@@ -400,6 +427,7 @@
     sform.q.value = '';
     var p = { lat: r.lat, lon: r.lon, name: short(r.name).slice(0, 60) };
     if (needStart()) { setStart(p); return; }
+    if (needEnd()) { setEnd(p); redraw(); showActions(); autoPlan(); return; }
     // Otherwise show the place with what you can do with it: start, end or stop.
     openCard({ lat: r.lat, lon: r.lon, kind: 'place', name: p.name });
   }
@@ -409,10 +437,8 @@
     closeCard(); results.hidden = true; sugList = []; sform.q.value = '';
     if (what === 'start') { setStart(q); return; }
     if (what === 'end') {
-      if (m === 'target') { picked = [q]; if (q.name) suggestName(q.name); redraw(); showActions(); autoPlan(); return; }
-      if (m === 'nodes' && q.ref) { picked.push(q); syncRefs(); redraw(); autoPlan(); return; }
-      if (m !== 'point') { setMode('point'); picked = []; }
-      picked.push(q);
+      if (m === 'loop') { picked = []; setTrip('to'); }
+      setEnd(q); syncRefs();
       redraw(); showActions(); autoPlan(); return;
     }
     if (what === 'stop') {
@@ -421,6 +447,13 @@
       if (p.id) s.id = p.id;
       stops.push(s); stopsChanged();
     }
+  }
+  // An end tapped on the map gets its address as name, for the line "Einde: …".
+  function nameEnd(p) {
+    fetch('/plannen/adres?' + new URLSearchParams({ lat: p.lat, lon: p.lon }), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); }).then(function (res) {
+        if (res && res.name && !p.name && picked.indexOf(p) >= 0) { p.name = res.name; showEnd(); if (mode() === 'target') suggestName(res.name); }
+      }).catch(function () {});
   }
   // A start tapped on the map gets its address as name, for the line "Start: …".
   function nameStart(p) {
@@ -433,7 +466,7 @@
     results.innerHTML = '';
     sugAt = -1;
     if (!list.length) { results.hidden = !empty; if (empty) { results.innerHTML = '<li class="muted"></li>'; results.firstChild.textContent = empty; } return; }
-    var acts = needStart() || ownPending ? [] : mode() === 'target' ? [['end', 'Als doel']] : [['start', 'Start'], ['end', 'Eindpunt'], ['stop', 'Tussenstop']];
+    var acts = needStart() || needEnd() || ownPending ? [] : mode() === 'target' ? [['start', 'Start'], ['end', 'Eindpunt']] : [['start', 'Start'], ['end', 'Eindpunt'], ['stop', 'Tussenstop']];
     list.forEach(function (r, i) {
       var li = document.createElement('li');
       var a = document.createElement('button');
@@ -516,13 +549,11 @@
   // --- choices ---
   root.addEventListener('change', function (e) {
     var n = e.target.name;
-    if (n === 'mode') { showMode(); return; }
-    if (n === 'loopType') {
-      if (loopType() !== 'road') setVal('sport', loopType() === 'rwn' ? 'walk' : 'bike');
-      if (picked.some(function (p) { return p.ref; })) picked = [];
+    if (n === 'trip' || n === 'compass') { showMode(); return; }
+    if (n === 'via') {
+      if (via() !== 'road') setVal('sport', via() === 'rwn' ? 'walk' : 'bike');
       showMode(); return;
     }
-    if (n === 'net') { setVal('sport', val('net') === 'rwn' ? 'walk' : 'bike'); picked = []; syncRefs(); showMode(); return; }
     if (n === 'sport') { kmRange(); autoPlan(); return; }
     if (n === 'unpaved' || n === 'dir') { redraw(); autoPlan(); return; }
     if (n === 'from') {
@@ -532,6 +563,13 @@
       redraw(); showActions(); autoPlan(); return;
     }
     if (n === 'refs') refsTyped();
+  });
+  byId('endchange').addEventListener('click', function () {
+    var e = endPt(); if (!e) return;
+    picked.splice(picked.indexOf(e), 1); if (picked.length) picked[picked.length - 1].end = true;
+    syncRefs(); if (preview) dropPreview();
+    hint('Tik je eindpunt aan op de kaart of zoek het bovenaan.');
+    redraw(); showActions(); sform.q.focus();
   });
   byId('startchange').addEventListener('click', function () {
     startPt = null; if (preview) dropPreview();

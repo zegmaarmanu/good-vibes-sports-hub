@@ -63,10 +63,11 @@ export async function planOnNetwork({ net, stops, profile, unpaved = null, via =
   const junc = await junctionsIn(net, box);
   const snaps = stops.map((p, i) => nearestVertex(g, p, junc, via.has(i) ? SPUR_M : 40));
   for (const [i, stop] of via) {
-    if (snaps[i].d > SPUR_M) throw new PlanError(`${stop.name} ligt te ver van het knooppuntennetwerk. Kies "Naar punt" om er langs gewone wegen te rijden.`);
+    if (snaps[i].d > SPUR_M) throw new PlanError(`${stop.name} ligt te ver van het knooppuntennetwerk. Kies "Gewone wegen" om er langs gewone wegen te rijden.`);
   }
   // The chosen junctions are not on the mapped links here: plan along ordinary roads.
-  if (snaps.slice(1).some((s, i) => !via.has(i + 1) && s.d > 300)) return null;
+  // An end point off the network is fine: the last stretch runs over ordinary roads (below).
+  if (snaps.slice(1, -1).some((s, i) => !via.has(i + 1) && s.d > 300)) return null;
   const out = [], verts = [], offNetwork = [], ridden = [];
   const used = new Map();
 
