@@ -515,7 +515,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
         <div class="plansum" id="plansum"><span id="plansummary" aria-live="polite"></span><button type="button" class="linkbtn" id="planclear">Wissen</button></div>
         <label class="check" data-for="to"><input type="checkbox" id="compass" name="compass"> Geen route, alleen een kompas naar het einde</label>
         ${seg('sport', 'Sport', { bike: 'Fiets', walk: 'Te voet' }, 'bike')}
-        <div class="viafield">${seg('via', 'Over', { rcn: 'Fietsknooppunten', rwn: 'Wandelknooppunten', road: 'Gewone wegen' }, 'rcn')}</div>
+        <div class="viafield">${seg('via', 'Over', { rcn: 'Fietsknooppunten', rwn: 'Wandelknooppunten', road: 'Gewone wegen' }, 'road')}</div>
         <!-- How much unpaved road: three choices, each with its picture. -->
         <fieldset class="seg surface" id="surfaceField"><legend>Ondergrond</legend><div>
           ${[['0', 'Verhard', SURF_ICONS.paved], ['15', 'Gemengd', SURF_ICONS.mixed], ['60', 'Veel onverhard', SURF_ICONS.offroad]].map(([v, t, ico]) =>
@@ -538,8 +538,8 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
         </div>
         <div class="wzpane" data-step="sport" hidden>
           <h2 tabindex="-1">Hoe ga je?</h2>
-          <button type="button" class="wzopt" data-sport="walk">${raw(WZ_ICONS.walk)}<span><b>Te voet</b><small>Over wandelknooppunten</small></span></button>
-          <button type="button" class="wzopt" data-sport="bike">${raw(WZ_ICONS.bike)}<span><b>Met de fiets</b><small>Over fietsknooppunten</small></span></button>
+          <button type="button" class="wzopt" data-sport="walk">${raw(WZ_ICONS.walk)}<span><b>Te voet</b><small>Wandelen of lopen</small></span></button>
+          <button type="button" class="wzopt" data-sport="bike">${raw(WZ_ICONS.bike)}<span><b>Met de fiets</b><small>Fietsen</small></span></button>
         </div>
         <div class="wzpane" data-step="from" hidden>
           <h2 tabindex="-1">Waar vertrek je?</h2>

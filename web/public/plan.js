@@ -599,9 +599,23 @@
     else if (e.key === 'Escape') { results.hidden = true; sugAt = -1; }
   });
   sform.q.addEventListener('blur', function () {
-    setTimeout(function () { if (sugList.length && document.activeElement !== sform.q) results.hidden = true; }, 150);
+    setTimeout(function () {
+      if (document.activeElement === sform.q) return;
+      if (sugList.length) results.hidden = true;
+      searching(false);
+    }, 150);
   });
-  sform.q.addEventListener('focus', function () { if (sugList.length) results.hidden = false; });
+  sform.q.addEventListener('focus', function () { searching(true); if (sugList.length) results.hidden = false; });
+  // Phone, while you type: the sheet steps aside and the search sits at the top of the map, with
+  // the suggestions under it; the keyboard then covers only the bottom of the map. Set on focus
+  // (not on touch: the field would move away from under the finger).
+  var phone = window.matchMedia('(max-width: 719px)');
+  function searching(on) {
+    if (!phone.matches || root.classList.contains('searching') === on) return;
+    root.classList.toggle('searching', on);
+    if (!on) window.scrollTo(0, 0);
+    setTimeout(function () { map.invalidateSize(); }, 0);
+  }
   sform.addEventListener('submit', function (e) {
     e.preventDefault();
     clearTimeout(sugTimer); sugReq++; sugList = [];
@@ -766,7 +780,9 @@
     setVal('trip', a.trip);
     setVal('sport', a.sport);
     if (sportChanged) {
-      if (wzFirst || via() !== 'road') setVal('via', a.sport === 'walk' ? 'rwn' : 'rcn');
+      // Ordinary roads by default (junctions behind Opties); without openrouteservice: junctions.
+      if (wzFirst) setVal('via', configured ? 'road' : a.sport === 'walk' ? 'rwn' : 'rcn');
+      else if (via() !== 'road') setVal('via', a.sport === 'walk' ? 'rwn' : 'rcn');
       km.value = KM_DEFAULT[a.sport];
     }
     setVal('from', a.from);

@@ -552,3 +552,13 @@ dialog.savebox .routename input { font-size: 22px; max-width: calc(100% - 26px);
   dialog.savebox { margin: auto 0 0; width: 100%; max-width: none; border-radius: 14px 14px 0 0; border-width: 2px 0 0; box-shadow: 0 -8px 24px rgba(0, 0, 0, .4);
     padding: 14px 16px calc(16px + env(safe-area-inset-bottom)); }
 }
+
+/* Phone, typing in the search: only the search, at the top of the map, suggestions under it. */
+@media (max-width: 719px) {
+  .planner.searching .plan-sheet { padding: 0; border: 0; }
+  .planner.searching .plan-sheet > :not(.sheetsearch) { display: none !important; }
+  .planner.searching .maptop { display: none; }
+  .planner.searching .sheetsearch { position: absolute; top: 10px; left: 12px; right: 12px; z-index: 1400; }
+  .planner.searching .sheetsearch form.search input, .planner.searching .sheetsearch form.search button { box-shadow: 3px 3px 0 var(--ink); }
+  .planner.searching .sheetsearch ul.results { top: calc(100% + 8px); bottom: auto; max-height: 36vh; }
+}
