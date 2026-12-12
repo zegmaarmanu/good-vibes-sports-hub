@@ -27,6 +27,15 @@ class PebbleListenerService : BasePebbleListenerService() {
         Log.d(TAG, "onMessageReceived uuid=$watchappUUID keys=${data.keys}")
         if (watchappUUID != Constants.APP_UUID) return ReceiveResult.Ack
 
+        // Light/dark switched on the watch: keep it in the watch screens, so the next
+        // SCREENS the phone sends does not switch it back.
+        getInt(data, Constants.KEY_SCREENS_LIGHT)?.let { l ->
+            val cur = WatchScreensActivity.load(this)
+            getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putString(Constants.PREF_WATCH_SCREENS, cur.copy(light = l == 1).toJson()).apply()
+            if (data.size == 1) return ReceiveResult.Ack
+        }
+
         val intent = Intent(this, GpsService::class.java).apply {
             action = GpsService.ACTION_PEBBLE_DATA
             getInt(data, Constants.KEY_CMD_ACTION)?.let {
