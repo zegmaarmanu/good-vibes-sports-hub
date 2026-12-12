@@ -238,6 +238,9 @@ html .leaflet-bar a, html .leaflet-touch .leaflet-bar a { width: 44px; height: 4
 .endline:has(#endstatus:empty) { display: none; }
 .planner.noend .endline { color: var(--accent-ink); }
 fieldset.modes.trip { grid-template-columns: repeat(2, 1fr); }
+/* Ondergrond: three pictures with their word under them. */
+.seg.surface span { flex-direction: column; gap: 2px; min-height: 68px; }
+.seg.surface span b { font-size: 13px; line-height: 1.1; }
 /* Search results: the place, and what it can be. */
 ul.results .sugacts { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
 ul.results .sugacts button { min-height: 36px; padding: 2px 10px; font-size: 14px; box-shadow: 2px 2px 0 var(--ink); }
@@ -246,7 +249,9 @@ ul.results .sugacts button { min-height: 36px; padding: 2px 10px; font-size: 14p
 /* Places on the planner map: the layers button bottom right, its panel above it, markers in the
    shape of what they are (cup, mug, fork and knife, flag), a card for the tapped place, and the
    chosen stops as chips under the result. Chosen = white, like every other choice. */
-.maplayers { position: absolute; right: 12px; bottom: 26px; z-index: 1000; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.maplayers { position: absolute; right: 12px; bottom: 26px; top: 64px; z-index: 1000; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-end; gap: 8px; pointer-events: none; }
+.maplayers > * { pointer-events: auto; }
+.maplayers .layerpanel { min-height: 0; overflow-y: auto; flex: 0 1 auto; }
 .maplayers #layerbtn { background: var(--paper); box-shadow: 3px 3px 0 var(--ink); }
 .maplayers #layerbtn.on { background: var(--on); color: var(--on-ink); }
 .layerpanel { display: flex; flex-direction: column; gap: 8px; padding: 8px 11px 11px 8px; background: var(--paper); border: 2px solid var(--ink); border-radius: var(--nb-r); box-shadow: 3px 3px 0 var(--ink); }

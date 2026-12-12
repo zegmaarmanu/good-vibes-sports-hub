@@ -204,7 +204,7 @@ test('places to stop: import per kind, map layers with thinning', opts, async ()
   assert.equal(small.thinned, false);
   assert.equal(small.pois.length, 9);
   const ketting = small.pois.find((p) => p.id === 'n1000');
-  assert.deepEqual({ ...ketting }, { id: 'n1000', kind: 'cafe', type: 'pub', name: 'Fietscafé De Ketting', lat: 51, lon: 3.7, hours: null, cycling: true, food: false, plain: true });
+  assert.deepEqual({ ...ketting }, { id: 'n1000', kind: 'cafe', type: 'pub', name: 'Fietscafé De Ketting', lat: 51, lon: 3.7, hours: null, cycling: true, food: false, plain: true, source: 'osm', page: null });
   assert.equal(small.pois.find((p) => p.id === 'n1001').hours, 'Mo-Su 10:00-22:00');
   assert.equal(small.pois.find((p) => p.id === 'n1002').plain, false);   // a chain is no volkscafé
 
@@ -224,4 +224,12 @@ test('places to stop: import per kind, map layers with thinning', opts, async ()
   // A new import replaces the old one of that kind only.
   assert.equal((await (await post({ kind: 'cafe', pois: cafes.slice(0, 100) })).json()).count, 100);
   assert.deepEqual((await sql`SELECT kind, count(*)::int AS n FROM pois GROUP BY kind ORDER BY kind`).map((r) => [r.kind, r.n]), [['cafe', 100], ['food', 120]]);
+  // Cafés of Kroeg & Karaf: their page as id; a list that is mostly unusable changes nothing.
+  const kk = cafes.slice(0, 120).map((p, k) => [`kk:cafe/gent/cafe-${k}`, 'Volkscafé', ...p.slice(2)]);
+  assert.equal((await (await post({ kind: 'cafe', pois: kk })).json()).count, 120);
+  const bad = kk.map((p, k) => (k < 70 ? ['x' + k, ...p.slice(1)] : p));
+  assert.equal((await post({ kind: 'cafe', pois: bad })).status, 400);
+  const card = (await (await req('/plannen/plekken?kinds=cafe&s=50.9999&w=3.6999&n=51.0011&e=3.7021')).json()).pois.find((p) => p.id === 'kk:cafe/gent/cafe-0');
+  assert.equal(card.page, 'https://kroegenkaraf.be/cafe/gent/cafe-0');
+  assert.equal(card.type, 'Volkscafé');
 });

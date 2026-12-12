@@ -275,14 +275,7 @@
   }
   km.addEventListener('input', function () { kmShow(); redraw(); });
   km.addEventListener('change', autoPlan);
-  // Wanted share of unpaved road.
-  var unp = byId('unpaved');
-  function unpShow() {
-    byId('unpavedOut').textContent = unp.value + '%';
-    unp.style.setProperty('--fill', unp.value + '%');
-  }
-  unp.addEventListener('input', unpShow);
-  unpShow();
+  // Wanted share of unpaved road: Verhard 0, Gemengd 15, Veel onverhard 60 (%).
 
   // --- my location ---
   function locate() {
@@ -555,7 +548,7 @@
       showMode(); return;
     }
     if (n === 'sport') { kmRange(); autoPlan(); return; }
-    if (n === 'unpaved' || n === 'dir') { redraw(); autoPlan(); return; }
+    if (n === 'surface' || n === 'dir') { redraw(); autoPlan(); return; }
     if (n === 'from') {
       // From here: a round trip forgets the tapped start. Elsewhere: the search on the map asks for it.
       if (fromHere()) locate();
@@ -759,7 +752,7 @@
   function openCard(p) {
     cardFor = p;
     var i = stopIndex(p), own = p.kind === 'own', fresh = !!p.fresh, input = byId('poiname');
-    byId('poikind').textContent = own ? 'Eigen stop' : (TYPE[p.type] || KIND[p.kind] || KIND_LABEL[p.kind] || 'Plek');
+    byId('poikind').textContent = own ? 'Eigen stop' : (TYPE[p.type] || (p.source === 'kk' && p.type) || KIND[p.kind] || KIND_LABEL[p.kind] || 'Plek');
     input.value = i >= 0 ? stops[i].name : (p.name || (own ? '' : KIND[p.kind] || ''));
     input.placeholder = own ? 'Eigen stop' : 'Zonder naam';
     input.dataset.typed = '';
@@ -768,7 +761,10 @@
     if (p.plain) info.push('Gewoon café, geen keten');
     if (p.food) info.push('Ook eten');
     if (p.hours) info.push('Open: ' + p.hours);
-    if (KIND[p.kind] && !own) info.push('Volgens OpenStreetMap');
+    if (KIND[p.kind] && !own) info.push(p.source === 'kk' ? 'Volgens Kroeg & Karaf' : 'Volgens OpenStreetMap');
+    var page = byId('poipage');
+    page.hidden = !p.page;
+    if (p.page) page.href = p.page;
     byId('poiinfo').textContent = info.join(' · ');
     var btn = byId('poistop'), target = mode() === 'target', s = start();
     btn.hidden = target;
@@ -869,7 +865,7 @@
       method: 'POST', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'x-csrf': csrf },
       body: JSON.stringify({
-        mode: m, sport: val('sport'), unpaved: Number(unp.value), points: m === 'loop' ? pts.slice(0, 1) : pts,
+        mode: m, sport: val('sport'), unpaved: Number(val('surface')), points: m === 'loop' ? pts.slice(0, 1) : pts,
         km: Number(km.value), seed: seed, reverse: reversed, heading: m === 'loop' && val('dir') !== '' ? Number(val('dir')) : null,
         name: m === 'target' ? byId('routename').value.trim() : typedName(), net: currentNet() || undefined,
         refs: (m === 'nodes' && start() && start().ref ? [start()].concat(picked) : picked).map(function (p) { return p.ref; }).filter(Boolean),

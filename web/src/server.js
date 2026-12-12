@@ -126,7 +126,12 @@ api.post('/pois', async (c) => {
   if (!b || !POI_KINDS[b.kind] || !Array.isArray(b.pois) || b.pois.length < 100 || b.pois.length > 300000) {
     return c.json({ error: 'invalid body' }, 400);
   }
-  return c.json({ kind: b.kind, count: await replacePois(b.kind, b.pois) });
+  try {
+    return c.json({ kind: b.kind, count: await replacePois(b.kind, b.pois) });
+  } catch (e) {
+    if (e instanceof PoiError) return c.json({ error: e.message }, 400);
+    throw e;
+  }
 });
 api.post('/nodes', async (c) => {
   const b = await c.req.json().catch(() => null);

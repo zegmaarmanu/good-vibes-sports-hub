@@ -49,6 +49,13 @@ const POI_ICONS = {
   own: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5 21V4M5 4h12l-3 4 3 4H5"/></svg>',
 };
 
+// Ondergrond: a smooth road, a road with gravel beside it, a trail over the hills.
+const SURF = (d) => `<svg class="ico" viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">${d}</svg>`;
+const SURF_ICONS = {
+  paved: SURF('<path d="M9 29 13 3M23 29 19 3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M16 5v3M16 12v4M16 20v5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>'),
+  mixed: SURF('<path d="M6 29 10 3M16 29 13 3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="21" cy="10" r="1.6" fill="currentColor"/><circle cx="25" cy="15" r="2" fill="currentColor"/><circle cx="21.5" cy="20" r="1.6" fill="currentColor"/><circle cx="26.5" cy="24" r="2.2" fill="currentColor"/><circle cx="22" cy="27.5" r="1.4" fill="currentColor"/>'),
+  offroad: SURF('<path d="M2 26 11 11l5 7 4-5 10 13z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><circle cx="24" cy="7" r="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M8 29c3-2 6 0 9-2s6 0 9-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="1 3.2"/>'),
+};
 const NET_ICON = '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="6" cy="6" r="3" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="18" cy="18" r="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path fill="none" stroke="currentColor" stroke-width="2.2" d="M8.5 8.5l7 7"/></svg>';
 const BIG_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
 const ICONS = {
@@ -298,6 +305,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
           <div class="poihead"><span class="poikind" id="poikind"></span><button type="button" class="linkbtn" id="poiclose" aria-label="Sluiten">✕</button></div>
           <label class="poinamewrap" title="Tik om de naam aan te passen"><input id="poiname" class="poiname" maxlength="60" aria-label="Naam van de stop (tik om aan te passen)" enterkeyhint="done" autocomplete="off"><svg class="pencil" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg></label>
           <span class="small muted" id="poiinfo"></span>
+          <a class="small" id="poipage" href="#" target="_blank" rel="noopener" hidden>Meer op Kroeg &amp; Karaf</a>
           <div class="poiactions"><button type="button" class="small" id="poistart" aria-pressed="false">Start</button><button type="button" class="small" id="poiend">Eindpunt</button><button type="button" class="small" id="poistop" aria-pressed="false">Tussenstop</button></div>
         </div>
       </div>
@@ -356,9 +364,12 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
         <div class="plansum" id="plansum"><span id="plansummary" aria-live="polite"></span><button type="button" class="linkbtn" id="planclear">Wissen</button></div>
         <label class="check" data-for="to"><input type="checkbox" id="compass" name="compass"> Geen route, alleen een kompas naar het einde</label>
         ${seg('sport', 'Sport', { bike: 'Fiets', walk: 'Te voet' }, 'bike')}
-        <div id="surfaceField"><label class="slider"><span class="sliderhead">Onverhard <output id="unpavedOut" for="unpaved">25%</output></span>
-          <input type="range" id="unpaved" name="unpaved" min="0" max="100" step="5" value="25"></label></div>
-        <p class="small muted" id="surfaceHint">Hoeveel van de route over grind, aarde of bospaden mag lopen. De planner zoekt de route die er het dichtst bij komt; de balk toont wat ze haalt.</p>
+        <!-- How much unpaved road: three choices, each with its picture. -->
+        <fieldset class="seg surface" id="surfaceField"><legend>Ondergrond</legend><div>
+          ${[['0', 'Verhard', SURF_ICONS.paved], ['15', 'Gemengd', SURF_ICONS.mixed], ['60', 'Veel onverhard', SURF_ICONS.offroad]].map(([v, t, ico]) =>
+            html`<label><input type="radio" name="surface" value="${v}"${v === '15' ? ' checked' : ''}><span>${raw(ico)}<b>${t}</b></span></label>`)}
+        </div></fieldset>
+        <p class="small muted" id="surfaceHint">Langs gewone wegen haalt de planner hooguit ongeveer een kwart onverhard; over knooppunten kan het meer, waar het netwerk onverharde stukken heeft. Onder de route staat wat ze echt haalt.</p>
         <label data-for="nodes">Knooppunten na elkaar <span class="muted small">(of tik ze aan op de kaart)</span>
           <input name="refs" placeholder="bv. 12 34 56 12" autocomplete="off" inputmode="numeric"></label>
         <p class="muted small credits">Routes: eigen knooppuntennetwerk en openrouteservice. Kaart, knooppunten en adressen: OpenStreetMap.</p>

@@ -10,17 +10,22 @@ const MAX_LON_SPAN = 1.4;
 
 export class PoiError extends Error {}
 
+// OpenStreetMap node or way (n123, w456), or a café page of the guide Kroeg & Karaf (kk:cafe/<town>/<name>).
+const ID = /^([nw]\d{1,15}|kk:cafe\/[a-z0-9._-]{1,60}\/[a-z0-9._-]{1,80})$/;
+
 /** Replaces all places of one kind. list: [[osmId, amenity, name, lat, lon, hours, brand, cuisine, cycling, food], ...]. */
 export async function replacePois(kind, list) {
   if (!POI_KINDS[kind]) throw new PoiError('unknown kind');
   const text = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);
   const rows = list
-    .filter((p) => Array.isArray(p) && /^[nw]\d{1,15}$/.test(String(p[0])) && text(p[1], 40)
+    .filter((p) => Array.isArray(p) && ID.test(String(p[0])) && text(p[1], 40)
       && Number.isFinite(+p[3]) && Number.isFinite(+p[4]) && Math.abs(+p[3]) <= 90 && Math.abs(+p[4]) <= 180)
     .map((p) => ({
       kind, osm_id: String(p[0]), amenity: text(p[1], 40), name: text(p[2], 120) || '', lat: +p[3], lon: +p[4],
       hours: text(p[5], 200), brand: text(p[6], 80), cuisine: text(p[7], 80), cycling: p[8] === true, food: p[9] === true,
     }));
+  // Never empty a layer by accident: a list that is mostly unusable changes nothing.
+  if (rows.length < 100 || rows.length < list.length / 2) throw new PoiError(`only ${rows.length} of ${list.length} places usable`);
   await sql.begin(async (tx) => {
     await tx`DELETE FROM pois WHERE kind = ${kind}`;
     for (let i = 0; i < rows.length; i += 2000) {
@@ -72,8 +77,11 @@ export async function poisIn({ kinds, south, west, north, east, limit = 250 }) {
  * a kitchen, the closest OpenStreetMap gets to a "volkscafé" (there is no tag for it).
  */
 export function toPoi(r) {
+  // Cafés from the guide Kroeg & Karaf: id "kk:<page>", type is their kind of café.
+  const kk = r.osm_id.startsWith('kk:');
   return {
     id: r.osm_id, kind: r.kind, type: r.amenity, name: r.name, lat: r.lat, lon: r.lon,
+    source: kk ? 'kk' : 'osm', page: kk ? 'https://kroegenkaraf.be/' + r.osm_id.slice(3) : null,
     hours: r.hours || null, cycling: !!r.cycling, food: !!r.food,
     plain: r.amenity === 'pub' && !r.brand && !r.cuisine && !r.food,
   };
