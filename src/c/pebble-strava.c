@@ -210,6 +210,10 @@ static void prv_nav_apply(DictionaryIterator *iter);
 static void prv_stop_apply(DictionaryIterator *iter);
 static void prv_routes_apply(const char *text);
 static void prv_update_route_label(void);
+static void prv_sel_busy_refresh(void);
+static void prv_sel_busy_update(Layer *layer, GContext *ctx);
+static Layer *s_sel_busy;   // main screen during a ride: covers the sport choice
+static void prv_toggle_light(void);
 
 // === AppMessage ===
 
@@ -239,7 +243,7 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
   if (gps_updated) {
     Window *top = window_stack_get_top_window();
     if (top == s_workout_win) update_workout_display();
-    else if (top == s_select_win && s_sel_gps) prv_update_gps_label();
+    else if (top == s_select_win) { if (s_sel_gps) prv_update_gps_label(); prv_sel_busy_refresh(); }
   }
 
   prv_nav_apply(iter);
@@ -280,6 +284,7 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
       prv_reset_workout_state();
       persist_write_int(PERSIST_KEY_RIDE, 0);
       if (window_stack_get_top_window() == s_workout_win) window_stack_pop(false);
+      prv_sel_busy_refresh();
     }
   }
 
@@ -557,9 +562,10 @@ static void prv_wk_up(ClickRecognizerRef r, void *ctx) {
   }
 }
 
-// Short BACK during an active/paused workout: leave the app to the watchface.
-// Tracking is NOT stopped — it keeps running in the background on the phone
-// (GpsService). Reopening the app later restores this screen via CMD_STATUS.
+// Short BACK during an active/paused workout: back to the main screen, which shows the
+// running ride (BEZIG) with open, stop and light/dark. Tracking is NOT stopped. BACK
+// there leaves the app to the watchface; the ride keeps running on the phone (GpsService)
+// and reopening the app restores the ride screen via CMD_STATUS.
 static void prv_wk_back(ClickRecognizerRef r, void *ctx) {
   if (s_state == STATE_DONE) {
     if (s_upload_done_timer) { app_timer_cancel(s_upload_done_timer); s_upload_done_timer = NULL; }
@@ -571,8 +577,12 @@ static void prv_wk_back(ClickRecognizerRef r, void *ctx) {
   // Asked "discard?": a short BACK keeps the ride.
   if (s_cancel_armed) { prv_cancel_disarm(); update_workout_display(); return; }
 
-  APP_LOG(APP_LOG_LEVEL_INFO, "Backgrounding workout (state=%d) - tracking continues", (int)s_state);
-  window_stack_pop_all(true);
+  APP_LOG(APP_LOG_LEVEL_INFO, "Main screen during workout (state=%d) - tracking continues", (int)s_state);
+  if (s_up_armed) {
+    if (s_up_timer) { app_timer_cancel(s_up_timer); s_up_timer = NULL; }
+    s_up_armed = false;
+  }
+  window_stack_pop(true);
 }
 
 static void prv_cancel_timer_cb(void *ctx) {
@@ -607,8 +617,11 @@ static void prv_wk_down(ClickRecognizerRef r, void *ctx) {
   prv_next_page();
 }
 
+static void prv_long_down(ClickRecognizerRef r, void *ctx) { prv_toggle_light(); }
+
 static void prv_wk_click_config(void *ctx) {
   window_single_click_subscribe(BUTTON_ID_DOWN,   prv_wk_down);
+  window_long_click_subscribe(BUTTON_ID_DOWN, 700, prv_long_down, NULL);
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_wk_select);
   window_single_click_subscribe(BUTTON_ID_UP,     prv_wk_up);
   window_single_click_subscribe(BUTTON_ID_BACK,   prv_wk_back);
@@ -737,17 +750,41 @@ static void prv_update_sport_label(void) {
   text_layer_set_text(s_sel_sport, s_sel_sport_buf);
 }
 
+static bool prv_riding(void) { return s_state == STATE_ACTIVE || s_state == STATE_PAUSED; }
+
 static void prv_sel_up(ClickRecognizerRef r, void *ctx) {
+  if (prv_riding()) {
+    // Stop from the main screen: ask first, as on the ride screen (UP twice).
+    if (s_up_armed) {
+      if (s_up_timer) { app_timer_cancel(s_up_timer); s_up_timer = NULL; }
+      s_up_armed = false;
+      action_stop();
+      window_stack_push(s_workout_win, true);   // shows saving / saved, as after a stop there
+    } else {
+      s_up_armed = true;
+      vibes_short_pulse();
+      update_workout_display();
+      s_up_timer = app_timer_register(3000, prv_up_timer_cb, NULL);
+    }
+    return;
+  }
+  if (s_state != STATE_SELECT) return;
   s_sport = (s_sport == 0) ? SPORT_WALKING : s_sport - 1;
   prv_update_sport_label();
 }
 
 static void prv_sel_down(ClickRecognizerRef r, void *ctx) {
+  if (prv_riding()) { prv_toggle_light(); return; }   // nothing else to do here during a ride
+  if (s_state != STATE_SELECT) return;
   s_sport = (s_sport == SPORT_WALKING) ? 0 : s_sport + 1;
   prv_update_sport_label();
 }
 
 static void prv_sel_select(ClickRecognizerRef r, void *ctx) {
+  if (prv_riding() || s_state == STATE_UPLOADING || s_state == STATE_DONE) {
+    window_stack_push(s_workout_win, true);   // back into the running ride
+    return;
+  }
   // Saved routes: choose one first. Without a list (phone not answered yet) the phone
   // keeps the route set in the app.
   if (s_routes_known && s_route_n > 0) window_stack_push(s_route_win, true);
@@ -758,6 +795,7 @@ static void prv_sel_click_config(void *ctx) {
   window_single_click_subscribe(BUTTON_ID_UP,     prv_sel_up);
   window_single_click_subscribe(BUTTON_ID_DOWN,   prv_sel_down);
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_sel_select);
+  window_long_click_subscribe(BUTTON_ID_DOWN, 700, prv_long_down, NULL);
 }
 
 // === Sport select window ===
@@ -856,7 +894,16 @@ static void prv_select_load(Window *win) {
   text_layer_set_background_color(s_sel_dn_hint, GColorClear);
   text_layer_set_text_color(s_sel_dn_hint, C_DIM);
   layer_add_child(root, text_layer_get_layer(s_sel_dn_hint));
+
+  // During a ride: the main screen shows it (BEZIG), on top of the sport choice.
+  s_sel_busy = layer_create(bounds);
+  layer_set_update_proc(s_sel_busy, prv_sel_busy_update);
+  layer_add_child(root, s_sel_busy);
+  prv_sel_busy_refresh();
 }
+
+// Back from the ride screen: the band shows the ride (it may have been restored after load).
+static void prv_select_appear(Window *win) { prv_sel_busy_refresh(); }
 
 static void prv_select_unload(Window *win) {
   text_layer_destroy(s_sel_title);
@@ -867,6 +914,8 @@ static void prv_select_unload(Window *win) {
   text_layer_destroy(s_sel_up_hint);
   text_layer_destroy(s_sel_sel_hint);
   text_layer_destroy(s_sel_dn_hint);
+  layer_destroy(s_sel_busy);
+  s_sel_busy = NULL;
 }
 
 // === Ride screens ===
@@ -1584,6 +1633,7 @@ static void prv_goto_page(int p) {
 static void update_workout_display(void) {
   if (s_cells_root) layer_mark_dirty(s_cells_root);
   if (s_status_layer) layer_mark_dirty(s_status_layer);
+  prv_sel_busy_refresh();
 }
 
 static void prv_only_one_done(void *ctx) { s_only_one = false; s_only_one_timer = NULL; update_workout_display(); }
@@ -1635,7 +1685,25 @@ static void prv_apply_theme(void) {
   s_col_faint  = s_light ? GColorLightGray : GColorDarkGray;
   s_col_accent = s_light ? GColorBlack : GColorSpringBud;
   if (s_select_win)  window_set_background_color(s_select_win, C_BG);
+  if (s_route_win)   window_set_background_color(s_route_win, C_BG);
   if (s_workout_win) window_set_background_color(s_workout_win, C_BG);
+  // Text layers and the route menu keep the colours they were given: set them again.
+  if (s_select_win && window_is_loaded(s_select_win)) {
+    text_layer_set_text_color(s_sel_title, C_FG);
+    text_layer_set_text_color(s_sel_sport, C_ACCENT);
+    text_layer_set_text_color(s_sel_route, C_DIM);
+    text_layer_set_text_color(s_sel_gps, C_DIM);
+    text_layer_set_text_color(s_sel_up_hint, C_DIM);
+    text_layer_set_text_color(s_sel_sel_hint, C_DIM);
+    text_layer_set_text_color(s_sel_dn_hint, C_DIM);
+    layer_mark_dirty(window_get_root_layer(s_select_win));
+  }
+  if (s_route_menu) {
+    menu_layer_set_normal_colors(s_route_menu, C_BG, C_FG);
+    layer_mark_dirty(menu_layer_get_layer(s_route_menu));
+  }
+  if (s_workout_win && window_is_loaded(s_workout_win))
+    layer_mark_dirty(window_get_root_layer(s_workout_win));
 }
 
 static void prv_screens_apply(DictionaryIterator *iter) {
@@ -1783,6 +1851,143 @@ static void prv_stop_apply(DictionaryIterator *iter) {
   if (s_banner_layer) { layer_set_hidden(s_banner_layer, false); layer_mark_dirty(s_banner_layer); }
 }
 
+// === Main screen during a ride ===
+// A band in the "on" colour (white, black in light) says a ride is running: BEZIG or
+// PAUZE, the sport, time, distance and the route. SELECT opens the ride, UP twice stops
+// it, DOWN switches light/dark. BACK leaves the app; the ride keeps running.
+
+static void prv_sel_busy_refresh(void) {
+  if (!s_sel_busy) return;
+  bool show = s_state != STATE_SELECT;
+  layer_set_hidden(s_sel_busy, !show);
+  if (show) layer_mark_dirty(s_sel_busy);
+}
+
+/** Half-filled circle: the light/dark sign. */
+static void prv_draw_contrast(GContext *ctx, GPoint c, int r, GColor fg, GColor bg) {
+  graphics_context_set_fill_color(ctx, fg);
+  graphics_fill_circle(ctx, c, r);
+  graphics_context_set_fill_color(ctx, bg);
+  graphics_fill_rect(ctx, GRect(c.x + 1, c.y - r, r + 1, 2 * r + 1), 0, GCornerNone);
+  graphics_context_set_stroke_color(ctx, fg);
+  graphics_context_set_stroke_width(ctx, 2);
+  graphics_draw_circle(ctx, c, r);
+}
+
+static void prv_sel_busy_update(Layer *layer, GContext *ctx) {
+  static const char *sports[] = {"CYCLING", "RUNNING", "WALKING"};
+  GRect b = layer_get_bounds(layer);
+  int w = b.size.w;
+  GFont f18b = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  GFont f24b = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
+  GFont f18  = fonts_get_system_font(FONT_KEY_GOTHIC_18);
+  char buf[40], num[16];
+
+  graphics_context_set_fill_color(ctx, C_BG);
+  graphics_fill_rect(ctx, b, 0, GCornerNone);
+
+  // The band: what is running, pressed in (DESIGN.md "on").
+  const int band_h = 140;
+  graphics_context_set_fill_color(ctx, C_FG);
+  graphics_fill_rect(ctx, GRect(0, 0, w, band_h), 0, GCornerNone);
+  graphics_context_set_text_color(ctx, C_BG);
+  const char *what = s_state == STATE_PAUSED ? "PAUZE" :
+                     s_state == STATE_ACTIVE ? "BEZIG" : "OPSLAAN";
+  snprintf(buf, sizeof(buf), "%s \xc2\xb7 %s", what, sports[s_sport]);
+  if (s_state == STATE_ACTIVE) {
+    graphics_context_set_fill_color(ctx, C_BG);
+    graphics_fill_circle(ctx, GPoint(14, 18), 5);   // recording dot
+  } else if (s_state == STATE_PAUSED) {
+    graphics_context_set_fill_color(ctx, C_BG);
+    graphics_fill_rect(ctx, GRect(9, 12, 4, 12), 0, GCornerNone);
+    graphics_fill_rect(ctx, GRect(16, 12, 4, 12), 0, GCornerNone);
+  }
+  graphics_draw_text(ctx, buf, f18b, GRect(26, 6, w - 50, 22), GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentLeft, NULL);
+
+  // Time, as large as fits.
+  uint32_t el = get_elapsed();
+  unsigned long h = el / 3600, m = (el % 3600) / 60, sec = el % 60;
+  if (h) snprintf(num, sizeof(num), "%lu:%02lu:%02lu", h, m, sec); else snprintf(num, sizeof(num), "%02lu:%02lu", m, sec);
+  prv_draw_value(ctx, num, GRect(8, 30, w - 40, 50), false, C_BG);
+
+  // Distance, and the route (or target) being followed.
+  const char *unit = prv_num_dist(num, sizeof(num), s_distance_m);
+  snprintf(buf, sizeof(buf), "%s %s", num, unit);
+  graphics_context_set_text_color(ctx, C_BG);
+  graphics_draw_text(ctx, buf, f24b, GRect(8, 82, w - 40, 28), GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentCenter, NULL);
+  if (s_nav_state != NAV_NONE && s_nav_name[0]) {
+    graphics_draw_text(ctx, s_nav_name, f18, GRect(8, 110, w - 40, 22), GTextOverflowModeTrailingEllipsis,
+                       GTextAlignmentCenter, NULL);
+  } else if (s_nav_state == NAV_NONE) {
+    graphics_draw_text(ctx, "No route", f18, GRect(8, 110, w - 40, 22), GTextOverflowModeTrailingEllipsis,
+                       GTextAlignmentCenter, NULL);
+  }
+
+  // Button hints in the band: UP stops (square), SELECT opens (triangle).
+  graphics_context_set_text_color(ctx, C_BG);
+  graphics_draw_text(ctx, "\xe2\x96\xa0", s_icon_font_14, GRect(w - 20, 42, 20, 24),
+                     GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+  graphics_draw_text(ctx, "\xe2\x96\xb6", s_icon_font_14, GRect(w - 20, 101, 20, 24),
+                     GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+
+  if (s_up_armed) {
+    // Asked "stop?": lime band, as on the ride screen.
+    graphics_context_set_fill_color(ctx, C_LIME);
+    graphics_fill_rect(ctx, GRect(0, band_h + 4, w, 50), 0, GCornerNone);
+    graphics_context_set_text_color(ctx, GColorBlack);
+    graphics_draw_text(ctx, "Press UP again to stop", f18b, GRect(8, band_h + 6, w - 16, 46),
+                       GTextOverflowModeWordWrap, GTextAlignmentLeft, NULL);
+  } else if (s_state == STATE_ACTIVE || s_state == STATE_PAUSED) {
+    // Labels next to the buttons: open (SELECT is in the band), light/dark at DOWN.
+    graphics_context_set_text_color(ctx, C_FG);
+    graphics_draw_text(ctx, s_light ? "DARK" : "LIGHT", f18b, GRect(8, 158, w - 54, 22),
+                       GTextOverflowModeFill, GTextAlignmentRight, NULL);
+    prv_draw_contrast(ctx, GPoint(w - 34, 171), 7, C_FG, C_BG);
+    graphics_context_set_text_color(ctx, C_DIM);
+    graphics_draw_text(ctx, "\xe2\x96\xbc", s_icon_font_14, GRect(w - 20, 161, 20, 24),
+                       GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+  }
+
+  // Bottom: what the ride screen also says.
+  snprintf(buf, sizeof(buf), "HRM %s  GPS %s",
+           s_hr_bpm > 0 ? "\xe2\x9c\x93" : "--", s_gps_fix ? "\xe2\x9c\x93" : "--");
+  graphics_context_set_text_color(ctx, C_DIM);
+  graphics_draw_text(ctx, buf, s_icon_font_14, GRect(0, 200, w, 18), GTextOverflowModeFill,
+                     GTextAlignmentCenter, NULL);
+}
+
+/** Light/dark from the watch (DOWN on the main screen during a ride, or long DOWN):
+ *  applied at once to every screen, kept on the watch and told to the phone. */
+static void prv_toggle_light(void) {
+  s_light = !s_light;
+  uint8_t buf[3 + MAX_PAGES * (1 + CELLS)];
+  int len = persist_get_size(PERSIST_KEY_SCREENS);
+  if (len > 0 && len <= (int)sizeof(buf)) {
+    persist_read_data(PERSIST_KEY_SCREENS, buf, len);
+  } else {
+    // Never received screens from the phone: store the defaults in use.
+    buf[0] = 1; buf[1] = s_nodes ? 2 : 0; buf[2] = (uint8_t)s_page_n;
+    for (int p = 0; p < s_page_n; p++) {
+      buf[3 + p * (1 + CELLS)] = s_pages[p].layout;
+      for (int i = 0; i < CELLS; i++) buf[4 + p * (1 + CELLS) + i] = s_pages[p].f[i];
+    }
+    len = 3 + s_page_n * (1 + CELLS);
+  }
+  buf[1] = (buf[1] & ~1) | (s_light ? 1 : 0);
+  persist_write_data(PERSIST_KEY_SCREENS, buf, len);
+  prv_apply_theme();
+  update_workout_display();
+  vibes_short_pulse();
+
+  DictionaryIterator *iter;
+  if (app_message_outbox_begin(&iter) == APP_MSG_OK) {
+    dict_write_int8(iter, MESSAGE_KEY_SCREENS_LIGHT, s_light ? 1 : 0);
+    app_message_outbox_send();
+  }
+}
+
 // === Workout window ===
 
 static void prv_workout_load(Window *win) {
@@ -1841,6 +2046,7 @@ static void prv_init(void) {
   window_set_click_config_provider(s_select_win, prv_sel_click_config);
   window_set_window_handlers(s_select_win, (WindowHandlers){
     .load   = prv_select_load,
+    .appear = prv_select_appear,
     .unload = prv_select_unload,
   });
 

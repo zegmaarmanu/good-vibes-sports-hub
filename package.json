@@ -69,7 +69,8 @@
       "NAV_STOP",
       "NAV_STOP_DIST",
       "NAV_STOP_BEARING",
-      "NAV_STOP_ALERT"
+      "NAV_STOP_ALERT",
+      "SCREENS_LIGHT"
     ],
     "resources": {
       "media": [
