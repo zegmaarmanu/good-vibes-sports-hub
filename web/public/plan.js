@@ -21,7 +21,9 @@
     if (x) x.checked = true;
   }
 
-  var map = L.map(el, { zoomControl: true, preferCanvas: true }).setView([50.85, 4.35], 8);
+  // Zoom buttons bottom left: the top of the map holds the map/list switch.
+  var map = L.map(el, { zoomControl: false, preferCanvas: true }).setView([50.85, 4.35], 8);
+  L.control.zoom({ position: 'bottomleft' }).addTo(map);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(map);
@@ -77,6 +79,11 @@
     nodes: 'Tik de knooppunten aan in de volgorde van je tocht.',
   };
   function hint(t) { byId('planhint').textContent = t; }
+  // The next thing to do: first the start, then (somewhere else) the end, then what the mode asks.
+  function curHint() {
+    return needStart() ? 'Tik je vertrekpunt aan op de kaart of zoek het hieronder.'
+      : needEnd() ? 'Tik je eindpunt aan op de kaart of zoek het hieronder.' : HINTS[mode()];
+  }
 
   function dot(p, fill, label) {
     var m = L.circleMarker([p.lat, p.lon], { radius: 9, color: '#000', weight: 2, fillColor: fill, fillOpacity: 1, pane: 'dots', renderer: dotRenderer });
@@ -143,11 +150,10 @@
     byId('plansave').disabled = false;
     go.textContent = m === 'target' ? 'Doel bewaren' : preview ? (m === 'loop' ? 'Andere rondrit' : 'Opnieuw plannen') : 'Plan route';
     go.className = preview ? '' : 'primary';
-    go.disabled = !configured && needsOrs();
+    go.disabled = (!configured && needsOrs()) || (m !== 'target' && (needStart() || needEnd()));
     byId('plansave').hidden = !preview;
     var target = m === 'target' && picked.length;
     if (target && picked[0].name) suggestName(picked[0].name);   // the target's name, unless you typed one
-    byId('routenamewrap').hidden = !preview && !target;
     byId('routename').placeholder = m === 'target' ? 'Naam van je doel' : 'Naam van de route';
     root.classList.toggle('has-plan', !!preview);
     showStart(); showEnd();
@@ -245,13 +251,13 @@
       : fromHome() ? 'Start: thuis'
       : fromHere() ? (here ? 'Start: jouw locatie' : 'Je locatie zoeken…')
         : s ? 'Start: ' + (s.name || (s.ref ? 'knooppunt ' + s.ref : 'gekozen punt'))
-          : 'Tik je vertrekpunt aan op de kaart of zoek het bovenaan.';
+          : 'Tik je vertrekpunt aan op de kaart of zoek het hieronder.';
     showSetup();
   }
   function setStart(p) {
     startPt = { lat: p.lat, lon: p.lon, name: p.name || '', ref: p.ref };
     setVal('from', 'pick');
-    hint(needEnd() ? 'Tik je eindpunt aan op de kaart of zoek het bovenaan.' : HINTS[mode()]);
+    hint(needEnd() ? 'Tik je eindpunt aan op de kaart of zoek het hieronder.' : HINTS[mode()]);
     redraw(); showActions(); autoPlan();
   }
   function setTrip(t) { setVal('trip', t); showMode(); }
@@ -273,7 +279,7 @@
     byId('endchange').hidden = !e;
     byId('endstatus').textContent = trip() !== 'to' || needStart() ? ''
       : e ? 'Einde: ' + (e.name || (e.ref ? 'knooppunt ' + e.ref : 'gekozen punt'))
-        : 'Waar ga je naartoe? Tik je eindpunt aan op de kaart of zoek het bovenaan.';
+        : 'Waar ga je naartoe? Tik je eindpunt aan op de kaart of zoek het hieronder.';
     root.classList.toggle('noend', !!byId('endstatus').textContent && !e);
     var eh = byId('endhome');
     if (eh) eh.hidden = !(trip() === 'to' && !needStart() && !fromHome() && !(e && e.lat === home.lat && e.lon === home.lon));
@@ -285,10 +291,14 @@
     reqNo++; root.classList.remove('busy'); reversed = false;
     byId('planerror').hidden = true;
     root.querySelectorAll('[data-for]').forEach(function (x) { var f = x.dataset.for; x.hidden = f === 'to' ? trip() !== 'to' : f !== m; });
-    hint(HINTS[m]);
+    hint(curHint());
     if (m === 'target' && picked.length > 1) picked = picked.slice(-1);
     // Sport only matters where the profile is not set by the network.
-    byId('sportField').hidden = m === 'target' || via() !== 'road';
+    byId('sportField').hidden = m === 'target';
+    // "Over": the junctions that go with the sport, or ordinary roads.
+    var walk = val('sport') === 'walk';
+    root.querySelector('#viaField input[value=rcn]').parentNode.hidden = walk;
+    root.querySelector('#viaField input[value=rwn]').parentNode.hidden = !walk;
     byId('viaField').hidden = m === 'target';
     byId('surfaceField').hidden = m === 'target';
     byId('surfaceHint').hidden = m === 'target';
@@ -356,7 +366,7 @@
         if (my !== nodeReq) return;
         if (list.error) { hint(list.error); return; }
         nodes = list;
-        hint(HINTS[mode()]);
+        hint(curHint());
         drawNodes();
       }).catch(function () { if (my === nodeReq) hint('Knooppunten ophalen lukte niet.'); });
     }, 400);
@@ -616,13 +626,17 @@
       if (via() !== 'road') setVal('sport', via() === 'rwn' ? 'walk' : 'bike');
       showMode(); return;
     }
-    if (n === 'sport') { kmRange(); autoPlan(); return; }
+    if (n === 'sport') {
+      // On foot over the walking junctions, by bike over the cycling ones (ordinary roads stay).
+      if (via() !== 'road') setVal('via', val('sport') === 'walk' ? 'rwn' : 'rcn');
+      showMode(); return;
+    }
     if (n === 'surface' || n === 'dir') { redraw(); autoPlan(); return; }
     if (n === 'from') {
       // From here: a round trip forgets the tapped start. Elsewhere: the search on the map asks for it.
       if (fromHere()) locate();
       else if (fromHome()) map.setView([home.lat, home.lon], Math.max(map.getZoom(), 13));
-      else if (!startPt) { hint('Tik je vertrekpunt aan op de kaart of zoek het bovenaan.'); sform.q.focus(); }
+      else if (!startPt) { hint('Tik je vertrekpunt aan op de kaart of zoek het hieronder.'); sform.q.focus(); }
       redraw(); showActions(); autoPlan(); return;
     }
     if (n === 'refs') refsTyped();
@@ -631,12 +645,12 @@
     var e = endPt(); if (!e) return;
     picked.splice(picked.indexOf(e), 1); if (picked.length) picked[picked.length - 1].end = true;
     syncRefs(); if (preview) dropPreview();
-    hint('Tik je eindpunt aan op de kaart of zoek het bovenaan.');
+    hint('Tik je eindpunt aan op de kaart of zoek het hieronder.');
     redraw(); showActions(); sform.q.focus();
   });
   byId('startchange').addEventListener('click', function () {
     startPt = null; if (preview) dropPreview();
-    hint('Tik je vertrekpunt aan op de kaart of zoek het bovenaan.');
+    hint('Tik je vertrekpunt aan op de kaart of zoek het hieronder.');
     redraw(); showActions(); sform.q.focus();
   });
   if (home) {
@@ -662,7 +676,7 @@
 
   // Store the shown route; then go to its page (or, from the list, to its printable strip).
   function save(btn, after) {
-    var err = byId('planerror'), label = btn.textContent;
+    var err = byId('savebox').open ? byId('saveerror') : byId('planerror'), label = btn.textContent;
     if (!preview) return;
     err.hidden = true;
     btn.disabled = true; btn.textContent = 'Bewaren…';
@@ -679,24 +693,103 @@
       btn.disabled = false; btn.textContent = label;
     });
   }
-  byId('plansave').addEventListener('click', function () { save(this); });
-  // On the phone, once a route is on the map: start, trip and roads folded into one row (CSS),
-  // so the map gets the room. Tap the row to open them again, tap again to fold.
+  // "Route bewaren": first the name the planner made up (tap it to change it), then to the watch
+  // or just save. In a browser without the app: save, or save as a GPX file.
+  var saveAfter = '', inApp = document.body.classList.contains('inapp'), sbox = byId('savebox');
+  if (!inApp) { byId('savewatch').textContent = 'Bewaren'; byId('saveonly').textContent = 'Bewaren als GPX'; }
+  function openSave() {
+    var target = mode() === 'target';
+    if (!preview && !(target && picked.length)) return;
+    if (!rname.value.trim() && preview) rname.value = preview.name;
+    byId('savetitle').textContent = target ? 'Doel bewaren' : 'Route bewaren';
+    byId('saveerror').hidden = true;
+    sbox.showModal();
+  }
+  function saveAs(btn, after) {
+    if (mode() === 'target') { saveAfter = after; plan(); return; }
+    save(btn, after);
+  }
+  byId('plansave').addEventListener('click', openSave);
+  byId('savecancel').addEventListener('click', function () { sbox.close(); });
+  sbox.addEventListener('click', function (e) { if (e.target === sbox) sbox.close(); });   // tap beside it
+  byId('savewatch').addEventListener('click', function () { saveAs(this, inApp ? '?watch=1' : ''); });
+  byId('saveonly').addEventListener('click', function () { saveAs(this, inApp ? '' : '?gpx=1'); });
+  // Your answers to the first questions in one row under the search (phone); tap it to change them.
   function checkedText(name) {
     var i = document.querySelector('input[name="' + name + '"]:checked');
     return i && i.nextElementSibling ? i.nextElementSibling.textContent.replace(/\u00AD/g, '').trim() : '';
   }
   function showSetup() {
     var b = byId('setupsum');
-    b.hidden = !preview || mode() === 'target';
+    b.hidden = wzOpen;
     var st = byId('startstatus').textContent.replace(/^Start: /, '');
-    byId('setupsumtext').textContent = [checkedText('trip'), checkedText('via'), st ? 'vanaf ' + st : '']
+    byId('setupsumtext').textContent = [checkedText('trip'), checkedText('sport'), mode() === 'target' ? '' : st ? 'vanaf ' + st : '']
       .filter(Boolean).join(' · ');
+    b.setAttribute('aria-label', byId('setupsumtext').textContent + '. Tik om te wijzigen.');
   }
-  byId('setupsum').addEventListener('click', function () {
-    var open = !root.classList.contains('setup-open');
-    root.classList.toggle('setup-open', open);
-    this.setAttribute('aria-expanded', open ? 'true' : 'false');
+  byId('setupsum').addEventListener('click', function () { openWizard(); });
+
+  // --- the first questions ---
+  // Round trip or somewhere, on foot or by bike, and where you start: one screen each. The
+  // answers only count once all three are given; then the planner plans at once with the usual
+  // settings (junctions of that sport, mixed surface, 30 km by bike or 8 km on foot).
+  var wz = byId('wizard'), WZ_STEPS = ['trip', 'sport', 'from'], wzAt = 0, wzOpen = true, wzFirst = true, wzAns = {};
+  var KM_DEFAULT = { bike: 30, walk: 8 };
+  function wzShow(i) {
+    wzAt = i;
+    var step = WZ_STEPS[i], cur = wzAns[step];
+    wz.querySelectorAll('.wzpane').forEach(function (p) { p.hidden = p.dataset.step !== step; });
+    byId('wzstep').textContent = 'Vraag ' + (i + 1) + ' van ' + WZ_STEPS.length;
+    var back = byId('wzback');
+    back.hidden = i === 0 && wzFirst;               // the first time there is nothing to go back to
+    back.textContent = i === 0 ? '‹ Terug naar de kaart' : '‹ Terug';
+    wz.querySelectorAll('.wzpane:not([hidden]) .wzopt').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.dataset[step] === cur ? 'true' : 'false');
+    });
+    var h = wz.querySelector('.wzpane:not([hidden]) h2');
+    if (h) h.focus({ preventScroll: true });
+  }
+  function openWizard() {
+    wzOpen = true; wzAns = { trip: trip(), sport: val('sport'), from: val('from') };
+    closeCard(); map.closePopup(); setListView(false);
+    root.classList.add('wz'); wz.hidden = false;
+    clearTimeout(autoTimer); showSetup();
+    wzShow(0);
+  }
+  function closeWizard() {
+    wzOpen = false; root.classList.remove('wz'); wz.hidden = true;
+    showSetup();
+    setTimeout(function () { map.invalidateSize(); }, 0);
+  }
+  function wzDone() {
+    var a = wzAns, sportChanged = wzFirst || a.sport !== val('sport'), fromBefore = val('from');
+    setVal('trip', a.trip);
+    setVal('sport', a.sport);
+    if (sportChanged) {
+      if (wzFirst || via() !== 'road') setVal('via', a.sport === 'walk' ? 'rwn' : 'rcn');
+      km.value = KM_DEFAULT[a.sport];
+    }
+    setVal('from', a.from);
+    if (a.from === 'pick' && fromBefore !== 'pick') startPt = null;   // a new start: search it or tap it
+    wzFirst = false;
+    closeWizard();
+    showMode();
+    if (fromHere()) locate();
+    else if (fromHome()) map.setView([home.lat, home.lon], Math.max(map.getZoom(), 13));
+    else if (!startPt) hint('Tik je vertrekpunt aan op de kaart of zoek het hieronder.');
+    if (!needStart() && needEnd()) hint('Tik je eindpunt aan op de kaart of zoek het hieronder.');
+  }
+  wz.addEventListener('click', function (e) {
+    var b = e.target.closest('.wzopt');
+    if (!b) return;
+    var step = WZ_STEPS[wzAt];
+    wzAns[step] = b.dataset[step];
+    if (wzAt < WZ_STEPS.length - 1) wzShow(wzAt + 1); else wzDone();
+  });
+  byId('wzback').addEventListener('click', function () { if (wzAt > 0) wzShow(wzAt - 1); else if (!wzFirst) closeWizard(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || !wzOpen || wzFirst) return;
+    if (wzAt > 0) wzShow(wzAt - 1); else closeWizard();
   });
 
   // --- places on the map (cafés, coffee, food) and stops (tussenstops) ---
@@ -786,7 +879,7 @@
         if (my !== poiReq) return;
         if (res.error) { hint(res.error); return; }
         pois = res.pois || [];
-        if (byId('planhint').textContent === 'Zoom verder in om de plekken te zien.') hint(HINTS[mode()]);
+        if (byId('planhint').textContent === 'Zoom verder in om de plekken te zien.') hint(curHint());
         drawPois();
       }).catch(function () { if (my === poiReq) hint('Plekken ophalen lukte niet.'); });
     }, 300);
@@ -835,7 +928,7 @@
     ownPending = false;
     byId('ownstop').setAttribute('aria-pressed', 'false');
     searchFor();
-    hint(HINTS[mode()]);
+    hint(curHint());
   }
   // A tap while "Eigen stop" is on marks the spot instead of doing what the mode does.
   function takeOwnTap(e) {
@@ -940,13 +1033,14 @@
   // Replan by itself as soon as there is enough to plan with.
   function autoPlan() {
     clearTimeout(autoTimer);
+    if (wzOpen) return;                              // first the questions
     var m = mode(), n = points().length;
     if (m === 'target' || (!configured && needsOrs()) || (m === 'loop' ? n < 1 : n < 2)) { if (preview) dropPreview(); return; }
     autoTimer = setTimeout(function () { plan(); }, 350);
   }
 
   function plan() {
-    var err = byId('planerror'), go = byId('plango');
+    var err = byId('savebox').open ? byId('saveerror') : byId('planerror'), go = byId('plango');
     var m = mode(), pts = points();
     err.hidden = true;
     if (fromHere() && !here && m !== 'target') {
@@ -976,7 +1070,7 @@
     }).then(function (r) { return r.json(); }).then(function (res) {
       if (my !== reqNo) return;                     // a newer plan is on its way
       root.classList.remove('busy');
-      if (res.id) { location.href = '/routes/' + res.id; return; }
+      if (res.id) { location.href = '/routes/' + res.id + saveAfter; return; }
       if (res.preview) {
         preview = { token: res.preview, name: res.name };
         if (!typedName()) byId('routename').value = res.name;
@@ -1078,6 +1172,7 @@
   byId('planrev').addEventListener('click', function () { reversed = !reversed; clearTimeout(autoTimer); plan(); });
 
   byId('plango').addEventListener('click', function () {
+    if (mode() === 'target') { openSave(); return; }
     if (preview && mode() === 'loop') seed++;       // "Andere rondrit": same settings, another loop
     clearTimeout(autoTimer);
     plan();
@@ -1304,7 +1399,7 @@
   });
 
   showMode();
-  if (fromHere()) locate();
+  wzShow(0);
   // The map's box is only final once the page is laid out (sticky header, phone bars).
   window.addEventListener('load', function () { map.invalidateSize(); });
   window.addEventListener('resize', function () { map.invalidateSize(); });

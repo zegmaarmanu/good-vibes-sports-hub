@@ -49,6 +49,17 @@ const ACT_ICONS = {
 };
 const LIST_ICON = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="5" cy="6" r="2" fill="currentColor"/><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="5" cy="18" r="2" fill="currentColor"/><path d="M10 6h11M10 12h11M10 18h11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
 const MAP_ICON = '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>';
+// Big pictures for the first questions of the planner (round trip or not, on foot or by bike, start).
+const WZ = (d) => `<svg viewBox="0 0 48 48" width="44" height="44" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const WZ_ICONS = {
+  loop: WZ('<path d="M38 24a14 14 0 1 1-4.1-9.9"/><path d="M39 7v10H29"/>'),
+  to: WZ('<path d="M10 42V6"/><path d="M11 8h26v18H11z" style="fill:var(--paper)"/><path d="M11 8h6.5v6H11zM24 8h6.5v6H24zM17.5 14H24v6h-6.5zM30.5 14H37v6h-6.5zM11 20h6.5v6H11zM24 20h6.5v6H24z" fill="currentColor" stroke="none"/>'),
+  walk: WZ('<circle cx="26" cy="7" r="3.5"/><path d="M24 14l-5 13 7 6 2 11M23 21l-8 5M24 15l5 9 7 3M19 27l-5 15"/>'),
+  bike: WZ('<circle cx="11" cy="32" r="8"/><circle cx="37" cy="32" r="8"/><path d="M11 32l7-14h14l5 14M18 18l8 14h-15M26 32l6-14M16 13h6M30 12h5"/>'),
+  here: WZ('<circle cx="24" cy="24" r="6" fill="currentColor"/><circle cx="24" cy="24" r="15"/><path d="M24 3v6M24 39v6M3 24h6M39 24h6"/>'),
+  home: WZ('<path d="M7 23 24 8l17 15"/><path d="M12 20v20h9V30h6v10h9V20"/>'),
+  pick: WZ('<path d="M24 44s13-13.5 13-24a13 13 0 0 0-26 0c0 10.5 13 24 13 24z"/><circle cx="24" cy="20" r="4.5"/>'),
+};
 const STOP_KINDS = { cafe: 'Café', coffee: 'Koffie', food: 'Eten', own: 'Eigen stop' };
 // The same shapes as the markers on the planner map (plan.js), so a button looks like what it shows.
 const POI_ICONS = {
@@ -392,16 +403,15 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
     title: 'Route plannen', active: 'routes', body: html`
     <p class="crumb plan-crumb"><a href="/routes">‹ Routes</a></p>
     <h1 class="plan-title">Route plannen</h1>
-    <div id="planner" class="planner${home ? ' hashome' : ''}" data-csrf="${csrf}" data-configured="${configured ? '1' : ''}" data-home="${home ? JSON.stringify({ name: home.name, lat: home.lat, lon: home.lon }) : ''}">
+    <div id="planner" class="planner wz${home ? ' hashome' : ''}" data-csrf="${csrf}" data-configured="${configured ? '1' : ''}" data-home="${home ? JSON.stringify({ name: home.name, lat: home.lat, lon: home.lon }) : ''}">
       <div class="plan-map">
         <div id="planmap" class="map" role="application" aria-label="Kaart: tik om punten of knooppunten te kiezen"></div>
-        <!-- Over the top of the map: the search, only where it does something, and the next hint. -->
-        <div class="mapsearch">
-          <form class="search" id="plansearch" role="search" hidden>
-            <input name="q" type="search" placeholder="Zoek een adres of plaats" autocomplete="off" aria-label="Adres of plaats zoeken" enterkeyhint="search">
-            <button type="submit" class="small">Zoek</button>
-          </form>
-          <ul class="results" id="planresults" hidden></ul>
+        <!-- Over the top of the map: map or list, over the whole width; the next hint under it. -->
+        <div class="maptop">
+          <div class="viewswitch" role="group" aria-label="Weergave">
+            <button type="button" class="small" id="vwmap" aria-pressed="true">${raw(MAP_ICON)}Kaart</button>
+            <button type="button" class="small" id="vwlist" aria-pressed="false" aria-controls="routelist">${raw(LIST_ICON.replace('width="24" height="24"', 'width="20" height="20" class="ico"'))}Lijst</button>
+          </div>
           <p class="maphint" id="planhint" aria-live="polite"></p>
         </div>
         <!-- Map layers (cafés, coffee, food) and your own stops: bottom right, under the thumb. -->
@@ -414,11 +424,6 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
           </div>
           <button type="button" class="small icon desktop-only" id="bigmapbtn" aria-pressed="false" aria-label="Kaart groot" title="Kaart groot">${raw(BIG_ICON)}</button>
           <button type="button" class="small icon" id="layerbtn" aria-expanded="false" aria-controls="layerpanel" aria-label="Plekken op de kaart" title="Plekken op de kaart">${raw(ICONS.layers)}</button>
-        </div>
-        <!-- Map or list: always in the same corner, also while the list scrolls. -->
-        <div class="viewswitch" role="group" aria-label="Weergave">
-          <button type="button" class="small" id="vwmap" aria-pressed="true">${raw(MAP_ICON)}Kaart</button>
-          <button type="button" class="small" id="vwlist" aria-pressed="false" aria-controls="routelist">${raw(LIST_ICON.replace('width="24" height="24"', 'width="20" height="20" class="ico"'))}Lijst</button>
         </div>
         <!-- A tapped place: what it is, and make it a stop. -->
         <div class="poicard" id="poicard" hidden role="dialog" aria-label="Plek">
@@ -447,11 +452,17 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
 
       <!-- Under the thumb: what you change all the time, the result and the two buttons. -->
       <div class="plan-sheet">
-        <!-- The planned route's name, filled in for you: tap it (or the pencil) to change it. -->
-        <label class="routename" id="routenamewrap" hidden title="Tik om de naam aan te passen"><input id="routename" maxlength="120" aria-label="Naam van de route (tik om aan te passen)" enterkeyhint="done" autocomplete="off"><svg class="pencil" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg></label>
-        <!-- On the phone, once a route is on the map: start, trip and roads folded into one row,
-             so the map gets the room. Tap it to change them. -->
-        <button type="button" class="setupsum" id="setupsum" aria-expanded="false" aria-controls="fromField" hidden><span id="setupsumtext"></span><span class="chev" aria-hidden="true">▾</span></button>
+        <!-- Search, under the map: an address or place for the start, the end or a stop. The
+             suggestions open upwards, over the map. -->
+        <div class="sheetsearch">
+          <ul class="results" id="planresults" hidden></ul>
+          <form class="search" id="plansearch" role="search">
+            <input name="q" type="search" placeholder="Zoek een adres of plaats" autocomplete="off" aria-label="Adres of plaats zoeken" enterkeyhint="search">
+            <button type="submit" class="small">Zoek</button>
+          </form>
+        </div>
+        <!-- Your answers to the first questions in one row; tap it to change them. -->
+        <button type="button" class="setupsum" id="setupsum" hidden><span id="setupsumtext"></span><span class="chev" aria-hidden="true">Wijzig</span></button>
         <!-- Step 1: where the route starts. Until it is known, the rest waits (greyed out). -->
         <div class="startstep" id="fromField">
           <fieldset class="seg from"><legend class="sr">Vertrek</legend>
@@ -466,7 +477,6 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
           <legend class="sr">Wat wil je doen?</legend>
           ${tripOpt('loop', 'Rondrit', true)}${tripOpt('to', 'Ergens naartoe', false)}
         </fieldset>
-        <div class="viafield">${seg('via', 'Over', { rcn: 'Fietsknooppunten', rwn: 'Wandelknooppunten', road: 'Gewone wegen' }, 'rcn')}</div>
         <p class="startline endline" data-for="to"><span id="endstatus" aria-live="polite"></span> <button type="button" class="linkbtn" id="endchange" hidden>Wijzig</button>
           ${home ? html`<button type="button" class="small withico" id="endhome" hidden>${raw(HOME_ICON)}Naar huis</button>` : ''}</p>
         <div data-for="loop" class="loopctl">
@@ -495,7 +505,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
           <button type="button" id="plango">Plan route</button>
           <button type="button" class="primary" id="plansave" hidden>Route bewaren</button>
         </div>
-        <!-- "Route bewaren" stays last. Strip, GPX and the watch: on the routes overview. -->
+        <!-- "Route bewaren" stays last: it asks the name, then to the watch or just save. -->
       </div>
 
       <!-- One tap away: everything you set once in a while. -->
@@ -505,6 +515,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
         <div class="plansum" id="plansum"><span id="plansummary" aria-live="polite"></span><button type="button" class="linkbtn" id="planclear">Wissen</button></div>
         <label class="check" data-for="to"><input type="checkbox" id="compass" name="compass"> Geen route, alleen een kompas naar het einde</label>
         ${seg('sport', 'Sport', { bike: 'Fiets', walk: 'Te voet' }, 'bike')}
+        <div class="viafield">${seg('via', 'Over', { rcn: 'Fietsknooppunten', rwn: 'Wandelknooppunten', road: 'Gewone wegen' }, 'rcn')}</div>
         <!-- How much unpaved road: three choices, each with its picture. -->
         <fieldset class="seg surface" id="surfaceField"><legend>Ondergrond</legend><div>
           ${[['0', 'Verhard', SURF_ICONS.paved], ['15', 'Gemengd', SURF_ICONS.mixed], ['60', 'Veel onverhard', SURF_ICONS.offroad]].map(([v, t, ico]) =>
@@ -515,6 +526,40 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
           <input name="refs" placeholder="bv. 12 34 56 12" autocomplete="off" inputmode="numeric"></label>
         <p class="muted small credits">Routes: eigen knooppuntennetwerk en openrouteservice. Kaart, knooppunten en adressen: OpenStreetMap.</p>
       </div>
+
+      <!-- The first questions, one screen each: round trip or somewhere, on foot or by bike, and
+           where you start. Then the planner plans a route at once with the usual settings. -->
+      <section class="wizard" id="wizard" aria-label="Nieuwe route">
+        <div class="wzhead"><button type="button" class="linkbtn" id="wzback">‹ Terug</button><span class="wzstep" id="wzstep" aria-live="polite"></span></div>
+        <div class="wzpane" data-step="trip">
+          <h2 tabindex="-1">Wat wil je doen?</h2>
+          <button type="button" class="wzopt" data-trip="loop">${raw(WZ_ICONS.loop)}<span><b>Een rondrit</b><small>Terug naar waar je vertrekt</small></span></button>
+          <button type="button" class="wzopt" data-trip="to">${raw(WZ_ICONS.to)}<span><b>Ergens naartoe</b><small>Naar een adres, plek of knooppunt</small></span></button>
+        </div>
+        <div class="wzpane" data-step="sport" hidden>
+          <h2 tabindex="-1">Hoe ga je?</h2>
+          <button type="button" class="wzopt" data-sport="walk">${raw(WZ_ICONS.walk)}<span><b>Te voet</b><small>Over wandelknooppunten</small></span></button>
+          <button type="button" class="wzopt" data-sport="bike">${raw(WZ_ICONS.bike)}<span><b>Met de fiets</b><small>Over fietsknooppunten</small></span></button>
+        </div>
+        <div class="wzpane" data-step="from" hidden>
+          <h2 tabindex="-1">Waar vertrek je?</h2>
+          <button type="button" class="wzopt" data-from="here">${raw(WZ_ICONS.here)}<span><b>Mijn locatie</b><small>Waar je nu bent</small></span></button>
+          ${home ? html`<button type="button" class="wzopt" data-from="home">${raw(WZ_ICONS.home)}<span><b>Thuis</b><small>${home.name || 'Je thuisadres'}</small></span></button>` : ''}
+          <button type="button" class="wzopt" data-from="pick">${raw(WZ_ICONS.pick)}<span><b>Ander punt</b><small>Zoek het of tik het aan op de kaart</small></span></button>
+        </div>
+      </section>
+
+      <!-- "Route bewaren": the name the planner made up, tap it to change it; then to the watch or just save. -->
+      <dialog class="savebox" id="savebox" aria-labelledby="savetitle">
+        <div class="optshead"><b id="savetitle">Route bewaren</b><button type="button" class="linkbtn" id="savecancel">Annuleer</button></div>
+        <label class="routename" id="routenamewrap" title="Tik om de naam aan te passen"><input id="routename" maxlength="120" aria-label="Naam van de route (tik om aan te passen)" enterkeyhint="done" autocomplete="off"><svg class="pencil" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg></label>
+        <p class="small muted">Tik op de naam om ze aan te passen.</p>
+        <p class="alarm" id="saveerror" role="alert" hidden></p>
+        <div class="plan-actions">
+          <button type="button" id="saveonly">Alleen bewaren</button>
+          <button type="button" class="primary" id="savewatch">Naar de watch</button>
+        </div>
+      </dialog>
     </div>
     <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/arrows.js"></script><script src="/static/plan.js"></script>` });
 }
