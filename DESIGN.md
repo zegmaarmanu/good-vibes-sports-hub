@@ -52,7 +52,7 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
   - DOWN: volgend scherm.
   - BACK kort: naar het hoofdscherm, opname loopt door (nog eens BACK: naar de wijzerplaat). BACK lang: annuleren.
   - DOWN lang: licht of donker, op elk scherm.
-- **Hoofdscherm tijdens een rit:** bovenaan een vlak in de kleur van wat aan staat (wit, in licht zwart) met BEZIG of PAUZE en de sport, de tijd groot, de afstand en de route. SELECT opent de rit weer, UP 2× stopt (eerst de limoen vraag "Press UP again to stop"), DOWN wisselt licht en donker. Een wissel op de watch geldt meteen op alle schermen en gaat naar de telefoon, zodat die hem niet terugzet.
+- **Hoofdscherm tijdens een rit:** bovenaan een vlak in de kleur van wat aan staat (wit, in licht zwart) met ACTIVE of PAUSED en de sport, de tijd groot, de afstand en de route. SELECT opent de rit weer, UP 2× stopt (eerst de limoen vraag "Press UP again to stop"), DOWN wisselt licht en donker. Een wissel op de watch geldt meteen op alle schermen en gaat naar de telefoon, zodat die hem niet terugzet.
 - Alarm (van de route af): limoen balk bovenaan met zwarte tekst + trillen, één keer per afwijking.
 - **Navigatiescherm:** kaartje met de route als dikke limoen lijn, jij als wit driehoekje (of een stip als de richting onbekend is). De kijkrichting staat boven (kompas, anders GPS-koers); rechtsboven een klein kompas met een limoen naald naar het noorden. Bovenkant kaart = 250 m vooruit. Daaronder de afstand tot de volgende afslag, groot.
 

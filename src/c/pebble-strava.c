@@ -563,7 +563,7 @@ static void prv_wk_up(ClickRecognizerRef r, void *ctx) {
 }
 
 // Short BACK during an active/paused workout: back to the main screen, which shows the
-// running ride (BEZIG) with open, stop and light/dark. Tracking is NOT stopped. BACK
+// running ride (ACTIVE) with open, stop and light/dark. Tracking is NOT stopped. BACK
 // there leaves the app to the watchface; the ride keeps running on the phone (GpsService)
 // and reopening the app restores the ride screen via CMD_STATUS.
 static void prv_wk_back(ClickRecognizerRef r, void *ctx) {
@@ -895,7 +895,7 @@ static void prv_select_load(Window *win) {
   text_layer_set_text_color(s_sel_dn_hint, C_DIM);
   layer_add_child(root, text_layer_get_layer(s_sel_dn_hint));
 
-  // During a ride: the main screen shows it (BEZIG), on top of the sport choice.
+  // During a ride: the main screen shows it (ACTIVE), on top of the sport choice.
   s_sel_busy = layer_create(bounds);
   layer_set_update_proc(s_sel_busy, prv_sel_busy_update);
   layer_add_child(root, s_sel_busy);
@@ -1852,8 +1852,8 @@ static void prv_stop_apply(DictionaryIterator *iter) {
 }
 
 // === Main screen during a ride ===
-// A band in the "on" colour (white, black in light) says a ride is running: BEZIG or
-// PAUZE, the sport, time, distance and the route. SELECT opens the ride, UP twice stops
+// A band in the "on" colour (white, black in light) says a ride is running: ACTIVE or
+// PAUSED, the sport, time, distance and the route. SELECT opens the ride, UP twice stops
 // it, DOWN switches light/dark. BACK leaves the app; the ride keeps running.
 
 static void prv_sel_busy_refresh(void) {
@@ -1891,8 +1891,8 @@ static void prv_sel_busy_update(Layer *layer, GContext *ctx) {
   graphics_context_set_fill_color(ctx, C_FG);
   graphics_fill_rect(ctx, GRect(0, 0, w, band_h), 0, GCornerNone);
   graphics_context_set_text_color(ctx, C_BG);
-  const char *what = s_state == STATE_PAUSED ? "PAUZE" :
-                     s_state == STATE_ACTIVE ? "BEZIG" : "OPSLAAN";
+  const char *what = s_state == STATE_PAUSED ? "PAUSED" :
+                     s_state == STATE_ACTIVE ? "ACTIVE" : "SAVING";
   snprintf(buf, sizeof(buf), "%s \xc2\xb7 %s", what, sports[s_sport]);
   if (s_state == STATE_ACTIVE) {
     graphics_context_set_fill_color(ctx, C_BG);
