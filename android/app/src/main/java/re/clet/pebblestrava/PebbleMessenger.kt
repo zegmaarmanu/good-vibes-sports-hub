@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 class PebbleMessenger(context: Context) {
 
     private val TAG = "PebbleMessenger"
+    private val STOP_NAME_MAX = 30   // characters; the watch keeps up to 95 bytes
     private val sender = DefaultPebbleSender(context)
     private val scope  = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -87,7 +88,8 @@ class PebbleMessenger(context: Context) {
     // Response to CMD_STATUS — lets the watch restore an in-progress workout
     // (started, then left running in the background) when the app reopens.
     fun sendStatus(state: Int, sport: Int, elapsedS: Int, distanceM: Int, speedCms: Int, hrBpm: Int, hasFix: Boolean,
-                   screens: ByteArray? = null, routes: String? = null) {
+                   screens: ByteArray? = null, routes: String? = null,
+                   stopAlert: Int = 0, stopName: String? = null) {
         scope.launch {
             val dict = mutableMapOf<UInt, PebbleDictionaryItem>(
                 Constants.KEY_STATUS_STATE.toUInt()   to PebbleDictionaryItem.Int8(state.toByte()),
@@ -96,6 +98,9 @@ class PebbleMessenger(context: Context) {
             // Ride screens travel with the status answer: the watch has just started and listens.
             if (screens != null) dict[Constants.KEY_SCREENS.toUInt()] = PebbleDictionaryItem.Bytes(screens)
             if (routes != null) dict[Constants.KEY_ROUTES.toUInt()] = PebbleDictionaryItem.Text(routes)
+            // Paused or resumed at a stop by the phone: the watch says so and buzzes.
+            if (stopAlert != 0) dict[Constants.KEY_NAV_STOP_ALERT.toUInt()] = PebbleDictionaryItem.Int8(stopAlert.toByte())
+            if (stopName != null) dict[Constants.KEY_NAV_STOP.toUInt()] = PebbleDictionaryItem.Text(stopName.take(STOP_NAME_MAX))
             if (state != Constants.STATUS_NONE) {
                 dict[Constants.KEY_CMD_SPORT.toUInt()]    = PebbleDictionaryItem.Int8(sport.toByte())
                 dict[Constants.KEY_GPS_DISTANCE.toUInt()] = PebbleDictionaryItem.Int32(distanceM)
@@ -110,7 +115,7 @@ class PebbleMessenger(context: Context) {
 
     /** Route guidance for the watch's navigation screen. name is sent only when non-null. */
     fun sendNav(g: Navigator.Guidance?, courseDeg: Int, name: String?, path: List<Pair<Int, Int>>? = null,
-                node: NodeTracker.Info? = null) {
+                node: NodeTracker.Info? = null, stop: StopTracker.Info? = null, stopAlert: Int = 0) {
         scope.launch {
             val dict = mutableMapOf<UInt, PebbleDictionaryItem>(
                 Constants.KEY_NAV_STATE.toUInt() to PebbleDictionaryItem.Int8((g?.state ?: Constants.NAV_NONE).toByte()),
@@ -137,6 +142,12 @@ class PebbleMessenger(context: Context) {
                     if (node.ref.isEmpty()) "" else "${node.ref}\t${node.nextRef}")
                 dict[Constants.KEY_NAV_NODE_DIST.toUInt()] = PebbleDictionaryItem.Int32(node.distM)
                 dict[Constants.KEY_NAV_NODE_BEARING.toUInt()] = PebbleDictionaryItem.Int16(node.bearingDeg.toShort())
+            }
+            if (stop != null) {
+                dict[Constants.KEY_NAV_STOP.toUInt()] = PebbleDictionaryItem.Text(stop.name.take(STOP_NAME_MAX))
+                dict[Constants.KEY_NAV_STOP_DIST.toUInt()] = PebbleDictionaryItem.Int32(stop.distM)
+                dict[Constants.KEY_NAV_STOP_BEARING.toUInt()] = PebbleDictionaryItem.Int16(stop.bearingDeg.toShort())
+                if (stopAlert != 0) dict[Constants.KEY_NAV_STOP_ALERT.toUInt()] = PebbleDictionaryItem.Int8(stopAlert.toByte())
             }
             if (name != null) dict[Constants.KEY_NAV_ROUTE_NAME.toUInt()] = PebbleDictionaryItem.Text(name.take(24))
             val result = sender.sendDataToPebble(Constants.APP_UUID, dict)

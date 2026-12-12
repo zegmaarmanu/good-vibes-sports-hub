@@ -65,7 +65,11 @@
       "ROUTE_PICK",
       "NAV_NODE",
       "NAV_NODE_DIST",
-      "NAV_NODE_BEARING"
+      "NAV_NODE_BEARING",
+      "NAV_STOP",
+      "NAV_STOP_DIST",
+      "NAV_STOP_BEARING",
+      "NAV_STOP_ALERT"
     ],
     "resources": {
       "media": [

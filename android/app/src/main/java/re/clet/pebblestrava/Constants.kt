@@ -42,6 +42,10 @@ object Constants {
     const val KEY_NAV_NODE                          = 10033   // string: "<next junction>\t<the one after>", "" = all passed
     const val KEY_NAV_NODE_DIST                     = 10034   // int32: metres to the next junction
     const val KEY_NAV_NODE_BEARING                  = 10035   // int16: straight direction to it, from north
+    const val KEY_NAV_STOP                          = 10036   // string: name of the next stop, "" = all passed
+    const val KEY_NAV_STOP_DIST                     = 10037   // int32: metres to the next stop
+    const val KEY_NAV_STOP_BEARING                  = 10038   // int16: straight direction to it, from north
+    const val KEY_NAV_STOP_ALERT                    = 10039   // int8: StopTracker.ALERT_*, once per event
 
     // NAV_STATE values (phone -> watch)
     const val NAV_NONE      = 0   // no route active

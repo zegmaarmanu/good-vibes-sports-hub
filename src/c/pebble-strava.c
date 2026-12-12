@@ -32,7 +32,7 @@
 // Ride screens: pages of boxes, see "Ride screens" below.
 #define MAX_PAGES 5
 #define CELLS     4
-enum { F_NONE, F_SPEED, F_AVG, F_PACE, F_DIST, F_TIME, F_CLOCK, F_HR, F_TO_END, F_NEXT_TURN, F_COMPASS, F_MAP, F_NODE, F_COUNT };
+enum { F_NONE, F_SPEED, F_AVG, F_PACE, F_DIST, F_TIME, F_CLOCK, F_HR, F_TO_END, F_NEXT_TURN, F_COMPASS, F_MAP, F_NODE, F_STOP, F_COUNT };
 enum { L_ONE = 1, L_TWO_ROWS, L_BIG_TWO, L_TWO_BIG, L_GRID, L_THREE_ROWS, L_FOUR_ROWS, L_COUNT };
 typedef struct { uint8_t layout; uint8_t f[CELLS]; } Page;
 static Page s_pages[MAX_PAGES] = {
@@ -167,6 +167,20 @@ static char s_node_ref[9]   = "";      // junction to ride to, "" = all passed
 static char s_node_next[9]  = "";      // the one after it
 static int  s_node_dist     = 0;
 static int  s_node_bearing  = 0;
+// Next stop chosen in the planner (café, coffee, food or an own stop), from the phone (NAV_STOP...).
+#define STOP_NEAR    1   // NAV_STOP_ALERT values, see StopTracker.kt
+#define STOP_ARRIVED 2
+#define STOP_PAUSED  3
+#define STOP_RESUMED 4
+static bool s_stop_known    = false;   // the phone sent stop info for this route
+static char s_stop_name[96] = "";      // stop to ride to, "" = all passed
+static int  s_stop_dist     = 0;
+static int  s_stop_bearing  = 0;
+// Banner over the ride screen: what happened at a stop, with its name, for a few seconds.
+static Layer    *s_banner_layer;
+static AppTimer *s_banner_timer = NULL;
+static int  s_banner_alert = 0;        // 0 = no banner
+static char s_banner_name[96] = "";
 
 // Persistent display buffers (TextLayer holds pointer, not a copy)
 static char s_sel_sport_buf[16];
@@ -193,6 +207,7 @@ static void start_timer(void);
 static void prv_next_page(void);
 static void prv_screens_apply(DictionaryIterator *iter);
 static void prv_nav_apply(DictionaryIterator *iter);
+static void prv_stop_apply(DictionaryIterator *iter);
 static void prv_routes_apply(const char *text);
 static void prv_update_route_label(void);
 
@@ -228,6 +243,7 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
   }
 
   prv_nav_apply(iter);
+  prv_stop_apply(iter);
   prv_screens_apply(iter);
 
   // Response to our CMD_STATUS request (sent at app launch): restores an
@@ -257,7 +273,7 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
       } else {
         update_workout_display();
       }
-      if (s_state == STATE_ACTIVE) start_timer();
+      if (s_state == STATE_ACTIVE) start_timer(); else stop_timer();
     } else if (state == STATUS_NONE && (s_state == STATE_ACTIVE || s_state == STATE_PAUSED)) {
       // The phone has no ride (e.g. it ended while the app was closed): back to the start.
       stop_timer();
@@ -869,7 +885,7 @@ static const char *const NUM_FONT_KEYS[7] = {
   FONT_KEY_LECO_20_BOLD_NUMBERS,
 };
 
-static bool prv_field_needs_route(int f) { return f == F_TO_END || f == F_NEXT_TURN || f == F_MAP || f == F_NODE; }
+static bool prv_field_needs_route(int f) { return f == F_TO_END || f == F_NEXT_TURN || f == F_MAP || f == F_NODE || f == F_STOP; }
 
 static bool prv_page_has(int p, int f1, int f2) {
   for (int i = 0; i < CELLS; i++) if (s_pages[p].f[i] == f1 || s_pages[p].f[i] == f2) return true;
@@ -1363,6 +1379,55 @@ static void prv_draw_no_route(GContext *ctx, GRect a) {
   graphics_draw_line(ctx, GPoint(x + sz / 8, y + sz / 8), GPoint(x + sz * 7 / 8, y + sz * 7 / 8));
 }
 
+// Next stop: its name, the distance and an arrow towards it.
+static void prv_draw_stop(GContext *ctx, GRect b) {
+  GFont small = fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
+  GFont mid   = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  GFont big   = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
+  bool row = b.size.h < 60;
+  if (s_nav_state == NAV_NONE || !s_stop_known || !s_stop_name[0]) {
+    graphics_context_set_text_color(ctx, C_DIM);
+    graphics_draw_text(ctx, row ? "STOP" : "NEXT STOP", small, GRect(6, 2, b.size.w - 12, 18),
+                       GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+    if (s_nav_state == NAV_NONE) { prv_draw_no_route(ctx, GRect(4, 18, b.size.w - 8, b.size.h - 20)); return; }
+    graphics_context_set_text_color(ctx, s_stop_known ? C_FG : C_DIM);
+    graphics_draw_text(ctx, s_stop_known ? "ALL PASSED" : "NO STOPS", mid, GRect(0, b.size.h / 2 - 10, b.size.w, 22),
+                       GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    return;
+  }
+  char d[16], dist[24];
+  if (s_stop_dist <= 50) snprintf(dist, sizeof(dist), "HERE");
+  else { const char *unit = prv_num_dist(d, sizeof(d), (uint32_t)s_stop_dist); snprintf(dist, sizeof(dist), "%s %s", d, unit); }
+  int heading = prv_heading_deg();
+  int up = heading < 0 ? 0 : heading;
+  if (row) {
+    // Row: arrow left; the name on top, the distance under it, so a long name still fits.
+    int r = b.size.h / 2 - 6;
+    prv_draw_arrow(ctx, GPoint(6 + r, b.size.h / 2), r, s_stop_bearing - up);
+    int x = 2 * r + 16, y = b.size.h / 2 - 22;
+    graphics_context_set_text_color(ctx, C_FG);
+    graphics_draw_text(ctx, s_stop_name, mid, GRect(x, y, b.size.w - x - 4, 22),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+    graphics_context_set_text_color(ctx, C_DIM);
+    graphics_draw_text(ctx, dist, mid, GRect(x, y + 20, b.size.w - x - 4, 22),
+                       GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+    return;
+  }
+  // Box: label and distance on top, the name below (two lines at most), the arrow in what is left.
+  graphics_context_set_text_color(ctx, C_DIM);
+  graphics_draw_text(ctx, "STOP", small, GRect(6, 2, 60, 18), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+  graphics_context_set_text_color(ctx, C_FG);
+  graphics_draw_text(ctx, dist, mid, GRect(40, 0, b.size.w - 44, 20), GTextOverflowModeFill, GTextAlignmentRight, NULL);
+  GFont nf = b.size.w >= 150 ? big : mid;
+  int lh = b.size.w >= 150 ? 26 : 20;
+  GRect nr = GRect(4, 20, b.size.w - 8, 2 * lh + 2);
+  GSize ns = graphics_text_layout_get_content_size(s_stop_name, nf, nr, GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft);
+  graphics_draw_text(ctx, s_stop_name, nf, nr, GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+  int top = 22 + (ns.h < nr.size.h ? ns.h : nr.size.h), h = b.size.h - top - 2;
+  int r = (h < b.size.w ? h : b.size.w) / 2 - 2;
+  if (r >= 10) prv_draw_arrow(ctx, GPoint(b.size.w / 2, top + h / 2), r, s_stop_bearing - up);
+}
+
 // --- one box ---
 
 static void prv_cell_update(Layer *layer, GContext *ctx) {
@@ -1373,6 +1438,7 @@ static void prv_cell_update(Layer *layer, GContext *ctx) {
   if (f == F_MAP)          prv_draw_map(ctx, b);
   else if (f == F_COMPASS) prv_draw_compass(ctx, b);
   else if (f == F_NODE)    prv_draw_node(ctx, b);
+  else if (f == F_STOP)    prv_draw_stop(ctx, b);
   else if (f != F_NONE) {
     CellText c;
     prv_field_text(f, &c);
@@ -1502,7 +1568,7 @@ static void prv_build_page(void) {
     layer_add_child(s_cells_root, s_cell_layers[i]);
   }
   s_cell_count = n;
-  if ((prv_page_has(s_page, F_MAP, F_COMPASS) || prv_page_has(s_page, F_NODE, F_NODE)) &&
+  if ((prv_page_has(s_page, F_MAP, F_COMPASS) || prv_page_has(s_page, F_NODE, F_STOP)) &&
       window_stack_get_top_window() == s_workout_win) prv_compass_start();
   else prv_compass_stop();
   layer_mark_dirty(s_cells_root);
@@ -1661,6 +1727,62 @@ static void prv_nav_apply(DictionaryIterator *iter) {
   update_workout_display();
 }
 
+// --- stops ---
+
+static void prv_banner_done(void *ctx) {
+  s_banner_timer = NULL;
+  s_banner_alert = 0;
+  if (s_banner_layer) layer_set_hidden(s_banner_layer, true);
+}
+
+// Lime band in the middle of the screen: what happened, and the stop's name.
+static void prv_banner_update(Layer *layer, GContext *ctx) {
+  if (!s_banner_alert) return;
+  GRect b = layer_get_bounds(layer);
+  graphics_context_set_fill_color(ctx, C_LIME);
+  graphics_fill_rect(ctx, b, 0, GCornerNone);
+  graphics_context_set_stroke_color(ctx, GColorBlack);
+  graphics_context_set_stroke_width(ctx, 3);
+  graphics_draw_line(ctx, GPoint(0, 1), GPoint(b.size.w, 1));
+  graphics_draw_line(ctx, GPoint(0, b.size.h - 2), GPoint(b.size.w, b.size.h - 2));
+  const char *what = s_banner_alert == STOP_NEAR    ? "STOP IN 500 M" :
+                     s_banner_alert == STOP_ARRIVED ? "ARRIVED" :
+                     s_banner_alert == STOP_PAUSED  ? "PAUSED AT STOP" : "RIDING ON";
+  graphics_context_set_text_color(ctx, GColorBlack);
+  graphics_draw_text(ctx, what, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD), GRect(8, 4, b.size.w - 16, 22),
+                     GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+  graphics_draw_text(ctx, s_banner_name, fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD), GRect(8, 24, b.size.w - 16, 62),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+}
+
+static void prv_stop_apply(DictionaryIterator *iter) {
+  Tuple *t = dict_find(iter, MESSAGE_KEY_NAV_STATE);
+  if (t && t->value->int8 == NAV_NONE) { s_stop_known = false; s_stop_name[0] = 0; }
+  if ((t = dict_find(iter, MESSAGE_KEY_NAV_STOP)) && t->type == TUPLE_CSTRING) {
+    snprintf(s_stop_name, sizeof(s_stop_name), "%s", t->value->cstring);
+    s_stop_known = true;
+  }
+  if ((t = dict_find(iter, MESSAGE_KEY_NAV_STOP_DIST)))    s_stop_dist    = t->value->int32;
+  if ((t = dict_find(iter, MESSAGE_KEY_NAV_STOP_BEARING))) s_stop_bearing = t->value->int16;
+  t = dict_find(iter, MESSAGE_KEY_NAV_STOP_ALERT);
+  if (!t || s_state == STATE_SELECT) return;
+  int alert = t->value->int8;
+  if (alert < STOP_NEAR || alert > STOP_RESUMED) return;
+  if (alert == STOP_NEAR) {
+    static const uint32_t seg[] = { 200, 120, 600 };   // short, long: a stop is coming
+    vibes_enqueue_custom_pattern((VibePattern){ .durations = seg, .num_segments = 3 });
+  } else if (alert == STOP_ARRIVED) {
+    vibes_long_pulse();
+  } else {
+    vibes_short_pulse();   // same as pressing pause or resume
+  }
+  s_banner_alert = alert;
+  snprintf(s_banner_name, sizeof(s_banner_name), "%s", s_stop_name);
+  if (s_banner_timer) app_timer_cancel(s_banner_timer);
+  s_banner_timer = app_timer_register(alert == STOP_RESUMED ? 4000 : 8000, prv_banner_done, NULL);
+  if (s_banner_layer) { layer_set_hidden(s_banner_layer, false); layer_mark_dirty(s_banner_layer); }
+}
+
 // === Workout window ===
 
 static void prv_workout_load(Window *win) {
@@ -1670,6 +1792,10 @@ static void prv_workout_load(Window *win) {
   s_status_layer = layer_create(GRect(0, 206, 200, 22));
   layer_set_update_proc(s_status_layer, prv_status_update);
   layer_add_child(root, s_status_layer);
+  s_banner_layer = layer_create(GRect(0, 58, 200, 90));
+  layer_set_update_proc(s_banner_layer, prv_banner_update);
+  layer_set_hidden(s_banner_layer, s_banner_alert == 0);
+  layer_add_child(root, s_banner_layer);
   prv_build_page();
 }
 
@@ -1681,6 +1807,7 @@ static void prv_workout_unload(Window *win) {
   s_cell_count = 0;
   layer_destroy(s_cells_root);   s_cells_root = NULL;
   layer_destroy(s_status_layer); s_status_layer = NULL;
+  layer_destroy(s_banner_layer); s_banner_layer = NULL;
 }
 
 // === Init / Deinit ===

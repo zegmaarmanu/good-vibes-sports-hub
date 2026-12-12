@@ -149,7 +149,7 @@ class ServerClient(private val context: Context) {
             if (ref.isEmpty()) null else RouteStore.Node(ref, n.getDouble("lat"), n.getDouble("lon"), n.optDouble("at", 0.0))
         }
         return if (pts.isNotEmpty()) RouteStore(context).save(o.optString("name", fallbackName), pts, id,
-            nodes, System.currentTimeMillis()) else null
+            nodes, System.currentTimeMillis(), RouteStore.parseStops(o.optJSONArray("stops"))) else null
     }
 
     /** Downloads all server routes into the local RouteStore. Returns how many. */

@@ -44,6 +44,9 @@ class GpsService : Service() {
     // Route following (phase 3): the phone computes the guidance, the watch only shows it.
     private var navigator: Guide? = null
     private var nodeTracker: NodeTracker? = null   // next junction, for routes over a node network
+    private var stopTracker: StopTracker? = null   // next stop chosen in the planner (café, own stop...)
+    private var lastStop: StopTracker.Info? = null
+    private val autoPause = AutoPause()            // pause while standing at a stop
     private var routeName = ""
     private var navNameSent = false
     private var lastNavState = Constants.NAV_NONE
@@ -208,7 +211,7 @@ class GpsService : Service() {
                     val id = if (pick.isNotEmpty() && RouteStore(this).load(pick) != null) pick else ""
                     prefs().edit().putString(Constants.PREF_ACTIVE_ROUTE, id).apply()
                 }
-                handleCmd(cmdAction, sportVal)
+                handleCmd(cmdAction, sportVal, byWatch = true)
             }
             val hr = intent.getIntExtra(EXTRA_HR_BPM, 0)
             if (hr > 0) {
@@ -339,6 +342,12 @@ class GpsService : Service() {
             if (smoothSpeed < 0.3f) smoothSpeed = 0f   // standing still: show 0, not GPS drift
             lastSpeedCms = (smoothSpeed * 100).toInt()
             updateNav(lat, lon, if (loc.hasBearing() && spd > 1.0f) loc.bearing.toInt() else -1)
+            val st = lastStop
+            if (st != null && autoPause.onActive(System.currentTimeMillis(), if (st.here) st.index else -1,
+                    smoothSpeed, lat, lon)) {
+                autoPauseAt(st.name)
+                return
+            }
 
             gpsTick++
             if (gpsTick == 1 || gpsTick >= gpsTickLimit) {
@@ -351,12 +360,22 @@ class GpsService : Service() {
                 lastGpsFix = true   // sendGps bundles GPS_HAS_FIX=true
             }
         } else {
+            if (workoutState == Constants.STATUS_PAUSED && autoPause.isPaused) {
+                val pLat = autoPause.pausedLat
+                val pLon = autoPause.pausedLon
+                if (autoPause.onPaused(lat, lon, if (loc.hasAccuracy()) loc.accuracy else 999f)) {
+                    autoResume(pLat, pLon)
+                    return
+                }
+            }
             // Pre/post-workout: only notify watch when fix status changes
             sendGpsFixIfChanged(true)
         }
     }
 
-    private fun handleCmd(action: Int, sportVal: Int) {
+    /** byWatch: the rider pressed a button (then an automatic pause no longer applies). */
+    private fun handleCmd(action: Int, sportVal: Int, byWatch: Boolean = false) {
+        if (byWatch && (action == Constants.CMD_PAUSE || action == Constants.CMD_RESUME)) autoPause.forget()
         when (action) {
             Constants.CMD_START -> {
                 messenger.sendScreens(WatchScreensActivity.load(this).toBytes())
@@ -376,6 +395,7 @@ class GpsService : Service() {
                 workoutState = Constants.STATUS_ACTIVE
                 rideId = activeStartMs
                 store.begin(rideId, sport)
+                autoPause.reset()
                 loadActiveRoute()
                 setGpsRate(true)   // switch to high-rate GPS
                 updateNotification("Recording ${sportWord()}…")
@@ -488,6 +508,8 @@ class GpsService : Service() {
     private fun loadActiveRoute() {
         navigator = null
         nodeTracker = null
+        stopTracker = null
+        lastStop = null
         lastNavState = Constants.NAV_NONE
         navNameSent = false
         navTick = 0
@@ -500,10 +522,12 @@ class GpsService : Service() {
                     else try { Navigator(route.points) } catch (e: Exception) { null }
         routeName = route.name
         val nav = navigator
-        if (nav is Navigator && route.nodes.size >= 2) {
+        if (nav is Navigator) {
             // The site measured "at" along the full route; the phone's line is simplified.
             val full = routeLengthM(route.points)
-            nodeTracker = NodeTracker(route.nodes, if (full > 0) nav.totalM / full else 1.0)
+            val scale = if (full > 0) nav.totalM / full else 1.0
+            if (route.nodes.size >= 2) nodeTracker = NodeTracker(route.nodes, scale)
+            if (route.stops.isNotEmpty()) stopTracker = StopTracker(route.stops, scale)
         }
         Log.d(TAG, "Following '${route.name}' (${route.points.size} points)")
     }
@@ -512,21 +536,53 @@ class GpsService : Service() {
         val nav = navigator ?: return
         val g = nav.update(lat, lon)
         navTick++
-        // Every 2nd fix (~2 s), and at once when the state changes (off route, finished).
-        if (g.state == lastNavState && navNameSent && navTick < 2) return
+        // The next stop on every fix: the automatic pause needs to know when the rider is there.
+        val stop = (nav as? Navigator)?.let { n ->
+            stopTracker?.update(n.totalM - g.distEndM, g.state != Constants.NAV_OFF_ROUTE, lat, lon)
+        }
+        lastStop = stop
+        val alert = stopTracker?.alert ?: 0
+        if (alert == StopTracker.ALERT_NEAR && stop != null) updateNotification("Bijna bij ${stop.name}")
+        else if (alert == StopTracker.ALERT_ARRIVED && stop != null) updateNotification("Aangekomen bij ${stop.name}")
+        // Every 2nd fix (~2 s), and at once when the state changes (off route, finished) or at a stop.
+        if (alert == 0 && g.state == lastNavState && navNameSent && navTick < 2) return
         navTick = 0
         lastNavState = g.state
         val node = (nav as? Navigator)?.let { n ->
             nodeTracker?.update(n.totalM - g.distEndM, g.state != Constants.NAV_OFF_ROUTE, lat, lon)
         }
-        messenger.sendNav(g, courseDeg, if (navNameSent) null else routeName, nav.localPath(), node)
+        messenger.sendNav(g, courseDeg, if (navNameSent) null else routeName, nav.localPath(), node, stop, alert)
         navNameSent = true
     }
+
+    /** Standing still at a stop: pause the ride, as if the rider pressed pause on the watch. */
+    private fun autoPauseAt(name: String) {
+        Log.d(TAG, "Auto-pause at '$name'")
+        handleCmd(Constants.CMD_PAUSE, sport)
+        sendStatusToWatch(StopTracker.ALERT_PAUSED, name)
+        updateNotification("Gepauzeerd bij $name")
+    }
+
+    /** Riding on after an automatic pause. The stretch from the stop is counted as ridden. */
+    private fun autoResume(fromLat: Double, fromLon: Double) {
+        Log.d(TAG, "Auto-resume")
+        handleCmd(Constants.CMD_RESUME, sport)
+        lastLat = fromLat
+        lastLon = fromLon
+        sendStatusToWatch(StopTracker.ALERT_RESUMED, lastStop?.name ?: "")
+    }
+
+    private fun sendStatusToWatch(alert: Int, stopName: String) = messenger.sendStatus(
+        state = workoutState, sport = sport, elapsedS = (currentElapsedMs() / 1000).toInt(),
+        distanceM = totalDistM.toInt(), speedCms = lastSpeedCms, hrBpm = lastHr,
+        hasFix = lastGpsFix ?: false, stopAlert = alert, stopName = stopName)
 
     private fun clearNav() {
         if (navigator != null) messenger.sendNav(null, -1, null)
         navigator = null
         nodeTracker = null
+        stopTracker = null
+        lastStop = null
         lastNavState = Constants.NAV_NONE
     }
 
