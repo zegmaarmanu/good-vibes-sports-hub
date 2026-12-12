@@ -63,6 +63,10 @@
     return netShown || null;
   };
   var fromHere = function () { return val('from') === 'here'; };
+  // Home, saved under Instellingen: a start choice, "Naar huis" and a house on the map.
+  var home = root.dataset.home ? JSON.parse(root.dataset.home) : null;
+  if (home) home.name = 'Thuis';
+  var fromHome = function () { return !!home && val('from') === 'home'; };
   // Ordinary roads need openrouteservice; junction routes run on the own network copy.
   var needsOrs = function () { var m = mode(); return m === 'point' || (m === 'loop' && loopType() === 'road'); };
 
@@ -84,6 +88,7 @@
     start: '<path d="M9 6.5v11l9-5.5z" fill="currentColor"/>',
     end: '<path d="M5 21V3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M6 4h13v9H6z" fill="#fff" stroke="currentColor" stroke-width="1.6"/>'
       + '<path d="M6 4h3.3v3H6zM12.5 4h3.3v3h-3.3zM9.3 7h3.2v3H9.3zM15.8 7H19v3h-3.2zM6 10h3.3v3H6zM12.5 10h3.3v3h-3.3z" fill="currentColor"/>',
+    home: '<path d="M3.5 11.5 12 4l8.5 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 10v10h4.5v-5.5h3V20H18V10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>',
     loop: '<path d="M19 12a7 7 0 1 1-2.05-4.95" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M19.5 3.5v5h-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
   };
   // The same pictures on the buttons as on the map: start, end (flag) and stop.
@@ -92,7 +97,7 @@
       : PIN[what].replace('fill="#fff"', 'style="fill:var(--paper)"');   // checks on the button's own colour
     return '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">' + d + '</svg>';
   }
-  var PIN_TITLE = { start: 'Start', end: 'Eindpunt', loop: 'Start en einde (rondrit)' };
+  var PIN_TITLE = { start: 'Start', end: 'Eindpunt', loop: 'Start en einde (rondrit)', home: 'Thuis' };
   function pin(p, kind, ref) {
     var m = L.marker([p.lat, p.lon], {
       icon: L.divIcon({ className: 'mk mk-' + kind, iconSize: [34, 34], iconAnchor: [17, 17],
@@ -199,15 +204,16 @@
     L.polyline([[s.lat, s.lon], end], { color: '#000', weight: 2, dashArray: '4 8', opacity: 0.8, interactive: false }).addTo(pickLayer);
   }
 
-  function start() { return fromHere() ? here : startPt; }
+  function start() { return fromHome() ? home : fromHere() ? here : startPt; }
   // Step 1 is the start: until it is known, the map and the search pick it and the rest waits.
-  function needStart() { return mode() !== 'target' && !fromHere() && !startPt; }
+  function needStart() { return mode() !== 'target' && !fromHere() && !fromHome() && !startPt; }
   function hasStart() { return mode() === 'target' || !!start(); }
   function showStart() {
     var st = byId('startstatus'), s = start();
     root.classList.toggle('nostart', !hasStart());
-    byId('startchange').hidden = fromHere() || !startPt;
+    byId('startchange').hidden = fromHere() || fromHome() || !startPt;
     st.textContent = mode() === 'target' ? ''
+      : fromHome() ? 'Start: thuis'
       : fromHere() ? (here ? 'Start: jouw locatie' : 'Je locatie zoeken…')
         : s ? 'Start: ' + (s.name || (s.ref ? 'knooppunt ' + s.ref : 'gekozen punt'))
           : 'Tik je vertrekpunt aan op de kaart of zoek het bovenaan.';
@@ -239,6 +245,8 @@
       : e ? 'Einde: ' + (e.name || (e.ref ? 'knooppunt ' + e.ref : 'gekozen punt'))
         : 'Waar ga je naartoe? Tik je eindpunt aan op de kaart of zoek het bovenaan.';
     root.classList.toggle('noend', !!byId('endstatus').textContent && !e);
+    var eh = byId('endhome');
+    if (eh) eh.hidden = !(trip() === 'to' && !needStart() && !fromHome() && !(e && e.lat === home.lat && e.lon === home.lon));
   }
 
   function showMode() {
@@ -327,11 +335,18 @@
 
   // Junctions on the planned route stand out (white, number); the others step back (small, grey,
   // number only when zoomed in) but can still be tapped. Without a route all are shown in full.
+  // On the route: within ~30 m of the line itself (each segment, not only its points: on a long
+  // straight stretch the points lie far apart and a junction sits between two of them).
   function onRoute(n) {
     if (!routeLine) return false;
-    for (var i = 0; i < routeLine.length; i += 2) {
-      var p = routeLine[i], dy = (p[0] - n.lat) * 111320, dx = (p[1] - n.lon) * 111320 * 0.64;
-      if (dx * dx + dy * dy < 900) return true;        // within ~30 m
+    var kx = 111320 * Math.cos(n.lat * Math.PI / 180), ky = 111320;
+    for (var i = 0; i < routeLine.length; i++) {
+      var a = routeLine[i], b = routeLine[i + 1] || a;
+      var ax = (a[1] - n.lon) * kx, ay = (a[0] - n.lat) * ky, bx = (b[1] - n.lon) * kx, by = (b[0] - n.lat) * ky;
+      var dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+      var t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+      var x = ax + t * dx, y = ay + t * dy;
+      if (x * x + y * y < 900) return true;
     }
     return false;
   }
@@ -516,6 +531,8 @@
       fetch('/plannen/suggesties?' + new URLSearchParams({ q: q, lat: c.lat, lon: c.lng, z: map.getZoom() }), { credentials: 'same-origin' })
         .then(function (r) { return r.json(); }).then(function (list) {
           if (my !== sugReq || !Array.isArray(list)) return;
+          var hq = q.toLowerCase();
+          if (home && ('thuis'.indexOf(hq) === 0 || 'naar huis'.indexOf(hq) === 0 || hq === 'huis')) list = [{ name: 'Thuis', lat: home.lat, lon: home.lon }].concat(list);
           sugList = list; showList(list);
         }).catch(function () { /* no suggestions: "Zoek" still works */ });
     }, 250);
@@ -560,6 +577,7 @@
     if (n === 'from') {
       // From here: a round trip forgets the tapped start. Elsewhere: the search on the map asks for it.
       if (fromHere()) locate();
+      else if (fromHome()) map.setView([home.lat, home.lon], Math.max(map.getZoom(), 13));
       else if (!startPt) { hint('Tik je vertrekpunt aan op de kaart of zoek het bovenaan.'); sform.q.focus(); }
       redraw(); showActions(); autoPlan(); return;
     }
@@ -577,6 +595,15 @@
     hint('Tik je vertrekpunt aan op de kaart of zoek het bovenaan.');
     redraw(); showActions(); sform.q.focus();
   });
+  if (home) {
+    byId('endhome').addEventListener('click', function () { act('end', home); });
+    // The house on the map: tap it for start, end or stop.
+    L.marker([home.lat, home.lon], {
+      icon: L.divIcon({ className: 'mk mk-home', iconSize: [30, 30], iconAnchor: [15, 15],
+        html: '<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">' + PIN.home + '</svg>' }),
+      title: 'Thuis', zIndexOffset: 500,
+    }).on('click', function () { openCard({ lat: home.lat, lon: home.lon, kind: 'home', name: 'Thuis' }); }).addTo(map);
+  }
   byId('planclear').addEventListener('click', function () { picked = []; syncRefs(); redraw(); autoPlan(); });
   byId('planundo').addEventListener('click', function () { picked.pop(); syncRefs(); redraw(); showActions(); autoPlan(); });
   // Options: one tap away, over the map on a phone, always open on a wide screen.
@@ -616,7 +643,7 @@
   // tap any spot and give it a name. Chosen stops stay on the map (white) with the layer off.
   var KIND = { cafe: 'Café', coffee: 'Koffie', food: 'Eten', own: 'Eigen stop' };
   var KIND_STOP = KIND;       // what the server keeps as a stop; a found address or a junction is "own"
-  var KIND_LABEL = { place: 'Adres', node: 'Knooppunt' };
+  var KIND_LABEL = { place: 'Adres', node: 'Knooppunt', home: 'Jouw thuisadres' };
   var TYPE = { pub: 'café', bar: 'bar', biergarten: 'biertuin', cafe: 'koffiebar of tearoom', restaurant: 'restaurant', fast_food: 'frituur of snack', ice_cream: 'ijs' };
   var SHAPE = {
     cafe: 'M5 6h10v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM15 9h2.5a2.5 2.5 0 0 1 0 5H15M5 9.5h10',

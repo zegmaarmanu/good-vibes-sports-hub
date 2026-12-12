@@ -65,6 +65,9 @@ const SURF_ICONS = {
   mixed: SURF('<path d="M6 29 10 3M16 29 13 3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="21" cy="10" r="1.6" fill="currentColor"/><circle cx="25" cy="15" r="2" fill="currentColor"/><circle cx="21.5" cy="20" r="1.6" fill="currentColor"/><circle cx="26.5" cy="24" r="2.2" fill="currentColor"/><circle cx="22" cy="27.5" r="1.4" fill="currentColor"/>'),
   offroad: SURF('<path d="M2 26 11 11l5 7 4-5 10 13z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><circle cx="24" cy="7" r="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M8 29c3-2 6 0 9-2s6 0 9-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="1 3.2"/>'),
 };
+// A small house, for "Thuis" in the planner (start choice, "Naar huis", the map).
+const HOME_PATH = '<path d="M3.5 11.5 12 4l8.5 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 10v10h4.5v-5.5h3V20H18V10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>';
+const HOME_ICON = `<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">${HOME_PATH}</svg>`;
 const NET_ICON = '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="6" cy="6" r="3" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="18" cy="18" r="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path fill="none" stroke="currentColor" stroke-width="2.2" d="M8.5 8.5l7 7"/></svg>';
 const BIG_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
 const ICONS = {
@@ -349,7 +352,7 @@ export function stripPage({ r, net, items, print = false }) {
 </main>${print ? raw('<script>window.addEventListener("load", function () { setTimeout(function () { window.print(); }, 300); });</script>') : ''}</body></html>`;
 }
 
-export function planPage({ configured, sports, surfaces, networks, csrf }) {
+export function planPage({ configured, sports, surfaces, networks, csrf, home }) {
   // A row of large tap targets instead of a dropdown: one choice, always visible.
   const seg = (name, label, options, checked) => html`<fieldset class="seg" id="${name}Field"><legend>${label}</legend>
     <div>${Object.entries(options).map(([k, v]) => html`<label><input type="radio" name="${name}" value="${k}"${k === checked ? ' checked' : ''}><span>${String(v).replace('knooppunten', '\u00ADknooppunten')}</span></label>`)}</div></fieldset>`;
@@ -358,7 +361,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
     title: 'Route plannen', active: 'routes', body: html`
     <p class="crumb plan-crumb"><a href="/routes">‹ Routes</a></p>
     <h1 class="plan-title">Route plannen</h1>
-    <div id="planner" class="planner" data-csrf="${csrf}" data-configured="${configured ? '1' : ''}">
+    <div id="planner" class="planner${home ? ' hashome' : ''}" data-csrf="${csrf}" data-configured="${configured ? '1' : ''}" data-home="${home ? JSON.stringify({ name: home.name, lat: home.lat, lon: home.lon }) : ''}">
       <div class="plan-map">
         <div id="planmap" class="map" role="application" aria-label="Kaart: tik om punten of knooppunten te kiezen"></div>
         <!-- Over the top of the map: the search, only where it does something, and the next hint. -->
@@ -416,8 +419,9 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
         <!-- Step 1: where the route starts. Until it is known, the rest waits (greyed out). -->
         <div class="startstep" id="fromField">
           <fieldset class="seg from"><legend class="sr">Vertrek</legend>
-            <div><label><input type="radio" name="from" value="here" checked><span>Vanaf mijn locatie</span></label>
-              <label><input type="radio" name="from" value="pick"><span>Ander vertrekpunt</span></label></div>
+            <div><label><input type="radio" name="from" value="here" checked><span>${home ? 'Mijn locatie' : 'Vanaf mijn locatie'}</span></label>
+              ${home ? html`<label><input type="radio" name="from" value="home"><span>${raw(HOME_ICON)}Thuis</span></label>` : ''}
+              <label><input type="radio" name="from" value="pick"><span>${home ? 'Ander punt' : 'Ander vertrekpunt'}</span></label></div>
           </fieldset>
           <p class="startline"><span id="startstatus" aria-live="polite"></span> <button type="button" class="linkbtn" id="startchange" hidden>Wijzig</button></p>
         </div>
@@ -427,7 +431,8 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
           ${tripOpt('loop', 'Rondrit', true)}${tripOpt('to', 'Ergens naartoe', false)}
         </fieldset>
         <div class="viafield">${seg('via', 'Over', { rcn: 'Fietsknooppunten', rwn: 'Wandelknooppunten', road: 'Gewone wegen' }, 'rcn')}</div>
-        <p class="startline endline" data-for="to"><span id="endstatus" aria-live="polite"></span> <button type="button" class="linkbtn" id="endchange" hidden>Wijzig</button></p>
+        <p class="startline endline" data-for="to"><span id="endstatus" aria-live="polite"></span> <button type="button" class="linkbtn" id="endchange" hidden>Wijzig</button>
+          ${home ? html`<button type="button" class="small withico" id="endhome" hidden>${raw(HOME_ICON)}Naar huis</button>` : ''}</p>
         <div data-for="loop" class="loopctl">
           <label class="slider"><span class="sliderhead">Lengte <output id="kmOut" for="km">30 km</output></span>
             <input type="range" id="km" name="km" min="3" max="150" step="1" value="30"></label>
@@ -496,7 +501,7 @@ export function pairPage({ link, token, csrf }) {
     </section>` });
 }
 
-export function settingsPage({ maxHr, tokens, csrf, saved }) {
+export function settingsPage({ maxHr, home, tokens, csrf, saved, homeMissed }) {
   const rc = requestCtx.getStore() || {};
   const current = rc.theme || 'dark';
   return layout({
@@ -510,6 +515,15 @@ export function settingsPage({ maxHr, tokens, csrf, saved }) {
       <input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="theme" value="${k}">
       <input type="hidden" name="next" value="/instellingen">
       <button aria-pressed="${k === current ? 'true' : 'false'}">${label}</button></form>`)}</div>`}
+    <h2 id="thuis">Thuis</h2>
+    <form method="post" action="/instellingen/thuis" class="box stack">
+      <input type="hidden" name="csrf" value="${csrf}">
+      <label>Thuisadres <span class="muted small">(in de planner start of eindig je er met een tik)</span>
+        <input name="home" value="${home ? home.address : ''}" maxlength="200" placeholder="Straat en nummer, gemeente" autocomplete="street-address"></label>
+      ${homeMissed ? html`<p class="error">Dat adres vond ik niet op de kaart. Probeer het met straat, nummer en gemeente.</p>` : ''}
+      ${home ? html`<p class="small muted">Op de kaart: ${home.name}</p>` : ''}
+      <button>Opslaan</button>
+    </form>
     <h2>Hartslag</h2>
     <form method="post" action="/instellingen" class="box stack">
       <input type="hidden" name="csrf" value="${csrf}">

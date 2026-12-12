@@ -330,7 +330,7 @@ web.post('/routes/import', async (c) => {
 
 // === Route planner ===
 
-web.get('/plannen', (c) => c.html(V.planPage({ configured: plannerConfigured(), sports: SPORTS, surfaces: SURFACES, networks: NETWORKS, csrf: csrf(c) })));
+web.get('/plannen', async (c) => c.html(V.planPage({ configured: plannerConfigured(), sports: SPORTS, surfaces: SURFACES, networks: NETWORKS, csrf: csrf(c), home: await getSetting('home', null) })));
 
 web.get('/plannen/knooppunten', async (c) => {
   const q = c.req.query();
@@ -592,12 +592,21 @@ web.post('/weergave', (c) => {
 });
 web.get('/instellingen', async (c) => {
   const tokens = await sql`SELECT id, name, created_at, last_used_at FROM api_tokens ORDER BY created_at DESC`;
-  return c.html(V.settingsPage({ maxHr: await getSetting('maxHr', 190), tokens, csrf: csrf(c), saved: c.req.query('ok') }));
+  return c.html(V.settingsPage({ maxHr: await getSetting('maxHr', 190), home: await getSetting('home', null), tokens, csrf: csrf(c), saved: c.req.query('ok'), homeMissed: c.req.query('thuis') === '0' }));
 });
 web.post('/instellingen', async (c) => {
   const maxHr = Math.round(Number(c.get('body').maxHr));
   if (maxHr >= 120 && maxHr <= 230) await setSetting('maxHr', maxHr);
   return c.redirect('/instellingen?ok=1');
+});
+// Home address: put on the map once (Photon), so the planner can start or end there with one tap.
+web.post('/instellingen/thuis', async (c) => {
+  const q = String(c.get('body').home || '').trim().slice(0, 200);
+  if (!q) { await sql`DELETE FROM settings WHERE key = 'home'`; return c.redirect('/instellingen?ok=1'); }
+  const [hit] = await suggestAddress({ q, lat: 50.85, lon: 4.35, zoom: 8 });
+  if (!hit) return c.redirect('/instellingen?thuis=0#thuis');
+  await setSetting('home', { address: q, name: hit.name, lat: hit.lat, lon: hit.lon });
+  return c.redirect('/instellingen?ok=1#thuis');
 });
 web.post('/instellingen/tokens/:id{[0-9]+}/intrekken', async (c) => {
   await sql`DELETE FROM api_tokens WHERE id = ${c.req.param('id')}`;
