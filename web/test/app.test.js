@@ -157,3 +157,49 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   await req(`/instellingen/tokens/${tok}/intrekken`, form({ csrf: await csrfFrom('/instellingen') }));
   assert.equal((await req('/api/ping', { headers: auth })).status, 401);
 });
+
+test('places to stop: import per kind, map layers with thinning', opts, async () => {
+  const { createToken } = await import('../src/auth.js');
+  const auth = { authorization: `Bearer ${await createToken('pois-test')}`, 'content-type': 'application/json' };
+  const post = (body) => req('/api/pois', { method: 'POST', headers: auth, body: JSON.stringify(body) });
+  // 400 cafés on a 20 x 20 grid around Gent (about 50 m apart), one cyclists' café, one chain.
+  const cafes = [];
+  for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) {
+    const k = i * 20 + j;
+    cafes.push([`n${1000 + k}`, 'pub', k === 0 ? 'Fietscafé De Ketting' : `Café ${k}`, 51 + i * 0.0005, 3.7 + j * 0.0008,
+      k === 1 ? 'Mo-Su 10:00-22:00' : null, k === 2 ? 'Keten' : null, null, k === 0, false]);
+  }
+  cafes.push(['x1', 'pub', 'kapot', 51, 3.7, null, null, null, false, false]);   // bad id: skipped
+  assert.equal((await post({ kind: 'cafe', pois: cafes.slice(0, 50) })).status, 400);   // too few: refuse
+  assert.equal((await post({ kind: 'bier', pois: cafes })).status, 400);
+  assert.equal((await req('/api/pois', { method: 'POST', body: '{}' })).status, 401);
+  assert.equal((await (await post({ kind: 'cafe', pois: cafes })).json()).count, 400);
+  const food = cafes.slice(0, 120).map((p, i) => [`w${5000 + i}`, 'restaurant', `Resto ${i}`, p[3] + 0.0001, p[4], null, null, 'belgian', false, false]);
+  assert.equal((await (await post({ kind: 'food', pois: food })).json()).count, 120);
+
+  // A small view: everything, with what the map needs.
+  const small = await (await req('/plannen/plekken?kinds=cafe&s=50.9999&w=3.6999&n=51.0011&e=3.7021')).json();
+  assert.equal(small.thinned, false);
+  assert.equal(small.pois.length, 9);
+  const ketting = small.pois.find((p) => p.id === 'n1000');
+  assert.deepEqual({ ...ketting }, { id: 'n1000', kind: 'cafe', type: 'pub', name: 'Fietscafé De Ketting', lat: 51, lon: 3.7, hours: null, cycling: true, food: false, plain: true });
+  assert.equal(small.pois.find((p) => p.id === 'n1001').hours, 'Mo-Su 10:00-22:00');
+  assert.equal(small.pois.find((p) => p.id === 'n1002').plain, false);   // a chain is no volkscafé
+
+  // Only the layers asked for; unknown kinds are ignored.
+  const both = await (await req('/plannen/plekken?kinds=cafe,food,bier&s=50.99&w=3.69&n=51.02&e=3.72')).json();
+  assert.equal(both.thinned, true, JSON.stringify(both).slice(0, 200));
+  assert.ok(both.pois.length <= 250 && both.pois.length > 100, `thinned to ${both.pois.length}`);
+  assert.ok(both.pois.some((p) => p.kind === 'food') && both.pois.some((p) => p.kind === 'cafe'));
+  assert.ok(both.pois.some((p) => p.id === 'n1000'), "the cyclists' café wins its cell");
+  assert.deepEqual((await (await req('/plannen/plekken?kinds=&s=50&w=3&n=51&e=4')).json()).pois, []);
+
+  // Zoomed out too far, or nonsense.
+  const far = await req('/plannen/plekken?kinds=cafe&s=50&w=3&n=51&e=4');
+  assert.equal(far.status, 400); assert.match((await far.json()).error, /Zoom verder in/);
+  assert.equal((await req('/plannen/plekken?kinds=cafe&s=a&w=3&n=51&e=4')).status, 400);
+
+  // A new import replaces the old one of that kind only.
+  assert.equal((await (await post({ kind: 'cafe', pois: cafes.slice(0, 100) })).json()).count, 100);
+  assert.deepEqual((await sql`SELECT kind, count(*)::int AS n FROM pois GROUP BY kind ORDER BY kind`).map((r) => [r.kind, r.n]), [['cafe', 100], ['food', 120]]);
+});

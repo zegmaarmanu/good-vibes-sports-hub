@@ -12,6 +12,7 @@ import { activityStats, ascentOf, hrPerPoint, hrZones, routeLength } from './sta
 import { parseActivityGpx, parseRouteGpx, activityToGpx, routeToGpx, safeFileName } from './gpx.js';
 import { lineChart, barChart } from './charts.js';
 import { localNodes, replaceNodes, routeNodes } from './nodes.js';
+import { POI_KINDS, PoiError, poisIn, replacePois } from './pois.js';
 import { storeLinks, commitLinks, linesInBox } from './network.js';
 import { planOnNetwork, planNetworkLoop } from './netplan.js';
 import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, planRoute, planNodeLoop, planDirectedLoop, networkNodes, plannerConfigured, searchAddress, reverseRefName } from './planner.js';
@@ -116,6 +117,14 @@ api.get('/routes/:id{[0-9]+}', async (c) => {
   return c.json({ id: String(r.id), name: r.name, points: r.points, net, nodes });
 });
 // Own copy of the junctions, sent by scripts/import-nodes.py: { net, nodes: [[osmId, ref, lat, lon], ...] }.
+// Own copy of places to stop (map layers), sent by scripts/import-pois.py: { kind, pois: [[osmId, amenity, name, lat, lon, hours, brand, cuisine, cycling, food], ...] }.
+api.post('/pois', async (c) => {
+  const b = await c.req.json().catch(() => null);
+  if (!b || !POI_KINDS[b.kind] || !Array.isArray(b.pois) || b.pois.length < 100 || b.pois.length > 300000) {
+    return c.json({ error: 'invalid body' }, 400);
+  }
+  return c.json({ kind: b.kind, count: await replacePois(b.kind, b.pois) });
+});
 api.post('/nodes', async (c) => {
   const b = await c.req.json().catch(() => null);
   if (!b || !NETWORKS[b.net] || !Array.isArray(b.nodes) || b.nodes.length < 100 || b.nodes.length > 500000) {
@@ -324,6 +333,17 @@ web.get('/plannen/knooppunten', async (c) => {
   }
 });
 
+// Places on the planner map (cafés, coffee, food): ?kinds=cafe,food&s=&w=&n=&e=
+web.get('/plannen/plekken', async (c) => {
+  const q = c.req.query();
+  try {
+    return c.json(await poisIn({ kinds: q.kinds, south: q.s, west: q.w, north: q.n, east: q.e }));
+  } catch (e) {
+    if (e instanceof PoiError) return c.json({ error: e.message }, 400);
+    console.error('plekken', e);
+    return c.json({ error: 'Plekken ophalen lukte niet.' }, 502);
+  }
+});
 // The official links in view, drawn under the junctions on the planner map.
 web.get('/plannen/netwerk', async (c) => {
   const q = c.req.query();

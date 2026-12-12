@@ -32,6 +32,11 @@ TEST_DATABASE_URL=postgres://gvs:gvs@127.0.0.1:55432/gvs npm test   # wist de da
 - `GET /api/ping`
 - `POST /api/activities` `{clientId, sport, name, points: [[tMs, lat, lon, ele]], hr: [[tMs, bpm]], interrupted}` — dezelfde `clientId` opnieuw sturen overschrijft.
 - `GET /api/routes`, `GET /api/routes/:id` → `{id, name, points: [[lat, lon, ele]]}`
+- `POST /api/pois` `{kind, pois: [[osmId, amenity, name, lat, lon, hours, brand, cuisine, cycling, food]]}` — vervangt alle plekken van één laag (`cafe`, `coffee`, `food`); gestuurd door `scripts/import-pois.py`.
+
+## Plekken op de kaart (cafés, koffie, eten)
+
+Eigen kopie uit OpenStreetMap (België + Nederland), maandelijks ververst door `scripts/refresh-nodes.sh` (cron op de NAS) samen met de knooppunten. `GET /plannen/plekken?kinds=cafe,coffee,food&s=&w=&n=&e=` geeft de plekken in een kaartbeeld (hooguit ~250, anders uitgedund per rastervak) of "Zoom verder in". Zie [het voorstel](../docs/voorstel-cafes-tussenstops.md).
 
 ## Koppelen
 

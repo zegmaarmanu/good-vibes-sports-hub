@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Monthly refresh of the own junction copy (knooppunten, Belgium + Netherlands).
-# Runs on the NAS from cron; downloads the OpenStreetMap extracts from Geofabrik,
-# extracts the junctions and sends them to sport.zegmaarmanu.be (scripts/import-nodes.py).
+# Monthly refresh of the own junction copy (knooppunten, Belgium + Netherlands) and of the
+# places to stop (cafés, coffee, food). Runs on the NAS from cron; downloads the OpenStreetMap
+# extracts from Geofabrik and sends them to sport.zegmaarmanu.be (scripts/import-nodes.py,
+# scripts/import-pois.py).
 set -euo pipefail
 DIR="${GVS_OSM_DIR:-$HOME/.cache/gvs-osm}"
 URL="${GVS_URL:-https://sport.zegmaarmanu.be}"
@@ -15,4 +16,6 @@ for c in belgium netherlands; do
     && [ -s "$c.osm.pbf.part" ] && mv "$c.osm.pbf.part" "$c.osm.pbf" || rm -f "$c.osm.pbf.part"
 done
 .venv/bin/python "$HERE/import-nodes.py" --pbf belgium.osm.pbf --pbf netherlands.osm.pbf \
+  --url "$URL" --token-file "$TOKEN_FILE"
+.venv/bin/python "$HERE/import-pois.py" --pbf belgium.osm.pbf --pbf netherlands.osm.pbf \
   --url "$URL" --token-file "$TOKEN_FILE"

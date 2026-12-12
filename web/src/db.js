@@ -85,6 +85,23 @@ const MIGRATIONS = [
   // Surface per link (metres paved and unpaved; the rest is unknown), from the import. Lets the
   // planner show and steer how much of a junction route is unpaved.
   `ALTER TABLE network_links ADD COLUMN paved_m real NOT NULL DEFAULT 0, ADD COLUMN unpaved_m real NOT NULL DEFAULT 0;`,
+  // Places to stop on a ride (map layers in the planner), an own copy from OpenStreetMap
+  // (Belgium + Netherlands), refreshed monthly by scripts/import-pois.py.
+  `CREATE TABLE pois (
+     kind     text NOT NULL,                 -- cafe | coffee | food
+     osm_id   text NOT NULL,                 -- n123 (node) or w456 (building outline)
+     amenity  text NOT NULL,                 -- pub, bar, biergarten, cafe, restaurant, fast_food, ice_cream
+     name     text NOT NULL DEFAULT '',
+     lat      double precision NOT NULL,
+     lon      double precision NOT NULL,
+     hours    text,                          -- opening_hours as written in OpenStreetMap
+     brand    text,                          -- chain (Starbucks…); none for a local café
+     cuisine  text,
+     cycling  boolean NOT NULL DEFAULT false, -- cyclists' café
+     food     boolean NOT NULL DEFAULT false, -- a café that also serves food
+     PRIMARY KEY (kind, osm_id)
+   );
+   CREATE INDEX pois_area ON pois (kind, lat, lon);`,
 ];
 
 export async function migrate() {
