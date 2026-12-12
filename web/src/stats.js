@@ -127,3 +127,17 @@ export function hrPerPoint(points, hr) {
   }
   return out;
 }
+
+/**
+ * What kind of route, for the icons in the list: trip 'loop' | 'to' | 'target', and the junction
+ * network ('rcn' | 'rwn') when it was planned over junctions. Older routes and GPX files: a loop
+ * when start and end lie within 250 m of each other.
+ */
+export function routeKind({ source = '', n = 0, a = null, b = null }) {
+  const m = /^plan-(loop|nodes|point|target)(?:-(rcn|rwn))?$/.exec(source || '');
+  const net = m ? (m[2] || (m[1] === 'nodes' ? 'rcn' : null)) : null;
+  if (n === 1 || (m && m[1] === 'target')) return { trip: 'target', net: null };
+  if (m && m[1] === 'loop') return { trip: 'loop', net };
+  const closed = a && b && routeLength([a, b]) < 250;
+  return { trip: closed && !(m && m[1] !== 'loop') ? 'loop' : 'to', net };
+}

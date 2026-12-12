@@ -116,6 +116,7 @@
     go.className = preview ? '' : 'primary';
     go.disabled = !configured && needsOrs();
     byId('plansave').hidden = !preview;
+    showSaveAs();
     var target = m === 'target' && picked.length;
     if (target && picked[0].name) suggestName(picked[0].name);   // the target's name, unless you typed one
     byId('routenamewrap').hidden = !preview && !target;
@@ -350,11 +351,25 @@
     }
     return false;
   }
+  // Zoomed out the junctions would lie on top of each other: keep only those with room around
+  // them on screen, the ones on the route first (they always stay). Zooming in shows more.
   function drawNodes() {
     nodeLayer.clearLayers();
-    var dimAll = !!routeLine, labels = map.getZoom() >= 14;
-    nodes.forEach(function (n) {
-      var on = !dimAll || onRoute(n);
+    var dimAll = !!routeLine, labels = map.getZoom() >= 14, grid = {}, CELL = 40;
+    var list = nodes.map(function (n) { return { n: n, on: !dimAll || onRoute(n), p: map.latLngToLayerPoint([n.lat, n.lon]) }; });
+    if (dimAll) list.sort(function (a, b) { return b.on - a.on; });
+    function room(x, gap, keep) {
+      var cx = Math.floor(x.p.x / CELL), cy = Math.floor(x.p.y / CELL);
+      for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) {
+        var c = grid[(cx + i) + ',' + (cy + j)];
+        if (c && !keep) for (var k = 0; k < c.length; k++) { var dx = c[k].x - x.p.x, dy = c[k].y - x.p.y; if (dx * dx + dy * dy < gap * gap) return false; }
+      }
+      (grid[cx + ',' + cy] = grid[cx + ',' + cy] || []).push(x.p);
+      return true;
+    }
+    list.forEach(function (x) {
+      var n = x.n, on = x.on;
+      if (!room(x, on ? 38 : labels ? 30 : 18, dimAll && on)) return;
       var m = L.circleMarker([n.lat, n.lon], on
         ? { radius: 17, color: '#000', weight: 2, fillColor: '#fff', fillOpacity: 1, pane: 'dots', renderer: dotRenderer }
         : { radius: labels ? 12 : 7, color: '#000', weight: 1.5, fillColor: '#9a9a9a', fillOpacity: 0.7, pane: 'dots', renderer: dotRenderer });
@@ -368,7 +383,7 @@
       }).addTo(nodeLayer);
     });
   }
-  map.on('zoomend', function () { if (routeLine && nodes.length) drawNodes(); });
+  map.on('zoomend', function () { if (nodes.length) drawNodes(); });
   // The signposted links, so you can see which junctions connect.
   var netKey = '';
   function loadNetwork() {
@@ -636,6 +651,16 @@
     });
   }
   byId('plansave').addEventListener('click', function () { save(this); });
+  // Save as: a junction strip (or the list with stops) to print or save as PDF, a GPX file, the watch.
+  function showSaveAs() {
+    var nodesOn = !!(lastRes && lastRes.nodes.length >= 2), stopsOn = !!(lastRes && lastRes.stops.length);
+    byId('saveas').hidden = !preview;
+    byId('savestrip').hidden = !nodesOn && !stopsOn;
+    byId('savestrip').textContent = nodesOn ? 'Knooppuntenstrip / pdf' : 'Routelijst / pdf';
+  }
+  byId('savestrip').addEventListener('click', function () { save(this, '/strip?print=1' + (currentNet() && lastRes && lastRes.nodes.length ? '&net=' + currentNet() : '')); });
+  byId('savegpx').addEventListener('click', function () { save(this, '?gpx=1'); });
+  if (byId('savewatch')) byId('savewatch').addEventListener('click', function () { save(this, '?watch=1'); });
 
   // --- places on the map (cafés, coffee, food) and stops (tussenstops) ---
   // Layers are switched on in the panel behind the layers button; the choice is remembered on
@@ -945,6 +970,7 @@
         var along = (res.stops || []).map(function (x) { var i = stopIndex(x); return i >= 0 ? stops[i] : null; });
         if (along.length === stops.length && along.every(Boolean)) { stops = along; drawStops(); }
         lastRes = { distanceM: res.distanceM, nodes: res.nodes || [], stops: res.stops || [], loop: m === 'loop' };
+        showSaveAs();
         renderList();
         showActions();
         return;

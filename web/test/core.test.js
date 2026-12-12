@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { activityStats, ascentOf, hrZones, routeLength } from '../src/stats.js';
+import { activityStats, ascentOf, hrZones, routeLength, routeKind } from '../src/stats.js';
 import { parseActivityGpx, parseRouteGpx, activityToGpx, safeFileName } from '../src/gpx.js';
 import { lineChart } from '../src/charts.js';
 import { html, raw } from '../src/views.js';
@@ -344,4 +344,17 @@ test('stops: a loop loses its out-and-back bits, except where a stop is', async 
   // A café at the end of that street: the spur stays.
   const end = P(200, 600);
   assert.equal(removeSpurs(pts, [{ lat: end[0], lon: end[1] }]).length, pts.length);
+});
+
+test('routeKind: round trip, somewhere else, target, junction network', () => {
+  const a = [50.83, 4.08, 0], near = [50.8305, 4.0805, 0], far = [50.9, 4.2, 0];
+  assert.deepEqual(routeKind({ source: 'plan-loop-rcn', n: 50, a, b: near }), { trip: 'loop', net: 'rcn' });
+  assert.deepEqual(routeKind({ source: 'plan-loop', n: 50, a, b: near }), { trip: 'loop', net: null });
+  assert.deepEqual(routeKind({ source: 'plan-nodes-rwn', n: 50, a, b: far }), { trip: 'to', net: 'rwn' });
+  assert.deepEqual(routeKind({ source: 'plan-nodes', n: 50, a, b: far }), { trip: 'to', net: 'rcn' });
+  assert.deepEqual(routeKind({ source: 'plan-point', n: 50, a, b: far }), { trip: 'to', net: null });
+  assert.deepEqual(routeKind({ source: 'plan-target', n: 1, a, b: a }), { trip: 'target', net: null });
+  // A GPX file: a loop when it ends where it starts.
+  assert.deepEqual(routeKind({ source: 'gpx', n: 80, a, b: near }), { trip: 'loop', net: null });
+  assert.deepEqual(routeKind({ source: 'gpx', n: 80, a, b: far }), { trip: 'to', net: null });
 });

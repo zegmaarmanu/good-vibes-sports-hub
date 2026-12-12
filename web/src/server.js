@@ -8,7 +8,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { sql, migrate, getSetting, setSetting } from './db.js';
 import * as auth from './auth.js';
 import * as V from './views.js';
-import { activityStats, ascentOf, hrPerPoint, hrZones, routeLength } from './stats.js';
+import { activityStats, ascentOf, hrPerPoint, hrZones, routeLength, routeKind } from './stats.js';
 import { parseActivityGpx, parseRouteGpx, activityToGpx, routeToGpx, safeFileName } from './gpx.js';
 import { lineChart, barChart } from './charts.js';
 import { localNodes, replaceNodes, routeNodes } from './nodes.js';
@@ -308,7 +308,8 @@ web.post(`/ritten${idParam}/verwijderen`, async (c) => {
 // === Routes ===
 
 web.get('/routes', async (c) => {
-  const list = await sql`SELECT id, name, distance_m, ascent_m, created_at FROM routes ORDER BY created_at DESC`;
+  const list = (await sql`SELECT id, name, distance_m, ascent_m, created_at, source, jsonb_array_length(points) AS n,
+      points->0 AS a, points->-1 AS b FROM routes ORDER BY created_at DESC`).map((r) => ({ ...r, ...routeKind(r) }));
   return c.html(V.routesPage({ list, csrf: csrf(c), error: c.req.query('fout') ? 'In dat bestand stond geen route.' : '' }));
 });
 
@@ -492,7 +493,8 @@ web.post('/plannen', async (c) => {
     // Not saved yet: the planner shows it first, "Bewaren" stores it (POST /plannen/bewaar).
     const token = crypto.randomUUID();
     for (const [k, v] of previews) if (Date.now() - v.at > 3600_000 || previews.size > 50) previews.delete(k);
-    previews.set(token, { at: Date.now(), name, points: plan.points, source: 'plan-' + mode, stops: along });
+    // The source says how it was planned, with the network for a junction route: plan-loop-rcn, plan-point, ...
+    previews.set(token, { at: Date.now(), name, points: plan.points, source: 'plan-' + mode + (wanted ? '-' + net : ''), stops: along });
     return c.json({ preview: token, name, distanceM: lengthM, ascentM: ascentOf(plan.points.map((p) => p[2])),
       line: plan.points.map((p) => [p[0], p[1]]), refs, network: !!plan.offNetwork, offNetwork: plan.offNetwork?.length || 0,
       noLinks: wanted && !plan.offNetwork, surface: plan.surface || null, stops: along, minKm: plan.minKm || null, nodes: passed });
@@ -523,7 +525,8 @@ web.get(`/routes${idParam}`, async (c) => {
   const eles = r.points.map((p) => p[2]);
   const chart = !hasRelief(eles) ? '' : lineChart({ xs, ys: eles, title: 'Hoogte', unit: 'm', fmtX: (x) => `${Math.round(x * 10) / 10}`, fill: true });
   const { net, nodes } = await routeNodes(r.points).catch(() => ({ net: null, nodes: [] }));
-  return c.html(V.routePage({ r, chart: String(chart), geo: geoOf(r.points.map((p) => [p[0], p[1]])), csrf: csrf(c), nodes, net, ready: c.req.query('klaar') === '1', flipped: c.req.query('omgedraaid') === '1' }));
+  return c.html(V.routePage({ r, chart: String(chart), geo: geoOf(r.points.map((p) => [p[0], p[1]])), csrf: csrf(c), nodes, net, ready: c.req.query('klaar') === '1', flipped: c.req.query('omgedraaid') === '1',
+    then: c.req.query('gpx') === '1' ? 'gpx' : c.req.query('watch') === '1' ? 'watch' : '' }));
 });
 
 // The route as a junction strip to print (or save as PDF): every junction and stop in riding

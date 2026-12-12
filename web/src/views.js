@@ -220,15 +220,35 @@ export function activityPage({ a, charts, zones, maxHr, geo, csrf }) {
     <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/arrows.js"></script><script src="/static/map.js"></script>` });
 }
 
+// What kind of route, as a small picture in the list: a round trip, somewhere else, a target;
+// plus a junction sign for a route over the cycling or walking junctions.
+const TRIP_ICONS = {
+  loop: ['Rondrit', '<path d="M19 12a7 7 0 1 1-2.05-4.95" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M19.5 3.5v5h-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'],
+  to: ['Ergens naartoe', '<path d="M5 21V3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M6 4h13l-3 4.5 3 4.5H6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'],
+  target: ['Doel (kompas)', '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m15.5 8.5-2 5-5 2 2-5z" fill="currentColor"/>'],
+};
+const routeIcon = (r) => {
+  const [label, path] = TRIP_ICONS[r.trip] || TRIP_ICONS.to;
+  const nodes = r.net ? (r.net === 'rwn' ? 'wandelknooppunten' : 'fietsknooppunten') : '';
+  return html`<span class="rkind" title="${label}${nodes ? ` over ${nodes}` : ''}"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">${raw(path)}</svg>${nodes ? html`<b class="rnet">${r.net === 'rwn' ? 'W' : 'F'}</b>` : ''}<span class="sr">${label}${nodes ? ` over ${nodes}` : ''}</span></span>`;
+};
+
 export function routesPage({ list, csrf, error }) {
+  const inApp = !!(requestCtx.getStore() || {}).app;
   return layout({
     title: 'Routes', active: 'routes', body: html`
     <h1>Routes</h1>
     ${planCta('Kies lengte en richting, de route verschijnt meteen op de kaart')}
-    ${list.length ? html`<ul class="list">${list.map((r) => html`<li><a href="/routes/${r.id}">
+    ${list.length ? html`<ul class="list routelist">${list.map((r) => html`<li><a href="/routes/${r.id}">
+      ${routeIcon(r)}
       <span class="main"><b>${r.name}</b><span class="muted small">toegevoegd ${dateShort(r.created_at)}</span></span>
-      <span class="nums"><b>${km(r.distance_m)}</b><span class="muted small">↑ ${Math.round(r.ascent_m)} m</span></span>
-    </a></li>`)}</ul>` : html`<p class="empty">Nog geen routes. Plan er een; open ze daarna in de app en tik op <b>Start op de watch</b>.</p>`}
+      <span class="nums">${r.trip === 'target' ? html`<b>doel</b>` : html`<b>${km(r.distance_m)}</b><span class="muted small">↑ ${Math.round(r.ascent_m)} m</span>`}</span>
+    </a>
+    <div class="rquick">
+      ${inApp ? html`<a class="button small primary" href="gvsports://follow?id=${r.id}&amp;start=1">Naar de watch</a>` : ''}
+      ${r.trip !== 'target' ? html`<a class="button small" href="/routes/${r.id}.gpx">GPX</a>` : ''}
+      ${r.net ? html`<a class="button small" href="/routes/${r.id}/strip?net=${r.net}">Knooppuntenstrip</a>` : ''}
+    </div></li>`)}</ul>` : html`<p class="empty">Nog geen routes. Plan er een; open ze daarna in de app en tik op <b>Start op de watch</b>.</p>`}
     <details class="box"${error ? raw(' open') : ''}><summary>GPX-route importeren</summary>
       <form method="post" action="/routes/import" enctype="multipart/form-data" class="stack">
         <input type="hidden" name="csrf" value="${csrf}">
@@ -241,9 +261,13 @@ export function routesPage({ list, csrf, error }) {
     ${planBar}` });
 }
 
-export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready = false, flipped = false }) {
+export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready = false, flipped = false, then = '' }) {
+  const inApp = !!(requestCtx.getStore() || {}).app;
+  // Just saved from the planner as a GPX file or for the watch: do that right away.
+  const go = then === 'gpx' ? `/routes/${r.id}.gpx` : then === 'watch' && inApp ? `gvsports://follow?id=${r.id}&start=1` : '';
   return layout({
     title: r.name, active: 'routes', body: html`
+    ${go ? html`<meta http-equiv="refresh" content="0;url=${go}"><p class="notice" role="status">Bewaard. ${then === 'gpx' ? 'Je GPX-bestand wordt gedownload.' : 'Op weg naar je watch.'}</p>` : ''}
     <p class="crumb"><a href="/routes">‹ Routes</a></p>
     <h1>${r.name}</h1>
     ${flipped ? html`<p class="notice" role="status">Omgedraaid: je rijdt deze route nu in de andere richting. De pijlen op de kaart tonen de richting.</p>` : ''}
@@ -458,6 +482,12 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
         <div class="plan-actions">
           <button type="button" id="plango">Plan route</button>
           <button type="button" class="primary" id="plansave" hidden>Route bewaren</button>
+        </div>
+        <!-- Or save it straight as what you need: a strip to print (or PDF), a GPX file, the watch. -->
+        <div class="saveas" id="saveas" hidden><span class="small muted">Of bewaar en</span>
+          <button type="button" class="small" id="savestrip">Knooppuntenstrip / pdf</button>
+          <button type="button" class="small" id="savegpx">GPX downloaden</button>
+          ${(requestCtx.getStore() || {}).app ? html`<button type="button" class="small" id="savewatch">Naar de watch</button>` : ''}
         </div>
       </div>
 

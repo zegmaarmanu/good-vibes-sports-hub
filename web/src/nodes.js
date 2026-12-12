@@ -4,7 +4,7 @@ import { sql } from './db.js';
 const known = new Map();   // net -> true once the table holds junctions for it
 
 /** Junctions in an area from the own copy, or null when there is no copy for this network yet. */
-export async function localNodes({ net, south, west, north, east, limit = 5000 }) {
+export async function localNodes({ net, south, west, north, east, limit = 30000 }) {
   if (!known.get(net)) {
     const [row] = await sql`SELECT 1 FROM network_nodes WHERE net = ${net} LIMIT 1`;
     if (!row) return null;
