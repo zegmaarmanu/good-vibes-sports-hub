@@ -40,6 +40,15 @@ export const tempo = (sport, ms) => (sport === 'cycling' ? speed(ms) : pace(ms))
 // === Layout ===
 
 // What a stop (tussenstop) is, in words: the map layers plus your own stops.
+// Start, end and stop: the same pictures as the pins on the planner map (plan.js PIN).
+const ACT_ICON = (d) => `<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">${d}</svg>`;
+const ACT_ICONS = {
+  start: ACT_ICON('<path d="M9 6.5v11l9-5.5z" fill="currentColor"/>'),
+  end: ACT_ICON('<path d="M5 21V3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M6 4h13v9H6z" style="fill:var(--paper)" stroke="currentColor" stroke-width="1.6"/><path d="M6 4h3.3v3H6zM12.5 4h3.3v3h-3.3zM9.3 7h3.2v3H9.3zM15.8 7H19v3h-3.2zM6 10h3.3v3H6zM12.5 10h3.3v3h-3.3z" fill="currentColor"/>'),
+  stop: ACT_ICON('<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5 21V4M5 4h12l-3 4 3 4H5"/>'),
+};
+const LIST_ICON = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="5" cy="6" r="2" fill="currentColor"/><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="5" cy="18" r="2" fill="currentColor"/><path d="M10 6h11M10 12h11M10 18h11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+const MAP_ICON = '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>';
 const STOP_KINDS = { cafe: 'Café', coffee: 'Koffie', food: 'Eten', own: 'Eigen stop' };
 // The same shapes as the markers on the planner map (plan.js), so a button looks like what it shows.
 const POI_ICONS = {
@@ -251,6 +260,7 @@ export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready =
         <input type="hidden" name="csrf" value="${csrf}">
         <button>${raw(ICONS.swap)} Route omdraaien</button>
       </form>` : ''}
+${nodes.length >= 2 || (r.stops || []).length ? html`<a class="button" href="/routes/${r.id}/strip${net ? `?net=${net}` : ''}">${nodes.length >= 2 ? 'Knooppuntenstrip afdrukken' : 'Routelijst afdrukken'}</a>` : ''}
       <a class="button" href="/routes/${r.id}.gpx">GPX downloaden</a>
       <details class="box"><summary>Naam wijzigen of verwijderen</summary>
         <form method="post" action="/routes/${r.id}/naam" class="stack">
@@ -266,6 +276,77 @@ export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready =
     </div>
     ${(requestCtx.getStore() || {}).app ? html`<div class="actionbar"><a class="button primary" href="gvsports://follow?id=${r.id}&amp;start=1">Start op de watch</a></div>` : ''}
     <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/arrows.js"></script><script src="/static/map.js"></script>` });
+}
+
+/** Kilometres with one decimal and a comma, for the strip: 2,4 */
+const km1 = (m) => (Math.round(m / 100) / 10).toFixed(1).replace('.', ',');
+
+/**
+ * The route as a junction strip on paper: a narrow strip to cut out for the handlebar (the
+ * numbers in a row with the km in between), and the full list with stops and running km.
+ * Black on white whatever the theme, A4, no map. items: see itinerary() in stops.js.
+ */
+export function stripPage({ r, net, items, print = false }) {
+  const netName = net === 'rwn' ? 'Wandelknooppunten' : net === 'rcn' ? 'Fietsknooppunten' : '';
+  const refs = items.filter((it) => it.ref || it.type === 'node');
+  const nodeCount = items.filter((it) => it.type === 'node').length + items.filter((it) => (it.type === 'start' || it.type === 'end') && it.ref).length;
+  const stops = items.filter((it) => it.type === 'stop');
+  const label = (it) => it.type === 'start' ? 'Start' : it.type === 'end' ? (it.loop ? 'Terug aan de start' : 'Einde') : it.type === 'stop' ? it.name : '';
+  const today = new Date().toLocaleDateString('nl-BE', { day: 'numeric', month: 'long', year: 'numeric' });
+  // The handlebar strip: only what has a number, plus the stops by name, with the km between.
+  const bar = items.filter((it) => it.ref || it.type === 'stop');
+  return html`<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knooppuntenstrip · ${r.name}</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: #000; font: 15px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 16px; }
+  .tools { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
+  .tools a, .tools button { font: inherit; font-weight: 700; color: #000; background: #fff; border: 2px solid #000; border-radius: 6px; padding: 10px 16px; text-decoration: none; cursor: pointer; box-shadow: 4px 4px 0 #000; }
+  .tools button { background: #aaff00; }
+  .tools button:active, .tools a:active { transform: translate(4px, 4px); box-shadow: none; }
+  h1 { font-size: 24px; margin: 0 0 2px; }
+  .meta { margin: 0 0 14px; font-weight: 600; }
+  .bar { border: 2px dashed #000; padding: 10px 12px; margin: 0 0 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 2px; }
+  .bar .n { display: inline-grid; place-items: center; min-width: 34px; height: 34px; padding: 0 4px; border: 2.5px solid #000; border-radius: 17px; font-weight: 800; font-size: 17px; }
+  .bar .s { font-weight: 700; font-size: 12px; border: 2px solid #000; border-radius: 4px; padding: 2px 5px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar .d { font-size: 11px; padding: 0 3px; white-space: nowrap; }
+  .cut { font-size: 11px; margin: 0 0 18px; }
+  ol { list-style: none; margin: 0; padding: 0; columns: 2 260px; column-gap: 28px; }
+  li { break-inside: avoid; display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 0 10px; }
+  li .mark { display: grid; place-items: center; width: 40px; height: 40px; border: 2.5px solid #000; border-radius: 50%; font-weight: 800; font-size: 18px; }
+  li.stop .mark { border-radius: 6px; font-size: 13px; }
+  li.start .mark, li.end .mark { background: #000; color: #fff; font-size: 13px; }
+  li .what { font-weight: 700; }
+  li .what small { display: block; font-weight: 400; }
+  li .tot { font-variant-numeric: tabular-nums; font-size: 13px; }
+  li.gap { grid-template-columns: 44px 1fr; min-height: 26px; }
+  li.gap .line { justify-self: center; width: 0; height: 100%; min-height: 26px; border-left: 2.5px solid #000; }
+  li.gap .dist { font-size: 13px; font-weight: 600; }
+  footer { margin-top: 20px; font-size: 12px; }
+  .warn { border: 2px solid #000; padding: 8px 10px; font-weight: 600; }
+  @media print {
+    @page { size: A4; margin: 12mm; }
+    main { padding: 0; max-width: none; }
+    .tools { display: none; }
+    ol { columns: 3; }
+  }
+</style></head><body><main>
+  <div class="tools"><a href="/routes/${r.id}">‹ Terug naar de route</a><button type="button" onclick="window.print()">Afdrukken of als PDF bewaren</button></div>
+  <h1>${r.name}</h1>
+  <p class="meta">${[netName, `${km1(r.distance_m)} km`, nodeCount ? `${nodeCount} knooppunten` : '', stops.length ? `${stops.length} ${stops.length === 1 ? 'tussenstop' : 'tussenstops'}` : ''].filter(Boolean).join(' · ')}</p>
+  ${refs.length < 2 ? html`<p class="warn">Deze route loopt niet over knooppunten: de lijst toont alleen de start, de tussenstops en het einde.</p>` : ''}
+  ${bar.length > 1 ? html`<div class="bar" aria-label="Stuurstrip">${bar.map((it, i) => html`${i ? html`<span class="d">${km1(it.at - bar[i - 1].at)}</span>` : ''}${it.type === 'stop' ? html`<span class="s">${it.name}</span>` : html`<span class="n">${it.ref}</span>`}`)}</div>
+  <p class="cut">✂ Stuurstrip: knip uit en kleef op je stuur. Tussen de nummers: kilometers.</p>` : ''}
+  <ol aria-label="Route in volgorde">
+    ${items.map((it, i) => html`${i ? html`<li class="gap" aria-hidden="true"><span class="line"></span><span class="dist">${km1(it.at - items[i - 1].at)} km</span></li>` : ''}
+    <li class="${it.type}"><span class="mark">${it.type === 'stop' ? 'Stop' : it.ref || (it.type === 'start' ? 'Start' : 'Einde')}</span>
+      <span class="what">${it.type === 'node' ? html`Knooppunt ${it.ref}` : label(it)}${it.type === 'stop' ? html`<small>${STOP_KINDS[it.kind] || 'Tussenstop'}</small>` : (it.type === 'start' || it.type === 'end') && it.ref ? html`<small>Knooppunt ${it.ref}</small>` : ''}</span>
+      <span class="tot">km ${km1(it.at)}</span></li>`)}
+  </ol>
+  <footer>Good Vibes Sports HUB · sport.zegmaarmanu.be · ${today}. Knooppunten: OpenStreetMap. Volg altijd de bordjes ter plaatse.</footer>
+</main>${print ? raw('<script>window.addEventListener("load", function () { setTimeout(function () { window.print(); }, 300); });</script>') : ''}</body></html>`;
 }
 
 export function planPage({ configured, sports, surfaces, networks, csrf }) {
@@ -297,6 +378,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
             <button type="button" class="small" data-net="rcn" aria-pressed="false">${raw(NET_ICON)}<span>Fietsknooppunten</span></button>
             <button type="button" class="small" data-net="rwn" aria-pressed="false">${raw(NET_ICON)}<span>Wandelknooppunten</span></button>
           </div>
+          <button type="button" class="small icon" id="listbtn" aria-pressed="false" aria-controls="routelist" aria-label="Route als lijst" title="Route als lijst">${raw(LIST_ICON)}</button>
           <button type="button" class="small icon desktop-only" id="bigmapbtn" aria-pressed="false" aria-label="Kaart groot" title="Kaart groot">${raw(BIG_ICON)}</button>
           <button type="button" class="small icon" id="layerbtn" aria-expanded="false" aria-controls="layerpanel" aria-label="Plekken op de kaart" title="Plekken op de kaart">${raw(ICONS.layers)}</button>
         </div>
@@ -306,8 +388,25 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
           <label class="poinamewrap" title="Tik om de naam aan te passen"><input id="poiname" class="poiname" maxlength="60" aria-label="Naam van de stop (tik om aan te passen)" enterkeyhint="done" autocomplete="off"><svg class="pencil" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg></label>
           <span class="small muted" id="poiinfo"></span>
           <a class="small" id="poipage" href="#" target="_blank" rel="noopener" hidden>Meer op Kroeg &amp; Karaf</a>
-          <div class="poiactions"><button type="button" class="small" id="poistart" aria-pressed="false">Start</button><button type="button" class="small" id="poiend">Eindpunt</button><button type="button" class="small" id="poistop" aria-pressed="false">Tussenstop</button></div>
+          <div class="poiactions"><button type="button" class="small withico" id="poistart" aria-pressed="false">${raw(ACT_ICONS.start)}Start</button><button type="button" class="small withico" id="poiend">${raw(ACT_ICONS.end)}Eindpunt</button><button type="button" class="small withico" id="poistop" aria-pressed="false">${raw(ACT_ICONS.stop)}Tussenstop</button></div>
         </div>
+        <!-- The route as a list instead of the map: start, junctions, stops and end with the km in
+             between. Stops can be dragged into another order, added, removed; then print it. -->
+        <section class="routelist" id="routelist" hidden aria-labelledby="rltitle">
+          <div class="rlhead"><b id="rltitle">Route als lijst</b><button type="button" class="small" id="rlmap">${raw(MAP_ICON)} Kaart</button></div>
+          <p class="small muted" id="rlnote"></p>
+          <ol class="rlitems" id="rlitems"></ol>
+          <div class="rladd">
+            <button type="button" class="small" id="rladdbtn" aria-expanded="false" aria-controls="rladdform">+ Tussenstop</button>
+            <div class="rladdform" id="rladdform" hidden>
+              <form class="search" id="rlsearch" role="search"><input name="q" type="search" placeholder="Zoek een adres, café of plaats" autocomplete="off" aria-label="Tussenstop zoeken" enterkeyhint="search"><button type="submit" class="small">Zoek</button></form>
+              <ul class="results" id="rlresults" hidden></ul>
+              <button type="button" class="linkbtn" id="rlonmap">Of duid de plek aan op de kaart</button>
+            </div>
+          </div>
+          <div class="rlprint" id="rlprintwrap" hidden><button type="button" id="rlprint">Bewaren en afdrukken</button>
+            <span class="small muted">Een strook om op je stuur te kleven en de hele lijst, op A4 of als PDF.</span></div>
+        </section>
       </div>
 
       <!-- Under the thumb: what you change all the time, the result and the two buttons. -->

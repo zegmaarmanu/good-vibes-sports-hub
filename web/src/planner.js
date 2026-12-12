@@ -228,16 +228,28 @@ function loopDir(heading, seed) {
  * Round trip along ordinary roads in a chosen direction: openrouteservice's own round trip
  * cannot be steered, so this rides via three points on a circle on that side of the start.
  */
+/** A loop without out-and-back bits, with its length counted again. */
+async function tidyLoop(planP, keep = []) {
+  const { removeSpurs, distM } = await import('./stops.js');
+  const plan = await planP;
+  const points = removeSpurs(plan.points, keep);
+  if (points.length === plan.points.length) return plan;
+  let d = 0;
+  for (let i = 1; i < points.length; i++) d += distM(points[i - 1], points[i]);
+  return { ...plan, points, distanceM: Math.round(d) };
+}
+
 export async function planDirectedLoop({ profile, start, km, heading, seed = 0 }, fetchImpl = fetch) {
   if (!validLatLon(start)) throw new PlanError('Kies een vertrekpunt.');
   const target = Math.min(Math.max(Number(km) || 0, 1), 200) * 1000;
   const dir = loopDir(heading, seed);
   const s0 = [+start[0], +start[1]];
   let radius = target / (2 * Math.PI * 1.3), best = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     const center = offset(s0, radius, dir);
     const via = [1, 2, 3].map((i) => offset(center, radius, dir + Math.PI + (2 * Math.PI * i) / 4));
-    const plan = await planRoute({ profile, points: [s0, ...via, s0] }, fetchImpl);
+    // Measured without the bits it would ride in and out of a dead end, so the length still fits.
+    const plan = await tidyLoop(planRoute({ profile, points: [s0, ...via, s0] }, fetchImpl));
     if (!best || Math.abs(plan.distanceM - target) < Math.abs(best.distanceM - target)) best = plan;
     const ratio = plan.distanceM / target;
     if (ratio > 0.85 && ratio < 1.15) break;
@@ -272,7 +284,7 @@ export async function planLoopVia({ profile, start, km, heading = null, seed = 0
     const fill = [1, 2, 3].map((i) => offset(center, radius, dir + Math.PI + (2 * Math.PI * i) / 4))
       .filter((f) => stopPts.every((p) => distM(f, p) > radius * 0.5));
     const via = orderAround(center, s0, [...stopPts, ...fill], (p) => p);
-    const plan = await planRoute({ profile, points: [s0, ...via, s0] }, fetchImpl);
+    const plan = await tidyLoop(planRoute({ profile, points: [s0, ...via, s0] }, fetchImpl), stops);
     if (!best || Math.abs(plan.distanceM - target) < Math.abs(best.distanceM - target)) best = plan;
     const ratio = plan.distanceM / target;
     if (ratio > 0.85 && ratio < 1.15) break;

@@ -331,3 +331,17 @@ test('planLoopVia: a road loop past the stops, filled up to the length, or the s
     assert.ok(far.minKm >= 30, `minKm ${far.minKm}`);
   } finally { if (old === undefined) delete process.env.ORS_API_KEY; else process.env.ORS_API_KEY = old; }
 });
+
+test('stops: a loop loses its out-and-back bits, except where a stop is', async () => {
+  const { removeSpurs } = await import('../src/stops.js');
+  // East 600 m, a 200 m dead end north and back, on east, then home round the block.
+  const P = (n, e) => [50.85 + n / 111320, 4.0 + e / 70300, 0];
+  const pts = [P(0, 0), P(0, 300), P(0, 600), P(100, 600), P(200, 600), P(100, 600), P(0, 600), P(0, 900),
+    P(-400, 900), P(-400, 0), P(0, 0)];
+  const cut = removeSpurs(pts);
+  assert.equal(cut.length, pts.length - 4);
+  assert.ok(!cut.some((p) => Math.abs(p[0] - P(200, 600)[0]) < 1e-9));
+  // A café at the end of that street: the spur stays.
+  const end = P(200, 600);
+  assert.equal(removeSpurs(pts, [{ lat: end[0], lon: end[1] }]).length, pts.length);
+});

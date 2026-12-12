@@ -98,6 +98,15 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 - Afstand langs de route als je erop zit, anders in vogelvlucht. 20 m voor het knooppunt springt het vak naar het volgende en trilt de watch drie keer kort.
 - Zonder route: doorgestreept route-icoon. Route zonder knooppunten: "NO NODES". Alles gehad: "ALL PASSED".
 
+## Route als lijst en knooppuntenstrip
+
+- **Lijstknop** op de kaart (rechtsonder, boven de vergroot- en lagenknop): de route als lijst op de plaats van de kaart. Start, knooppunten en tussenstops in rijvolgorde, met de km ertussen en de km-stand rechts; **Kaart** gaat terug. Op de telefoon verbergt de lijst de keuzes van het paneel en houdt alleen naam, resultaat en knoppen.
+- **Stops ordenen:** sleep een stop aan ≡ (of pijltjestoetsen op ≡) naar een andere plek; ✕ haalt hem weg. De planner houdt die volgorde aan (Ergens naartoe, gewone wegen en knooppunten). In een rondrit volgen de stops de lus.
+- **+ Tussenstop** in de lijst: zoek een adres, café of plaats, of duid de plek aan op de kaart.
+- **Bewaren en afdrukken:** bewaart de route en opent de knooppuntenstrip (A4 of PDF): een stuurstrip om uit te knippen (nummers met de km ertussen) en de volledige lijst. Ook via **Knooppuntenstrip afdrukken** op de routepagina. Altijd zwart op wit.
+- **Start, Eindpunt en Tussenstop** hebben op elke knop hetzelfde icoon als op de kaart: driehoek, finishvlag, vlag.
+- **Rondritten zonder heen-en-terug:** stukjes waar de route een straat in en weer uit rijdt (tot 1,5 km), worden eruit gehaald, tenzij er een tussenstop van jou ligt; de lengte wordt daarna opnieuw bijgestuurd.
+
 ## Ondergrond in de planner
 
 - **Schuif Onverhard 0–100 %** (Opties, standaard 25 %): hoeveel van de route over grind, aarde of bospaden mag lopen. De balk toont wat de route werkelijk haalt ("· 18% onverhard"), zodat je ziet wanneer de wens niet haalbaar is.

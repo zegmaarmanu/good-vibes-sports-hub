@@ -284,6 +284,45 @@ ul.stopchips[hidden] { display: none; }
 .stopchips .chip { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; background: var(--on); color: var(--on-ink); box-shadow: none; max-width: 70vw; }
 .stopchips .chip span:not(.x) { overflow: hidden; text-overflow: ellipsis; }
 .stopchips .chip .x { font-size: 13px; opacity: .7; }
+/* The route as a list, over the map's place: what you would print, and where you order the stops. */
+.routelist { position: absolute; inset: 0; z-index: 1150; overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px 24px;
+  background: var(--paper); color: var(--ink); display: flex; flex-direction: column; gap: 10px; }
+.routelist[hidden] { display: none; }
+.planner.listview .mapsearch, .planner.listview .maplayers, .planner.listview .poicard { display: none; }
+.rlhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rlhead b { font-size: 18px; }
+.rlhead button { display: inline-flex; align-items: center; gap: 6px; }
+#rlnote { margin: 0; }
+#rlnote:empty { display: none; }
+ol.rlitems { list-style: none; margin: 0; padding: 0; }
+.rlitems li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 0 12px; min-height: 52px; }
+.rlitems li.gap { min-height: 30px; grid-template-columns: 44px 1fr; }
+.rlitems li.gap .line { justify-self: center; align-self: stretch; border-left: 3px solid var(--ink); }
+.rlitems li.gap .dist { font-size: 14px; font-weight: 700; color: var(--muted); }
+.rlitems .mk { display: grid; place-items: center; width: 44px; height: 44px; border: 2.5px solid var(--ink); border-radius: 50%; font-weight: 800; font-size: 17px; background: var(--paper); }
+.rlitems li.start .mk, .rlitems li.end .mk { background: var(--accent); color: #000; border-color: var(--ink); }
+.rlitems li.stop .mk { border-radius: var(--nb-r); background: var(--on); color: var(--on-ink); }
+.rlitems .what { min-width: 0; }
+.rlitems .what b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rlitems .what small { display: block; color: var(--muted); font-size: 13px; }
+.rlitems .side { display: flex; align-items: center; gap: 6px; }
+.rlitems .tot { font-size: 14px; font-weight: 700; white-space: nowrap; }
+.rlitems .grip, .rlitems .del { min-width: 44px; min-height: 44px; padding: 0; box-shadow: none; border-color: transparent; background: transparent; color: var(--ink); }
+.rlitems .grip { cursor: grab; touch-action: none; }
+.rlitems .grip:focus-visible, .rlitems .del:focus-visible { border-color: var(--ink); }
+.rlitems li.dragging { position: relative; z-index: 2; background: var(--soft); border: 2px solid var(--ink); border-radius: var(--nb-r); box-shadow: 4px 4px 0 var(--ink); cursor: grabbing; }
+.rladd { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.rladdform { align-self: stretch; display: flex; flex-direction: column; gap: 8px; }
+.rladdform[hidden] { display: none; }
+.rladdform form.search input { min-height: 44px; padding: 8px 10px; }
+.rladdform ul.results { border: 2px solid var(--ink); border-radius: var(--nb-r); max-height: 40vh; overflow-y: auto; }
+.rlprint { display: flex; flex-direction: column; gap: 6px; border-top: 2px solid var(--line); padding-top: 12px; }
+.rlprint[hidden] { display: none; }
+.rlprint button { align-self: flex-start; }
+button.withico { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+button.withico .ico { flex: none; margin: 0; }
+button.withico[aria-pressed=true] .ico [style] { fill: var(--on) !important; }
+#listbtn { background: var(--paper); box-shadow: 3px 3px 0 var(--ink); }
 ol.stoplist { margin: 8px 0 16px; padding-left: 1.4em; }
 ol.stoplist li { padding: 4px 0; }
 .stopkind { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
@@ -302,6 +341,10 @@ ol.stoplist li { padding: 4px 0; }
     transition: transform .22s ease-out, visibility 0s .22s; }
   .planner.opts-open .plan-options { transform: none; visibility: visible; transition: transform .22s ease-out; }
   .optshead { position: sticky; top: -14px; background: var(--paper); padding: 4px 0; z-index: 1; }
+}
+/* Phone, route as a list: the list gets the room; the sheet keeps only name, result and buttons. */
+@media (max-width: 719px) {
+  .planner.listview .plan-sheet > :is(.startstep, .modes.trip, .viafield, .endline, .loopctl, .stopchips) { display: none; }
 }
 @media (max-width: 719px) and (prefers-reduced-motion: reduce) { .plan-options, .planner.opts-open .plan-options { transition: none; } }
 @media (min-width: 720px) {

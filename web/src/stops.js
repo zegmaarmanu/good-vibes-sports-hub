@@ -48,6 +48,87 @@ export function insertStops(points, stops) {
   return list;
 }
 
+/**
+ * Like insertStops, but keeps the stops in the order given (you dragged them in that order):
+ * each goes where it makes the smallest detour, after the stop before it.
+ */
+export function insertStopsOrdered(points, stops) {
+  const list = points.map((p) => ({ p: [+p[0], +p[1]] }));
+  let after = 1;
+  for (const stop of stops) {
+    const q = [stop.lat, stop.lon];
+    if (list.length < 2) { list.push({ p: q, stop }); after = list.length; continue; }
+    let best = after, cost = Infinity;
+    for (let i = after; i < list.length; i++) {
+      const a = list[i - 1].p, b = list[i].p;
+      const c = distM(a, q) + distM(q, b) - distM(a, b);
+      if (c < cost) { cost = c; best = i; }
+    }
+    list.splice(best, 0, { p: q, stop });
+    after = best + 1;
+  }
+  return list;
+}
+
+/**
+ * The route as a list, in riding order: start, junctions and stops with the metres along the
+ * route where you pass them, and the end. nodes: [{ ref, at }], stops: [{ name, kind, at }].
+ * A junction at the start or end becomes part of it; a stop at a junction keeps both.
+ */
+export function itinerary({ lengthM, nodes = [], stops = [], loop = false }) {
+  const items = [];
+  for (const n of nodes) items.push({ type: 'node', ref: n.ref, at: Math.round(n.at) });
+  for (const st of stops) items.push({ type: 'stop', name: st.name, kind: st.kind, at: Math.round(st.at) });
+  items.sort((a, b) => a.at - b.at || (a.type === 'node' ? -1 : 1));
+  const first = items[0] && items[0].type === 'node' && items[0].at < 60 ? items.shift() : null;
+  const lastI = items.length - 1;
+  const last = items[lastI] && items[lastI].type === 'node' && lengthM - items[lastI].at < 60 ? items.pop() : null;
+  return [
+    { type: 'start', ref: first ? first.ref : null, at: 0 },
+    ...items,
+    { type: 'end', ref: last ? last.ref : loop && first ? first.ref : null, at: Math.round(lengthM), loop },
+  ];
+}
+
+/**
+ * Takes out-and-back bits out of a loop: where the route rides into a street and comes back to
+ * the same spot (a dead end, or a turn round a block) within maxM, that piece is cut. A piece
+ * with one of your stops in it stays: there you wanted to go. points: [[lat, lon, ele], ...].
+ */
+export function removeSpurs(points, keep = [], maxM = 1500) {
+  // Cutting one bit can bring the two ends of another together: repeat until nothing changes.
+  let cur = points;
+  for (let k = 0; k < 5; k++) {
+    const next = cutSpursOnce(cur, keep, maxM);
+    if (next.length === cur.length) return next;
+    cur = next;
+  }
+  return cur;
+}
+function cutSpursOnce(points, keep, maxM) {
+  if (points.length < 4) return points;
+  const total = points.reduce((t, p, i) => (i ? t + distM(points[i - 1], p) : 0), 0);
+  const limit = Math.min(maxM, total * 0.3);
+  const kept = (a, b) => keep.some((s) => {
+    for (let k = a; k <= b; k++) if (distM(points[k], [s.lat, s.lon]) < 60) return true;
+    return false;
+  });
+  const out = [];
+  let i = 0;
+  while (i < points.length) {
+    out.push(points[i]);
+    // The furthest point within reach that is back at this spot.
+    let len = 0, back = -1;
+    for (let j = i + 1; j < points.length - 1; j++) {
+      len += distM(points[j - 1], points[j]);
+      if (len > limit) break;
+      if (len > 40 && distM(points[i], points[j]) < 12) back = j;
+    }
+    if (back > 0 && !kept(i + 1, back)) i = back + 1; else i++;
+  }
+  return out;
+}
+
 /** Bearing from a to b in radians (0 = north, clockwise). */
 export function bearing(a, b) {
   const y = (b[1] - a[1]) * Math.cos(((a[0] + b[0]) / 2) * rad);

@@ -86,6 +86,12 @@
       + '<path d="M6 4h3.3v3H6zM12.5 4h3.3v3h-3.3zM9.3 7h3.2v3H9.3zM15.8 7H19v3h-3.2zM6 10h3.3v3H6zM12.5 10h3.3v3h-3.3z" fill="currentColor"/>',
     loop: '<path d="M19 12a7 7 0 1 1-2.05-4.95" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M19.5 3.5v5h-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
   };
+  // The same pictures on the buttons as on the map: start, end (flag) and stop.
+  function actIcon(what) {
+    var d = what === 'stop' ? '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5 21V4M5 4h12l-3 4 3 4H5"/>'
+      : PIN[what].replace('fill="#fff"', 'style="fill:var(--paper)"');   // checks on the button's own colour
+    return '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">' + d + '</svg>';
+  }
   var PIN_TITLE = { start: 'Start', end: 'Eindpunt', loop: 'Start en einde (rondrit)' };
   function pin(p, kind, ref) {
     var m = L.marker([p.lat, p.lon], {
@@ -141,6 +147,7 @@
     if (routeLine) { routeLine = null; if (nodes.length) drawNodes(); }
     emptyText();
     byId('planresnote').hidden = true;
+    lastRes = null; renderList();
     showActions();
   }
 
@@ -159,6 +166,7 @@
     drawDirection();
     byId('planundo').hidden = !((mode() === 'nodes' || mode() === 'point') && picked.length);
     searchFor();
+    renderList();
     // The list of taps with "Wissen": only where you tap several points. The start has its own control.
     byId('plansum').hidden = !((mode() === 'nodes' || mode() === 'point') && picked.length);
     var n = picked.length;
@@ -474,7 +482,7 @@
         var row = document.createElement('div'); row.className = 'sugacts';
         acts.forEach(function (x) {
           var b = document.createElement('button');
-          b.type = 'button'; b.className = 'small'; b.textContent = x[1]; b.tabIndex = -1;
+          b.type = 'button'; b.className = 'small withico'; b.innerHTML = actIcon(x[0]); b.appendChild(document.createTextNode(x[1])); b.tabIndex = -1;
           b.disabled = x[0] === 'stop' && stops.length >= MAX_STOPS;
           b.addEventListener('mousedown', function (e) { e.preventDefault(); });
           b.addEventListener('click', function () { act(x[0], { lat: r.lat, lon: r.lon, name: short(r.name).slice(0, 60), kind: 'place' }); });
@@ -581,8 +589,9 @@
   byId('planoptsdone').addEventListener('click', function () { opts(false); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && root.classList.contains('opts-open')) opts(false); });
 
-  byId('plansave').addEventListener('click', function () {
-    var btn = this, err = byId('planerror');
+  // Store the shown route; then go to its page (or, from the list, to its printable strip).
+  function save(btn, after) {
+    var err = byId('planerror'), label = btn.textContent;
     if (!preview) return;
     err.hidden = true;
     btn.disabled = true; btn.textContent = 'Bewaren…';
@@ -591,14 +600,15 @@
       headers: { 'content-type': 'application/json', 'x-csrf': csrf },
       body: JSON.stringify({ preview: preview.token, name: byId('routename').value.trim() }),
     }).then(function (r) { return r.json(); }).then(function (res) {
-      if (res.id) { location.href = '/routes/' + res.id; return; }
+      if (res.id) { location.href = '/routes/' + res.id + (after || ''); return; }
       err.textContent = res.error || 'Bewaren lukte niet.'; err.hidden = false;
-      btn.disabled = false; btn.textContent = 'Route bewaren';
+      btn.disabled = false; btn.textContent = label;
     }).catch(function () {
       err.textContent = 'Geen verbinding met de server.'; err.hidden = false;
-      btn.disabled = false; btn.textContent = 'Route bewaren';
+      btn.disabled = false; btn.textContent = label;
     });
-  });
+  }
+  byId('plansave').addEventListener('click', function () { save(this); });
 
   // --- places on the map (cafés, coffee, food) and stops (tussenstops) ---
   // Layers are switched on in the panel behind the layers button; the choice is remembered on
@@ -670,7 +680,8 @@
     });
   }
   function stopsChanged() {
-    closeCard(); drawStops(); drawPois(); autoPlan();
+    if (stops.length < 2) stopsOrdered = false;     // nothing left to keep in order
+    closeCard(); drawStops(); drawPois(); renderList(); autoPlan();
   }
   function loadPois() {
     clearTimeout(poiTimer);
@@ -769,13 +780,13 @@
     var btn = byId('poistop'), target = mode() === 'target', s = start();
     btn.hidden = target;
     btn.setAttribute('aria-pressed', i >= 0 ? 'true' : 'false');
-    btn.textContent = i >= 0 ? 'Geen tussenstop' : 'Tussenstop';
+    btn.innerHTML = actIcon('stop'); btn.appendChild(document.createTextNode(i >= 0 ? 'Geen tussenstop' : 'Tussenstop'));
     btn.disabled = i < 0 && stops.length >= MAX_STOPS;
     if (btn.disabled) byId('poiinfo').textContent = 'Hooguit ' + MAX_STOPS + ' tussenstops.';
     var isStart = !!s && Math.abs(s.lat - p.lat) < 1e-6 && Math.abs(s.lon - p.lon) < 1e-6;
     var sb = byId('poistart');
     sb.hidden = target; sb.setAttribute('aria-pressed', isStart ? 'true' : 'false');
-    byId('poiend').textContent = target ? 'Als doel' : 'Eindpunt';
+    byId('poiend').innerHTML = actIcon('end'); byId('poiend').appendChild(document.createTextNode(target ? 'Als doel' : 'Eindpunt'));
     byId('poicard').hidden = false;
     // A tapped spot without a name: ask for the address and use it, unless you typed already.
     if (own && !input.value) {
@@ -869,7 +880,9 @@
         km: Number(km.value), seed: seed, reverse: reversed, heading: m === 'loop' && val('dir') !== '' ? Number(val('dir')) : null,
         name: m === 'target' ? byId('routename').value.trim() : typedName(), net: currentNet() || undefined,
         refs: (m === 'nodes' && start() && start().ref ? [start()].concat(picked) : picked).map(function (p) { return p.ref; }).filter(Boolean),
-        stops: m === 'target' ? [] : stops.map(function (s) { return { lat: s.lat, lon: s.lon, name: s.name, kind: s.kind, id: s.id }; }),
+        // Dragged into an order in the list: keep it (riding order; reversed it is sent the other way).
+        ordered: stopsOrdered && (m === 'point' || m === 'nodes'),
+        stops: m === 'target' ? [] : (stopsOrdered && reversed ? stops.slice().reverse() : stops).map(function (s) { return { lat: s.lat, lon: s.lon, name: s.name, kind: s.kind, id: s.id }; }),
       }),
     }).then(function (r) { return r.json(); }).then(function (res) {
       if (my !== reqNo) return;                     // a newer plan is on its way
@@ -901,6 +914,11 @@
         // The stops alone make a longer loop than asked: say so instead of a surprise.
         if (res.minKm) note.textContent = 'Minstens ' + res.minKm + ' km met deze tussenstops' + (note.textContent ? ' · ' + note.textContent : '');
         note.hidden = !note.textContent;
+        // The stops in the order the route passes them, so the chips and the list show that order.
+        var along = (res.stops || []).map(function (x) { var i = stopIndex(x); return i >= 0 ? stops[i] : null; });
+        if (along.length === stops.length && along.every(Boolean)) { stops = along; drawStops(); }
+        lastRes = { distanceM: res.distanceM, nodes: res.nodes || [], stops: res.stops || [], loop: m === 'loop' };
+        renderList();
         showActions();
         return;
       }
@@ -986,6 +1004,194 @@
   }
   byId('bigmapbtn').addEventListener('click', function () { bigMap(!root.classList.contains('bigmap')); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && root.classList.contains('bigmap')) bigMap(false); });
+
+  // --- the route as a list (instead of the map) ---
+  // Start, the junctions and stops in riding order with the km in between, and the end. Stops can
+  // be dragged (or moved with the arrow keys) into another order, removed, or added by search or
+  // on the map. From here the route is saved and printed as a junction strip.
+  var lastRes = null, stopsOrdered = false, listOpen = false;
+  var rlist = byId('rlitems');
+  function km1(m) { return (Math.round(m / 100) / 10).toFixed(1).replace('.', ','); }
+  function svgOf(kind) {
+    return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="' + (SHAPE[kind] || SHAPE.own) + '"/></svg>';
+  }
+  // The same order as the printed strip (itinerary() on the server).
+  function listItems() {
+    var m = mode(), s = start(), e = endPt();
+    if (!lastRes) {
+      var out = [{ type: 'start', name: s ? (s.name || (s.ref ? 'Knooppunt ' + s.ref : 'Gekozen punt')) : '', ref: s && s.ref }];
+      stops.forEach(function (x) { out.push({ type: 'stop', name: x.name, kind: x.kind, lat: x.lat, lon: x.lon }); });
+      if (m !== 'loop') out.push({ type: 'end', name: e ? (e.name || (e.ref ? 'Knooppunt ' + e.ref : 'Gekozen punt')) : '', ref: e && e.ref });
+      else out.push({ type: 'end', loop: true });
+      return out;
+    }
+    var items = [];
+    lastRes.nodes.forEach(function (n) { items.push({ type: 'node', ref: n.ref, at: n.at }); });
+    lastRes.stops.forEach(function (x) { items.push({ type: 'stop', name: x.name, kind: x.kind, lat: x.lat, lon: x.lon, at: x.at }); });
+    items.sort(function (a, b) { return a.at - b.at || (a.type === 'node' ? -1 : 1); });
+    var len = lastRes.distanceM;
+    var first = items[0] && items[0].type === 'node' && items[0].at < 60 ? items.shift() : null;
+    var l = items[items.length - 1];
+    var last = l && l.type === 'node' && len - l.at < 60 ? items.pop() : null;
+    return [{ type: 'start', ref: first && first.ref, name: s && s.name, at: 0 }].concat(items,
+      [{ type: 'end', ref: last ? last.ref : lastRes.loop && first ? first.ref : null, name: !lastRes.loop && e ? e.name : '', at: len, loop: lastRes.loop }]);
+  }
+  function canDrag() { var m = mode(); return (m === 'point' || m === 'nodes') && stops.length > 1; }
+  function renderList() {
+    if (!listOpen) return;
+    var items = listItems(), m = mode(), drag = canDrag();
+    rlist.innerHTML = '';
+    items.forEach(function (it, i) {
+      var prev = items[i - 1];
+      if (i && lastRes) {
+        var g = document.createElement('li'); g.className = 'gap'; g.setAttribute('aria-hidden', 'true');
+        g.innerHTML = '<span class="line"></span><span class="dist"></span>';
+        g.lastChild.textContent = km1(it.at - prev.at) + ' km';
+        rlist.appendChild(g);
+      }
+      var li = document.createElement('li'); li.className = it.type;
+      var mk = document.createElement('span'); mk.className = 'mk';
+      if (it.type === 'stop') mk.innerHTML = svgOf(it.kind);
+      else if (it.type === 'node' || it.ref) mk.textContent = it.ref;
+      else mk.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">' + PIN[it.type === 'start' ? (m === 'loop' ? 'loop' : 'start') : it.loop ? 'loop' : 'end'] + '</svg>';
+      var what = document.createElement('span'); what.className = 'what';
+      var t = document.createElement('b'), sub = document.createElement('small');
+      if (it.type === 'node') { t.textContent = 'Knooppunt ' + it.ref; sub.textContent = ''; }
+      else if (it.type === 'stop') { t.textContent = it.name; sub.textContent = KIND[it.kind] || 'Tussenstop'; }
+      else if (it.type === 'start') { t.textContent = 'Start'; sub.textContent = it.name || (it.ref ? 'Knooppunt ' + it.ref : !start() ? 'Nog te kiezen' : fromHere() ? 'Jouw locatie' : ''); }
+      else { t.textContent = it.loop ? 'Terug aan de start' : 'Einde'; sub.textContent = it.loop ? '' : it.name || (it.ref ? 'Knooppunt ' + it.ref : endPt() ? '' : 'Nog te kiezen'); }
+      what.appendChild(t); if (sub.textContent) what.appendChild(sub);
+      var side = document.createElement('span'); side.className = 'side';
+      if (lastRes) { var tot = document.createElement('span'); tot.className = 'tot'; tot.textContent = 'km ' + km1(it.at); side.appendChild(tot); }
+      if (it.type === 'stop') {
+        var si = stopIndex(it);
+        if (drag) {
+          var grip = document.createElement('button');
+          grip.type = 'button'; grip.className = 'grip small';
+          grip.setAttribute('aria-label', it.name + ' verplaatsen (pijltjestoetsen)');
+          grip.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+          grip.addEventListener('pointerdown', function (e) { dragStop(e, li); });
+          grip.addEventListener('keydown', function (e) {
+            var d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+            if (!d) return;
+            e.preventDefault();
+            var order = stopOrder(), at = order.indexOf(si), to = at + d;
+            if (to < 0 || to >= order.length) return;
+            order.splice(to, 0, order.splice(at, 1)[0]);
+            reorder(order);
+            var again = rlist.querySelectorAll('li.stop .grip')[to]; if (again) again.focus();
+          });
+          side.appendChild(grip);
+        }
+        var del = document.createElement('button');
+        del.type = 'button'; del.className = 'del small'; del.textContent = '✕';
+        del.setAttribute('aria-label', it.name + ' weghalen');
+        del.addEventListener('click', function () { var j = stopIndex(it); if (j >= 0) { stops.splice(j, 1); stopsChanged(); } });
+        side.appendChild(del);
+        li.dataset.stop = String(si);
+      }
+      li.appendChild(mk); li.appendChild(what); li.appendChild(side);
+      rlist.appendChild(li);
+    });
+    var note = byId('rlnote');
+    note.textContent = !lastRes ? (stops.length ? 'Kilometers volgen zodra de route gepland is.' : 'Nog geen route.')
+      : m === 'loop' && stops.length > 1 ? 'In een rondrit volgen de stops de lus. Andere volgorde: draai de route om.'
+        : drag ? 'Sleep een stop aan ' + '≡' + ' naar een andere plek in de volgorde.' : '';
+    byId('rladdbtn').disabled = stops.length >= MAX_STOPS || mode() === 'target';
+    byId('rladdbtn').textContent = stops.length >= MAX_STOPS ? 'Hooguit ' + MAX_STOPS + ' tussenstops' : '+ Tussenstop';
+    var pw = byId('rlprintwrap'), nodesOn = lastRes && lastRes.nodes.length >= 2;
+    pw.hidden = !preview;
+    byId('rlprint').textContent = nodesOn ? 'Bewaren en knooppuntenstrip afdrukken' : 'Bewaren en lijst afdrukken';
+  }
+  function stopOrder() { return Array.prototype.map.call(rlist.querySelectorAll('li.stop'), function (li) { return Number(li.dataset.stop); }); }
+  function reorder(order) {
+    stops = order.map(function (i) { return stops[i]; });
+    stopsOrdered = true;                             // in riding order; plan() sends it reversed when needed
+    stopsChanged();
+  }
+  // Drag a stop by its handle: the row follows the finger; where it is let go decides the order.
+  function dragStop(e, li) {
+    e.preventDefault();
+    var h = e.currentTarget, y0 = e.clientY, rows = Array.prototype.slice.call(rlist.querySelectorAll('li.stop'));
+    var from = rows.indexOf(li), to = from;
+    h.setPointerCapture(e.pointerId);
+    li.classList.add('dragging');
+    function move(ev) {
+      li.style.transform = 'translateY(' + (ev.clientY - y0) + 'px)';
+      to = 0;
+      rows.forEach(function (r) { if (r === li) return; var b = r.getBoundingClientRect(); if (ev.clientY > b.top + b.height / 2) to++; });
+    }
+    function up() {
+      h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up);
+      li.classList.remove('dragging'); li.style.transform = '';
+      if (to === from) return;
+      var order = stopOrder();
+      order.splice(to, 0, order.splice(from, 1)[0]);
+      reorder(order);
+    }
+    h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
+  }
+  function setListView(on) {
+    listOpen = on;
+    root.classList.toggle('listview', on);
+    byId('routelist').hidden = !on;
+    byId('listbtn').setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (on) { closeCard(); renderList(); byId('rlmap').focus(); }
+    else { addForm(false); setTimeout(function () { map.invalidateSize(); }, 0); }
+  }
+  byId('listbtn').addEventListener('click', function () { setListView(true); });
+  byId('rlmap').addEventListener('click', function () { setListView(false); byId('listbtn').focus(); });
+  // Add a stop from the list: search a place or address, or go to the map and tap it.
+  var rls = byId('rlsearch'), rlr = byId('rlresults'), rlTimer = null, rlReq = 0;
+  function addForm(open) {
+    byId('rladdform').hidden = !open;
+    byId('rladdbtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) rls.q.focus(); else { rls.q.value = ''; rlr.hidden = true; }
+  }
+  byId('rladdbtn').addEventListener('click', function () { addForm(byId('rladdform').hidden); });
+  function rlShow(list, empty) {
+    rlr.innerHTML = '';
+    if (!list.length) { rlr.hidden = !empty; if (empty) { var li0 = document.createElement('li'); li0.className = 'muted'; li0.textContent = empty; rlr.appendChild(li0); } return; }
+    list.forEach(function (r) {
+      var li = document.createElement('li'), b = document.createElement('button');
+      b.type = 'button'; b.className = 'linkbtn'; b.textContent = r.name;
+      b.addEventListener('click', function () {
+        act('stop', { lat: r.lat, lon: r.lon, name: short(r.name).slice(0, 60), kind: 'place' });
+        addForm(false);
+      });
+      li.appendChild(b); rlr.appendChild(li);
+    });
+    rlr.hidden = false;
+  }
+  rls.q.addEventListener('input', function () {
+    clearTimeout(rlTimer);
+    var q = this.value.trim(), my = ++rlReq;
+    if (q.length < 3) { rlShow([]); return; }
+    rlTimer = setTimeout(function () {
+      var c = map.getCenter();
+      fetch('/plannen/suggesties?' + new URLSearchParams({ q: q, lat: c.lat, lon: c.lng, z: map.getZoom() }), { credentials: 'same-origin' })
+        .then(function (r) { return r.json(); }).then(function (list) { if (my === rlReq && Array.isArray(list)) rlShow(list, 'Niets gevonden.'); })
+        .catch(function () {});
+    }, 250);
+  });
+  rls.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var q = this.q.value.trim(), my = ++rlReq;
+    if (q.length < 3) return;
+    var b = map.getBounds();
+    rlShow([], 'Zoeken…');
+    fetch('/plannen/zoek?' + new URLSearchParams({ q: q, s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() }), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); }).then(function (list) {
+        if (my !== rlReq) return;
+        if (list.error || !list.length) { rlShow([], list.error || 'Niets gevonden.'); return; }
+        rlShow(list);
+      }).catch(function () { rlShow([], 'Zoeken lukte niet.'); });
+  });
+  byId('rlonmap').addEventListener('click', function () {
+    setListView(false);
+    if (!ownPending) byId('ownstop').click();
+  });
+  byId('rlprint').addEventListener('click', function () { save(this, '/strip?print=1' + (currentNet() && lastRes && lastRes.nodes.length ? '&net=' + currentNet() : '')); });
 
   showMode();
   if (fromHere()) locate();

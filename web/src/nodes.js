@@ -95,13 +95,13 @@ export function nodesAlongRoute(points, candidates, NEAR_M = 25) {
 }
 
 /** Junctions along a stored route: tries both networks and keeps the one with most passes. */
-export async function routeNodes(points) {
+export async function routeNodes(points, nets = ['rcn', 'rwn']) {
   if (!Array.isArray(points) || points.length < 2) return { net: null, nodes: [] };
   let s = 90, w = 180, n = -90, e = -180;
   for (const p of points) { s = Math.min(s, p[0]); n = Math.max(n, p[0]); w = Math.min(w, p[1]); e = Math.max(e, p[1]); }
   const m = 0.001;
   let best = { net: null, nodes: [] };
-  for (const net of ['rcn', 'rwn']) {
+  for (const net of nets) {
     const cands = await localNodes({ net, south: s - m, west: w - m, north: n + m, east: e + m, limit: 50000 });
     if (!cands) continue;
     const nodes = nodesAlongRoute(points, cands);

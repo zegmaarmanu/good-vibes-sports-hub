@@ -13,7 +13,7 @@ import { parseActivityGpx, parseRouteGpx, activityToGpx, routeToGpx, safeFileNam
 import { lineChart, barChart } from './charts.js';
 import { localNodes, replaceNodes, routeNodes } from './nodes.js';
 import { POI_KINDS, PoiError, poisIn, replacePois } from './pois.js';
-import { cleanStops, insertStops, stopsAlong, sortAlong } from './stops.js';
+import { cleanStops, insertStops, insertStopsOrdered, stopsAlong, sortAlong, itinerary, removeSpurs } from './stops.js';
 import { storeLinks, commitLinks, linesInBox } from './network.js';
 import { planOnNetwork, planNetworkLoop } from './netplan.js';
 import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, planRoute, planNodeLoop, planDirectedLoop, planLoopVia, networkNodes, plannerConfigured, searchAddress, suggestAddress, nameAt, reverseRefName } from './planner.js';
@@ -437,7 +437,8 @@ web.post('/plannen', async (c) => {
     let viaIndex = new Map();
     if (stops.length && (mode === 'point' || mode === 'nodes')) {
       if (!Array.isArray(b.points) || b.points.length < 2) throw new PlanError(mode === 'nodes' ? 'Kies minstens twee knooppunten (of één, vanaf je locatie).' : 'Kies minstens een vertrek- en eindpunt.');
-      const merged = insertStops(b.points, stops);
+      // Dragged into an order in the route list: keep it; otherwise the smallest detour decides.
+      const merged = (b.ordered === true ? insertStopsOrdered : insertStops)(b.points, stops);
       b.points = merged.map((x) => x.p);
       merged.forEach((x, i) => { if (x.stop) viaIndex.set(i, x.stop); });
     }
@@ -468,6 +469,8 @@ web.post('/plannen', async (c) => {
       plan = got[bestI].value;
       surface = tries[bestI];
     }
+    // A round trip never rides into a street just to turn back (a generated waypoint in a dead end).
+    if (mode === 'loop') plan = { ...plan, points: removeSpurs(plan.points, stops) };
     const label = sportLabel(b.sport, surface);
     let rawRefs = plan.refs || (Array.isArray(b.refs) ? b.refs.map((r) => String(r).slice(0, 8)).slice(0, 50) : []);
     // "Omdraaien": the same route ridden the other way round.
@@ -476,6 +479,9 @@ web.post('/plannen', async (c) => {
     const along = stopsAlong(plan.points, sortAlong(plan.points, stops)).map(({ off, ...st }) => st);
     const refs = rawRefs.filter((r, i) => r !== rawRefs[i - 1]);   // 04-04 when two junctions share a number
     const lengthM = routeLength(plan.points);
+    // The junctions you pass, with where (metres): the route list and the junction strip.
+    const passed = wanted ? (await routeNodes(plan.points, [net]).catch(() => ({ nodes: [] }))).nodes
+      .map((n) => ({ ref: n.ref, at: n.at })) : [];
     const kmText = `${Math.round(lengthM / 1000)} km`;
     // The part that tells routes apart comes first: the watch menu shows only ~20 characters.
     const name = String(b.name || '').trim().slice(0, 120) || (
@@ -489,7 +495,7 @@ web.post('/plannen', async (c) => {
     previews.set(token, { at: Date.now(), name, points: plan.points, source: 'plan-' + mode, stops: along });
     return c.json({ preview: token, name, distanceM: lengthM, ascentM: ascentOf(plan.points.map((p) => p[2])),
       line: plan.points.map((p) => [p[0], p[1]]), refs, network: !!plan.offNetwork, offNetwork: plan.offNetwork?.length || 0,
-      noLinks: wanted && !plan.offNetwork, surface: plan.surface || null, stops: along, minKm: plan.minKm || null });
+      noLinks: wanted && !plan.offNetwork, surface: plan.surface || null, stops: along, minKm: plan.minKm || null, nodes: passed });
   } catch (e) {
     if (!(e instanceof PlanError)) console.error('plan failed', e);
     return c.json({ error: e instanceof PlanError ? e.message : 'Plannen lukte niet. Probeer het zo opnieuw.' }, e instanceof PlanError ? 400 : 502);
@@ -518,6 +524,20 @@ web.get(`/routes${idParam}`, async (c) => {
   const chart = !hasRelief(eles) ? '' : lineChart({ xs, ys: eles, title: 'Hoogte', unit: 'm', fmtX: (x) => `${Math.round(x * 10) / 10}`, fill: true });
   const { net, nodes } = await routeNodes(r.points).catch(() => ({ net: null, nodes: [] }));
   return c.html(V.routePage({ r, chart: String(chart), geo: geoOf(r.points.map((p) => [p[0], p[1]])), csrf: csrf(c), nodes, net, ready: c.req.query('klaar') === '1', flipped: c.req.query('omgedraaid') === '1' }));
+});
+
+// The route as a junction strip to print (or save as PDF): every junction and stop in riding
+// order with the kilometres in between, like the paper strips, to follow it without a phone.
+web.get(`/routes${idParam}/strip`, async (c) => {
+  const [r] = await sql`SELECT id, name, distance_m, points, stops FROM routes WHERE id = ${c.req.param('id')}`;
+  if (!r) return c.html(V.notFoundPage(true), 404);
+  // The network it was planned on (from the planner or the route page), else the best match.
+  const want = NETWORKS[c.req.query('net')] ? [c.req.query('net')] : undefined;
+  const { net, nodes } = await routeNodes(r.points, want).catch(() => ({ net: null, nodes: [] }));
+  const a = r.points[0], z = r.points[r.points.length - 1];
+  const loop = r.points.length > 2 && routeLength([a, z]) < 80;
+  const items = itinerary({ lengthM: r.distance_m, nodes, stops: r.stops || [], loop });
+  return c.html(V.stripPage({ r, net, items, print: c.req.query('print') === '1' }));
 });
 
 web.get('/routes/:file{[0-9]+\\.gpx}', async (c) => {
