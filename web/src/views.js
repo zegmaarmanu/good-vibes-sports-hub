@@ -234,7 +234,7 @@ const routeIcon = (r) => {
 };
 
 // A name made by the planner for a junction route: the junction numbers first, 12-34-56 …
-const JUNCTION_NAME = /^\d{1,3}(?:-\d{1,3})+(?:\s|$)/;
+const JUNCTION_NAME = /^\d{1,3}(?:-\d{1,3}){2,}(?:\D|$)/;   // also cut off at 120 characters
 
 export function routesPage({ list, csrf, error }) {
   const inApp = !!(requestCtx.getStore() || {}).app;
