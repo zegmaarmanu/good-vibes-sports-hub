@@ -2,6 +2,8 @@
 
 _Opgesteld 2026-12-12. Enkel onderzoek, er is nog niets gebouwd. Keuzes voor Manu staan onderaan._
 
+> **Besluit (Manu, 2026-12-12):** de aanbeveling volgen. Eigen kopie uit OpenStreetMap (1A), drie lagen Cafés, Koffie en Eten, in de knooppuntenmodus via het dichtste knooppunt met een uitstapje, en de watch-aankondiging als laatste stap. Daarmee is ook de nieuwe tabel `pois` en later de kolom `routes.stops` goedgekeurd. De migratie op productie wordt nog getoond vóór ze draait. Cockpit: CC-Q-203, CC-DEC-239, CC-TASK-363.
+
 **Wat we willen:** in de planner op sport.zegmaarmanu.be plekken op de kaart zien, per categorie aan of uit te zetten (eerst **Cafés** en **Eten**, later eventueel meer), er één of meer aantikken als tussenstop, en de route laten berekenen via die plekken, in elke modus. Overal waar hieronder "café" staat, geldt hetzelfde voor een eetplek.
 
 **Kort advies:** een eigen kopie van cafés en eetplekken uit OpenStreetMap, als lagen die je apart aan- en uitzet op de kaart, gemaakt uit dezelfde Geofabrik-bestanden en in dezelfde maandelijkse cron als de knooppunten. Geen nieuwe externe dienst, geen kosten, wel één nieuwe tabel (datamodel, dus rood). Bouwen in vier stappen; de watch-aankondiging pas als laatste.
