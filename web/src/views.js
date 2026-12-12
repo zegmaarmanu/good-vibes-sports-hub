@@ -291,7 +291,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
         <!-- A tapped place: what it is, and make it a stop. -->
         <div class="poicard" id="poicard" hidden role="dialog" aria-label="Plek">
           <div class="poihead"><span class="poikind" id="poikind"></span><button type="button" class="linkbtn" id="poiclose" aria-label="Sluiten">✕</button></div>
-          <input id="poiname" class="poiname" maxlength="60" aria-label="Naam van de stop (tik om aan te passen)" title="Tik om de naam aan te passen" enterkeyhint="done" autocomplete="off">
+          <label class="poinamewrap" title="Tik om de naam aan te passen"><input id="poiname" class="poiname" maxlength="60" aria-label="Naam van de stop (tik om aan te passen)" enterkeyhint="done" autocomplete="off"><svg class="pencil" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg></label>
           <span class="small muted" id="poiinfo"></span>
           <div class="poiactions"><button type="button" class="small" id="poistop" aria-pressed="false">Tussenstop</button><button type="button" class="small" id="poitarget" hidden>Als doel</button></div>
         </div>

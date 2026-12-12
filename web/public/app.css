@@ -237,7 +237,10 @@ html .leaflet-bar a, html .leaflet-touch .leaflet-bar a { width: 44px; height: 4
 .poikind { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .poihead .linkbtn { min-width: 44px; min-height: 44px; margin: -10px -12px -10px 0; font-size: 18px; }
 /* The name is the heading itself: tap it to change it, no separate field. */
-.poicard input.poiname { margin: 0 -6px; padding: 2px 6px; width: calc(100% + 12px); font: inherit; font-size: 18px; font-weight: 700; line-height: 1.25; color: var(--ink);
+.poicard .poinamewrap { display: flex; flex-direction: row; align-items: center; gap: 4px; margin: 0 0 0 -6px; cursor: text; }
+.poinamewrap .pencil { flex: none; color: var(--muted); }
+.poinamewrap:focus-within .pencil { color: var(--ink); }
+.poicard input.poiname { flex: 0 1 auto; field-sizing: content; min-width: 4ch; max-width: calc(100% - 24px); margin: 0; padding: 2px 6px; width: auto; font: inherit; font-size: 18px; font-weight: 700; line-height: 1.25; color: var(--ink);
   background: transparent; border: 2px solid transparent; border-radius: 6px; box-shadow: none; text-overflow: ellipsis; }
 .poicard input.poiname:hover { border-bottom-color: var(--line); }
 .poicard input.poiname:focus { border-color: var(--ink); background: var(--paper); outline: none; }
