@@ -399,7 +399,7 @@ web.post('/plannen', async (c) => {
     previews.set(token, { at: Date.now(), name, points: plan.points, source: 'plan-' + mode });
     return c.json({ preview: token, name, distanceM: lengthM, ascentM: ascentOf(plan.points.map((p) => p[2])),
       line: plan.points.map((p) => [p[0], p[1]]), refs, network: !!plan.offNetwork, offNetwork: plan.offNetwork?.length || 0,
-      noLinks: wanted && !plan.offNetwork });
+      noLinks: wanted && !plan.offNetwork, surface: plan.surface || null });
   } catch (e) {
     if (!(e instanceof PlanError)) console.error('plan failed', e);
     return c.json({ error: e instanceof PlanError ? e.message : 'Plannen lukte niet. Probeer het zo opnieuw.' }, e instanceof PlanError ? 400 : 502);

@@ -438,7 +438,7 @@
         if (m === 'loop' || !map.getBounds().contains(line.getBounds())) map.fitBounds(line.getBounds(), { padding: [20, 20] });
         // Only what helps to decide: length and climbing. The junctions are on the map.
         byId('planresstats').textContent = (res.distanceM / 1000).toFixed(1).replace('.', ',') + ' km'
-          + (res.ascentM >= 1 ? ' · ↑ ' + Math.round(res.ascentM) + ' m' : '');
+          + (res.ascentM >= 1 ? ' · ↑ ' + Math.round(res.ascentM) + ' m' : '') + surfaceText(res.surface);
         var note = byId('planresnote');
         // Only say something when the route leaves the signposted network.
         note.textContent = res.noLinks ? 'Volgt gewone wegen: geen officiële verbindingen in de kaartgegevens.'
@@ -455,6 +455,14 @@
       err.textContent = 'Geen verbinding met de server.'; err.hidden = false;
       showActions();
     });
+  }
+
+  // Share of unpaved road, when the planner knows it (routes over ordinary roads).
+  function surfaceText(sf) {
+    if (!sf) return '';
+    var all = sf.paved + sf.unpaved + sf.unknown;
+    if (all < 100) return '';
+    return ' · ' + Math.round(100 * sf.unpaved / all) + '% onverhard';
   }
 
   // --- departure direction: the compass dial ---

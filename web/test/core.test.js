@@ -219,3 +219,18 @@ test('reverseRefName: junction numbers the other way round, other names unchange
   assert.equal(reverseRefName('Rondje 30 km fiets'), 'Rondje 30 km fiets');
   assert.equal(reverseRefName('7-8'), '8-7');
 });
+
+test('surfaceSplit: surface codes first, way type where the surface is unknown', async () => {
+  const { surfaceSplit } = await import('../src/planner.js');
+  // four segments of ~111 m along a meridian
+  const coords = [[4, 50], [4, 50.001], [4, 50.002], [4, 50.003], [4, 50.004]];
+  const extras = {
+    surface: { values: [[0, 1, 3], [1, 2, 10], [2, 4, 0]] },   // asphalt, gravel, unknown x2
+    waytype: { values: [[0, 3, 2], [3, 4, 5]] },                // road, road, road, track
+  };
+  const s = surfaceSplit(coords, extras);
+  assert.equal(Math.round(s.paved), 222);    // asphalt + unknown on a road
+  assert.equal(Math.round(s.unpaved), 222);  // gravel + unknown on a track
+  assert.equal(s.unknown, 0);
+  assert.equal(surfaceSplit(coords, undefined), null);
+});

@@ -65,6 +65,7 @@ export async function planRoute({ profile, points, roundTripKm = 0, seed = 0 }, 
     coordinates: (round ? points.slice(0, 1) : points).map((p) => [+p[1], +p[0]]),
     elevation: true,
     instructions: false,
+    extra_info: ['surface', 'waytype'],
   };
   if (round) body.options = { round_trip: { length: Math.min(Math.max(roundTripKm, 1), 200) * 1000, points: 5, seed: seed | 0 } };
   const res = await fetchImpl(`${ORS_URL}/v2/directions/${profile}/geojson`, {
@@ -84,7 +85,37 @@ export async function planRoute({ profile, points, roundTripKm = 0, seed = 0 }, 
   return {
     points: coords.map((c) => [c[1], c[0], Number.isFinite(c[2]) ? c[2] : 0]),
     distanceM: f.properties?.summary?.distance || 0,
+    surface: surfaceSplit(coords, f.properties?.extras),
   };
+}
+
+// openrouteservice surface codes (extra_info "surface") and way types ("waytype").
+const PAVED = new Set([1, 3, 4, 5, 6, 7, 14, 18]);          // paved, asphalt, concrete, cobbles, metal, wood, paving stones, grass paver
+const UNPAVED = new Set([2, 8, 9, 10, 11, 12, 13, 15, 16, 17]); // unpaved, gravel kinds, dirt, ground, ice, sand, woodchips, grass
+const PAVED_WAYS = new Set([1, 2, 3, 6]);                    // state road, road, street, cycleway: almost always paved here
+const UNPAVED_WAYS = new Set([4, 5, 7, 8]);                  // path, track, footway, steps
+
+/**
+ * Metres paved, unpaved and unknown along a route, from openrouteservice's extras. Where
+ * OpenStreetMap has no surface (a third to half of the roads in Flanders), the way type decides:
+ * roads, streets and cycleways count as paved, tracks and paths as unpaved.
+ */
+export function surfaceSplit(coords, extras) {
+  const out = { paved: 0, unpaved: 0, unknown: 0 };
+  const sv = extras?.surface?.values, wv = extras?.waytype?.values;
+  if (!Array.isArray(sv) || coords.length < 2) return null;
+  const segLen = [];
+  for (let i = 1; i < coords.length; i++) segLen.push(distM([coords[i - 1][1], coords[i - 1][0]], [coords[i][1], coords[i][0]]));
+  const way = new Array(coords.length).fill(0);
+  for (const [a, b, v] of wv || []) for (let i = a; i < b; i++) way[i] = v;
+  for (const [a, b, v] of sv) {
+    for (let i = a; i < b && i < segLen.length; i++) {
+      const k = PAVED.has(v) ? 'paved' : UNPAVED.has(v) ? 'unpaved'
+        : PAVED_WAYS.has(way[i]) ? 'paved' : UNPAVED_WAYS.has(way[i]) ? 'unpaved' : 'unknown';
+      out[k] += segLen[i];
+    }
+  }
+  return out;
 }
 
 // Junction cache: per 0.1° tile and network, a day long.
