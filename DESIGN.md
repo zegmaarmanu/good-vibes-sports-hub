@@ -100,7 +100,9 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 
 ## Ondergrond in de planner
 
-- Sport (Fiets, E-bike, Wandelen) en Ondergrond (Verhard, Gemengd, Offroad) samen kiezen het openrouteservice-profiel. Verhard = racefietsprofiel, Offroad = mountainbike of trektocht. Wandelen kent geen echt "alleen verhard".
+- **Schuif Onverhard 0–100 %** (Opties, standaard 25 %): hoeveel van de route over grind, aarde of bospaden mag lopen. De balk toont wat de route werkelijk haalt ("· 18% onverhard"), zodat je ziet wanneer de wens niet haalbaar is.
+- **Knooppunten** (eigen netwerkkopie): elke verbinding kent haar meters verhard en onverhard (uit OSM `surface`, anders `tracktype`, anders het soort weg). De planner laat de verkeerde ondergrond tot 4× "langer" tellen en kiest lus-knooppunten bij verbindingen met de gewenste ondergrond; de lengte blijft de echte lengte.
+- **Gewone wegen** (openrouteservice, kan niet op een percentage sturen): de schuif kiest het profiel (onder 10 % racefiets, tot 21 % gewone fiets, daarboven mountainbike; wandelen of trektocht) en plant ook met het buurprofiel in de richting van de wens; de route die het dichtst bij de wens komt wint. In Vlaanderen haalt dat hoogstens 25–30 %.
 
 ## Trillingen op de watch (elk event een eigen patroon)
 
@@ -167,4 +169,5 @@ Regel: de duim zit onderaan. Op de telefoon staat de ene volgende stap vast onde
 - **Ritten**: filter op één rij van vier; GPX importeren onderaan.
 - **Instellingen**: zolang er geen telefoon gekoppeld is, staat "Telefoon koppelen" bovenaan.
 - **Planner op de telefoon**: één scherm zonder scrollen. Kaart vult de bovenkant; onderaan vast: modus, lengte-slider, lengte-slider met het kompasje ernaast, km en hoogtemeters, de knop Omdraaien (⇄), en de twee knoppen. Geen knooppuntnummers in de balk: die staan op de kaart. Alles wat je zelden wijzigt (Over, sport, ondergrond, vertrek vanaf locatie, zoeken, naam) zit achter **Opties**: één tik, schuift over de kaart, "Klaar" sluit. Knooppunten-modus zoomt zelf in tot de knooppunten zichtbaar zijn; "Laatste weg" haalt de laatste tik weg. Breed scherm: kaart links, alles rechts open.
+- **Knooppunten op de kaart** (2026-12-12): zolang er geen route is, staan alle knooppunten groot met hun nummer (je moet kunnen kiezen). Is er een route, dan blijven alleen de knooppunten op de route groot en wit; de andere worden kleine grijze bolletjes (nummer pas vanaf zoom 14), nog altijd aantikbaar. Knooppunten worden met een marge rond het beeld geladen, zodat verschuiven meteen knooppunten toont.
 - **Richting van de route**: zwarte rondjes met een limoen pijltje op de lijn, om de ~110 pixels, op de planner, routepagina en ritpagina. Ze liggen onder de knooppunten, zodat de nummers leesbaar blijven. **Omdraaien** keert een geplande route (planner, ⇄) of een bewaarde route (routepagina) om; staan er knooppuntnummers vooraan in de naam, dan draaien die mee.

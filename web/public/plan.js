@@ -35,7 +35,7 @@
   // Direction arrows sit on the route, under the junctions and picked points, so numbers stay readable.
   map.createPane('arrows').style.zIndex = 450;
   map.createPane('dots').style.zIndex = 500;
-  var dotRenderer = L.canvas({ pane: 'dots' });
+  var dotRenderer = L.canvas({ pane: 'dots', tolerance: 10 });   // small junction dots stay easy to tap
   var netLayer = L.layerGroup().addTo(map);
   var nodeLayer = L.layerGroup().addTo(map);
   var pickLayer = L.layerGroup().addTo(map);
@@ -93,6 +93,7 @@
   function dropPreview() {
     preview = null;
     resultLayer.clearLayers();
+    if (routeLine) { routeLine = null; if (nodes.length) drawNodes(); }
     emptyText();
     byId('planresnote').hidden = true;
     showActions();
@@ -191,6 +192,14 @@
   }
   km.addEventListener('input', function () { kmShow(); redraw(); });
   km.addEventListener('change', autoPlan);
+  // Wanted share of unpaved road.
+  var unp = byId('unpaved');
+  function unpShow() {
+    byId('unpavedOut').textContent = unp.value + '%';
+    unp.style.setProperty('--fill', unp.value + '%');
+  }
+  unp.addEventListener('input', unpShow);
+  unpShow();
 
   // --- my location ---
   function locate() {
@@ -218,26 +227,47 @@
       if (!currentNet()) return;
       loadNetwork();
       if (map.getZoom() < 12) { nodeLayer.clearLayers(); hint('Zoom verder in om de knooppunten te zien.'); return; }
-      var b = map.getBounds();
+      // A margin around the view, so panning shows junctions at once; only the newest answer counts.
+      var b = map.getBounds().pad(0.25), my = ++nodeReq;
       var q = new URLSearchParams({ net: currentNet(), s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() });
       fetch('/plannen/knooppunten?' + q, { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (list) {
+        if (my !== nodeReq) return;
         if (list.error) { hint(list.error); return; }
         nodes = list;
         hint(HINTS[mode()]);
-        nodeLayer.clearLayers();
-        list.forEach(function (n) {
-          L.circleMarker([n.lat, n.lon], { radius: 17, color: '#000', weight: 2, fillColor: '#fff', fillOpacity: 1, pane: 'dots', renderer: dotRenderer })
-            .bindTooltip(n.ref, { permanent: true, direction: 'center', className: 'node' })
-            .on('click', function () {
-              var p = { lat: n.lat, lon: n.lon, ref: n.ref };
-              if (mode() === 'loop') { picked = [p]; setVal('from', 'pick'); } else picked.push(p);
-              syncRefs(); redraw(); autoPlan();
-            })
-            .addTo(nodeLayer);
-        });
-      }).catch(function () { hint('Knooppunten ophalen lukte niet.'); });
+        drawNodes();
+      }).catch(function () { if (my === nodeReq) hint('Knooppunten ophalen lukte niet.'); });
     }, 400);
   }
+  var nodeReq = 0, routeLine = null;
+
+  // Junctions on the planned route stand out (white, number); the others step back (small, grey,
+  // number only when zoomed in) but can still be tapped. Without a route all are shown in full.
+  function onRoute(n) {
+    if (!routeLine) return false;
+    for (var i = 0; i < routeLine.length; i += 2) {
+      var p = routeLine[i], dy = (p[0] - n.lat) * 111320, dx = (p[1] - n.lon) * 111320 * 0.64;
+      if (dx * dx + dy * dy < 900) return true;        // within ~30 m
+    }
+    return false;
+  }
+  function drawNodes() {
+    nodeLayer.clearLayers();
+    var dimAll = !!routeLine, labels = map.getZoom() >= 14;
+    nodes.forEach(function (n) {
+      var on = !dimAll || onRoute(n);
+      var m = L.circleMarker([n.lat, n.lon], on
+        ? { radius: 17, color: '#000', weight: 2, fillColor: '#fff', fillOpacity: 1, pane: 'dots', renderer: dotRenderer }
+        : { radius: labels ? 12 : 7, color: '#000', weight: 1.5, fillColor: '#9a9a9a', fillOpacity: 0.7, pane: 'dots', renderer: dotRenderer });
+      if (on || labels) m.bindTooltip(n.ref, { permanent: true, direction: 'center', className: on ? 'node' : 'node dim' });
+      m.on('click', function () {
+        var p = { lat: n.lat, lon: n.lon, ref: n.ref };
+        if (mode() === 'loop') { picked = [p]; setVal('from', 'pick'); } else picked.push(p);
+        syncRefs(); redraw(); autoPlan();
+      }).addTo(nodeLayer);
+    });
+  }
+  map.on('zoomend', function () { if (routeLine && nodes.length) drawNodes(); });
   // The signposted links, so you can see which junctions connect.
   var netKey = '';
   function loadNetwork() {
@@ -340,7 +370,7 @@
     }
     if (n === 'net') { setVal('sport', val('net') === 'rwn' ? 'walk' : 'bike'); picked = []; syncRefs(); showMode(); return; }
     if (n === 'sport') { kmRange(); autoPlan(); return; }
-    if (n === 'surface' || n === 'dir') { redraw(); autoPlan(); return; }
+    if (n === 'unpaved' || n === 'dir') { redraw(); autoPlan(); return; }
     if (n === 'from') {
       // From here: a round trip forgets the tapped start. Elsewhere: the search on the map asks for it.
       if (fromHere()) { if (mode() === 'loop') picked = []; locate(); }
@@ -417,7 +447,7 @@
       method: 'POST', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'x-csrf': csrf },
       body: JSON.stringify({
-        mode: m, sport: val('sport'), surface: val('surface'), points: m === 'loop' ? pts.slice(0, 1) : pts,
+        mode: m, sport: val('sport'), unpaved: Number(unp.value), points: m === 'loop' ? pts.slice(0, 1) : pts,
         km: Number(km.value), seed: seed, reverse: reversed, heading: m === 'loop' && val('dir') !== '' ? Number(val('dir')) : null,
         name: $('input[name=name]').value, net: currentNet() || undefined,
         refs: picked.map(function (p) { return p.ref; }).filter(Boolean),
@@ -432,17 +462,22 @@
         var line = L.polyline(res.line, { color: '#000', weight: 9, opacity: 0.9 }).addTo(resultLayer);
         L.polyline(res.line, { color: accent, weight: 5 }).addTo(resultLayer);
         if (window.routeArrows) routeArrows(map, resultLayer, res.line, 'arrows');
+        routeLine = res.line;
+        if (nodes.length) drawNodes();
         // A round trip is always shown whole; otherwise zoom out only when the route does not
         // fit, so tapping junctions keeps its place on the map.
         map.invalidateSize();
         if (m === 'loop' || !map.getBounds().contains(line.getBounds())) map.fitBounds(line.getBounds(), { padding: [20, 20] });
         // Only what helps to decide: length and climbing. The junctions are on the map.
         byId('planresstats').textContent = (res.distanceM / 1000).toFixed(1).replace('.', ',') + ' km'
-          + (res.ascentM >= 1 ? ' · ↑ ' + Math.round(res.ascentM) + ' m' : '') + surfaceText(res.surface);
+          + (res.ascentM >= 1 ? ' · ↑ ' + Math.round(res.ascentM) + ' m' : '');
         var note = byId('planresnote');
         // Only say something when the route leaves the signposted network.
         note.textContent = res.noLinks ? 'Volgt gewone wegen: geen officiële verbindingen in de kaartgegevens.'
           : res.offNetwork ? (res.offNetwork === 1 ? 'Eén stuk' : res.offNetwork + ' stukken') + ' buiten de knooppuntenroutes.' : '';
+        // The unpaved share on the small line under it, before any network remark.
+        var sft = surfaceText(res.surface);
+        if (sft) note.textContent = sft + (note.textContent ? ' · ' + note.textContent : '');
         note.hidden = !note.textContent;
         showActions();
         return;
@@ -461,8 +496,8 @@
   function surfaceText(sf) {
     if (!sf) return '';
     var all = sf.paved + sf.unpaved + sf.unknown;
-    if (all < 100) return '';
-    return ' · ' + Math.round(100 * sf.unpaved / all) + '% onverhard';
+    if (all < 100 || sf.unknown > all / 2) return '';   // mostly unknown: say nothing rather than a wrong number
+    return Math.round(100 * sf.unpaved / all) + '% onverhard';
   }
 
   // --- departure direction: the compass dial ---

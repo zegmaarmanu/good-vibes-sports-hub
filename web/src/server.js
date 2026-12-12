@@ -318,7 +318,7 @@ web.get('/plannen', (c) => c.html(V.planPage({ configured: plannerConfigured(), 
 web.get('/plannen/knooppunten', async (c) => {
   const q = c.req.query();
   try {
-    return c.json(await networkNodes({ net: q.net, south: q.s, west: q.w, north: q.n, east: q.e }));
+    return c.json(await networkNodes({ net: q.net, south: q.s, west: q.w, north: q.n, east: q.e, maxSpan: 0.7 }));
   } catch (e) {
     return c.json({ error: e instanceof PlanError ? e.message : 'Knooppunten ophalen lukte niet.' }, e instanceof PlanError ? 400 : 502);
   }
@@ -328,7 +328,7 @@ web.get('/plannen/knooppunten', async (c) => {
 web.get('/plannen/netwerk', async (c) => {
   const q = c.req.query();
   const box = [q.s, q.w, q.n, q.e].map(Number);
-  if (!NETWORKS[q.net] || !box.every(Number.isFinite) || box[2] - box[0] > 0.3 || box[3] - box[1] > 0.5) return c.json({ lines: [] });
+  if (!NETWORKS[q.net] || !box.every(Number.isFinite) || box[2] - box[0] > 0.6 || box[3] - box[1] > 1) return c.json({ lines: [] });
   const lines = await linesInBox({ net: q.net, south: box[0], west: box[1], north: box[2], east: box[3] });
   return c.json({ lines: lines || [] });
 });
@@ -341,6 +341,26 @@ web.get('/plannen/zoek', async (c) => {
     return c.json({ error: e instanceof PlanError ? e.message : 'Zoeken lukte niet. Probeer het zo opnieuw.' }, e instanceof PlanError ? 400 : 502);
   }
 });
+
+// Slider (wanted share unpaved, 0..1) -> the profile family to start from, and the shares
+// those profiles usually reach in Flanders (measured: road bike 5 %, bike 16 %, mountain bike 24 %).
+const TYPICAL = { paved: 0.05, mixed: 0.16, offroad: 0.25 };
+const LADDER = ['paved', 'mixed', 'offroad'];
+function surfaceFor(want) { return want < 0.1 ? 'paved' : want < 0.21 ? 'mixed' : 'offroad'; }
+/** The surface to plan with and, with a slider value, its neighbour towards the wish (deduplicated by profile). */
+function surfaceCandidates(want, surface, sport) {
+  if (want === null) return [surface];
+  const i = LADDER.indexOf(surface), j = want > TYPICAL[surface] ? i + 1 : i - 1;
+  const out = [surface];
+  if (j >= 0 && j < LADDER.length && profileFor(sport, LADDER[j]) !== profileFor(sport, surface)) out.push(LADDER[j]);
+  return out;
+}
+/** How far a route's unpaved share is from the wish (0 when no wish or unknown). */
+function surfaceGap(sf, want) {
+  if (want === null || !sf) return 0;
+  const all = sf.paved + sf.unpaved + sf.unknown;
+  return all > 0 ? Math.abs(sf.unpaved / all - want) : 0;
+}
 
 const previews = new Map();   // planned but not yet saved: token -> { at, name, points, source }
 
@@ -361,26 +381,41 @@ web.post('/plannen', async (c) => {
   }
   try {
     const nodeLoop = mode === 'loop' && NETWORKS[b.net];
-    const surface = SURFACES[b.surface] ? b.surface : 'mixed';
+    // Wanted share of unpaved road (the slider, 0-100 %), or the old three-way choice.
+    const wantPct = Number(b.unpaved);
+    const want = b.unpaved === undefined || b.unpaved === null || b.unpaved === '' || !Number.isFinite(wantPct) ? null : Math.min(Math.max(wantPct, 0), 100) / 100;
+    let surface = want !== null ? surfaceFor(want) : SURFACES[b.surface] ? b.surface : 'mixed';
     const profile = profileFor(b.sport, surface);
-    const label = sportLabel(b.sport, surface);
     const net = NETWORKS[b.net] ? b.net : 'rcn';
     const netProfile = profileFor(net === 'rwn' ? 'walk' : (b.sport === 'ebike' ? 'ebike' : 'bike'), surface);
     // Junction routes follow the official links when the own copy covers the area.
     // Departure direction of a round trip in degrees (0 = north), or null to let the seed choose.
     const heading = b.heading === null || b.heading === undefined || b.heading === '' ? null : Number(b.heading);
     let plan = null;
-    if (mode === 'nodes') plan = await planOnNetwork({ net, stops: b.points, profile: netProfile });
-    else if (nodeLoop) plan = await planNetworkLoop({ net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, heading, profile: netProfile });
+    if (mode === 'nodes') plan = await planOnNetwork({ net, stops: b.points, profile: netProfile, unpaved: want });
+    else if (nodeLoop) plan = await planNetworkLoop({ net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, heading, profile: netProfile, unpaved: want });
     const wanted = mode === 'nodes' || nodeLoop;
     if (!plan) {
       if (!plannerConfigured()) throw new PlanError('De routeplanner is nog niet ingesteld (ORS_API_KEY ontbreekt).');
-      plan = nodeLoop
-        ? await planNodeLoop({ net: b.net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, heading, surface })
+      // openrouteservice cannot aim at a share of unpaved road: plan with the profile that fits
+      // the slider and its neighbour, and keep the one closest to what was asked.
+      const viaOrs = (surf) => nodeLoop
+        ? planNodeLoop({ net: b.net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, heading, surface: surf })
         : mode === 'loop' && Number.isFinite(heading)
-          ? await planDirectedLoop({ profile, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, heading, seed: Number(b.seed) || 0 })
-          : await planRoute({ profile, points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed: Number(b.seed) || 0 });
+          ? planDirectedLoop({ profile: profileFor(b.sport, surf), start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, heading, seed: Number(b.seed) || 0 })
+          : planRoute({ profile: profileFor(b.sport, surf), points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed: Number(b.seed) || 0 });
+      const tries = surfaceCandidates(want, surface, nodeLoop ? (b.net === 'rwn' ? 'walk' : 'bike') : b.sport);
+      const got = await Promise.allSettled(tries.map(viaOrs));
+      let bestI = -1;
+      got.forEach((r, i) => {
+        if (r.status !== 'fulfilled') return;
+        if (bestI < 0 || surfaceGap(r.value.surface, want) < surfaceGap(got[bestI].value.surface, want) - 0.02) bestI = i;
+      });
+      if (bestI < 0) throw got[0].reason;
+      plan = got[bestI].value;
+      surface = tries[bestI];
     }
+    const label = sportLabel(b.sport, surface);
     let rawRefs = plan.refs || (Array.isArray(b.refs) ? b.refs.map((r) => String(r).slice(0, 8)).slice(0, 50) : []);
     // "Omdraaien": the same route ridden the other way round.
     if (b.reverse === true) { plan = { ...plan, points: [...plan.points].reverse() }; rawRefs = [...rawRefs].reverse(); }

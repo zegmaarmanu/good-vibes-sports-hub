@@ -36,6 +36,30 @@ SIMPLIFY_M = 3         # line simplification tolerance
 CHUNK = 20000          # links per upload request
 
 
+# Surface of a way: 'p' paved, 'u' unpaved, '' unknown. The surface tag first; without it the
+# track grade, then the kind of way (roads and cycleways are almost always paved here).
+PAVED = {'paved', 'asphalt', 'concrete', 'concrete:plates', 'concrete:lanes', 'paving_stones', 'sett',
+         'cobblestone', 'unhewn_cobblestone', 'metal', 'wood', 'chipseal', 'bricks', 'brick'}
+UNPAVED = {'unpaved', 'compacted', 'fine_gravel', 'gravel', 'pebblestone', 'rock', 'dirt', 'earth', 'ground',
+           'grass', 'grass_paver', 'mud', 'sand', 'woodchips', 'soil', 'shells'}
+PAVED_HW = {'motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential',
+            'living_street', 'service', 'cycleway', 'pedestrian', 'road'}
+UNPAVED_HW = {'track', 'path', 'bridleway'}
+
+
+def surface_class(tags):
+    sf = (tags.get('surface') or '').split(';')[0].strip()
+    if sf in PAVED:
+        return 'p'
+    if sf in UNPAVED:
+        return 'u'
+    tt = tags.get('tracktype')
+    if tt:
+        return 'p' if tt == 'grade1' else 'u'
+    hw = tags.get('highway')
+    return 'p' if hw in PAVED_HW else 'u' if hw in UNPAVED_HW else ''
+
+
 def log(*a):
     print(*a, file=sys.stderr, flush=True)
 
@@ -63,14 +87,15 @@ class Relations(osmium.SimpleHandler):
 
 
 class Ways(osmium.SimpleHandler):
-    """Pass 2: the node ids of those ways."""
-    def __init__(self, ways, wnodes):
+    """Pass 2: the node ids of those ways, and their surface."""
+    def __init__(self, ways, wnodes, wsurf):
         super().__init__()
-        self.ways, self.wnodes = ways, wnodes
+        self.ways, self.wnodes, self.wsurf = ways, wnodes, wsurf
 
     def way(self, w):
         if w.id in self.ways and w.id not in self.wnodes:
             self.wnodes[w.id] = [n.ref for n in w.nodes]
+            self.wsurf[w.id] = surface_class(w.tags)
 
 
 class Nodes(osmium.SimpleHandler):
@@ -136,14 +161,17 @@ def encode(pts):
     return ''.join(out)
 
 
-def build_links(net, ways, wnodes, coords, junctions):
-    """Graph of one network: segments between junctions, crossings and dead ends."""
+def build_links(net, ways, wnodes, coords, junctions, wsurf):
+    """Graph of one network: segments between junctions, crossings and dead ends.
+    Each link: [a, b, length_m, s, w, n, e, polyline, paved_m, unpaved_m]."""
     lines = []
+    lsurf = []
     for wid, nets in ways.items():
         if net in nets and wid in wnodes:
             ns = [n for n in wnodes[wid] if n in coords]
             if len(ns) >= 2:
                 lines.append(ns)
+                lsurf.append(wsurf.get(wid, ''))
     use = {}
     for ns in lines:
         for i, n in enumerate(ns):
@@ -151,12 +179,15 @@ def build_links(net, ways, wnodes, coords, junctions):
     junc = junctions[net]
     # Split every way at nodes shared with other ways and at junctions.
     segs = []
-    for ns in lines:
+    ssurf = {}                 # id(segment) -> surface class of its way
+    for ns, sc in zip(lines, lsurf):
         start = 0
         for i in range(1, len(ns)):
             if i == len(ns) - 1 or use[ns[i]] > 2 or ns[i] in junc:
                 if ns[start] != ns[i] or i - start > 1:
-                    segs.append(ns[start:i + 1])
+                    seg = ns[start:i + 1]
+                    segs.append(seg)
+                    ssurf[id(seg)] = sc
                 start = i
     adj = {}
     for s in segs:
@@ -196,6 +227,7 @@ def build_links(net, ways, wnodes, coords, junctions):
                 continue
             chain = list(s) if s[0] == v else list(reversed(s))
             done.add(id(s))
+            parts = [s]
             cur, ok = s, True
             while chain[-1] not in keep:
                 nxt = [t for t in adj[chain[-1]] if t is not cur]
@@ -204,6 +236,7 @@ def build_links(net, ways, wnodes, coords, junctions):
                     break
                 cur = nxt[0]
                 done.add(id(cur))
+                parts.append(cur)
                 chain += (cur[1:] if cur[0] == chain[-1] else list(reversed(cur))[1:])
             if not ok:
                 continue
@@ -211,9 +244,14 @@ def build_links(net, ways, wnodes, coords, junctions):
             length = sum(dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
             if length < 0.5:
                 continue
+            surf = {'p': 0.0, 'u': 0.0, '': 0.0}
+            for part in parts:
+                pp = [coords[n] for n in part]
+                surf[ssurf.get(id(part), '')] += sum(dist(pp[i], pp[i + 1]) for i in range(len(pp) - 1))
             pts = simplify(pts)
             lats, lons = [p[0] for p in pts], [p[1] for p in pts]
-            links.append([chain[0], chain[-1], round(length, 1), min(lats), min(lons), max(lats), max(lons), encode(pts)])
+            links.append([chain[0], chain[-1], round(length, 1), min(lats), min(lons), max(lats), max(lons), encode(pts),
+                          round(surf['p'], 1), round(surf['u'], 1)])
     log(f'{net}: {len(lines)} ways -> {len(links)} links, {attached} junctions attached')
     return links
 
@@ -243,7 +281,7 @@ def main():
     ap.add_argument('--no-links', action='store_true', help='only the junctions')
     a = ap.parse_args()
 
-    ways, wnodes, coords = {}, {}, {}
+    ways, wnodes, coords, wsurf = {}, {}, {}, {}
     junctions = {n: {} for n in NETS}
     if not a.no_links:
         for f in a.pbf:
@@ -251,13 +289,13 @@ def main():
             h.apply_file(f)
             log(f'{f}: link relations {h.count}')
         for f in a.pbf:
-            Ways(ways, wnodes).apply_file(f)
+            Ways(ways, wnodes, wsurf).apply_file(f)
         log(f'ways {len(wnodes)}')
     needed = {n for ns in wnodes.values() for n in ns}
     for f in a.pbf:
         Nodes(needed, coords, junctions).apply_file(f)
         log(f'{f}: rcn {len(junctions["rcn"])}, rwn {len(junctions["rwn"])}')
-    links = {} if a.no_links else {net: build_links(net, ways, wnodes, coords, junctions) for net in NETS}
+    links = {} if a.no_links else {net: build_links(net, ways, wnodes, coords, junctions, wsurf) for net in NETS}
 
     if a.out:
         with open(a.out, 'w') as fh:

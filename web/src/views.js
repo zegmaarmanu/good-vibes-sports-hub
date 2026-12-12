@@ -314,8 +314,9 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
         <div data-for="loop">${seg('loopType', 'Over', { rcn: 'Fietsknooppunten', rwn: 'Wandelknooppunten', road: 'Gewone wegen' }, 'rcn')}</div>
         <div data-for="nodes">${seg('net', 'Netwerk', networks, 'rcn')}</div>
         ${seg('sport', 'Sport', sports, 'bike')}
-        ${seg('surface', 'Ondergrond', surfaces, 'mixed')}
-        <p class="small muted" id="surfaceHint">Gemengd: vooral verhard, soms een stuk onverhard. Offroad: ook zand-, grind- en bospaden.</p>
+        <div id="surfaceField"><label class="slider"><span class="sliderhead">Onverhard <output id="unpavedOut" for="unpaved">25%</output></span>
+          <input type="range" id="unpaved" name="unpaved" min="0" max="100" step="5" value="25"></label></div>
+        <p class="small muted" id="surfaceHint">Hoeveel van de route over grind, aarde of bospaden mag lopen. De planner zoekt de route die er het dichtst bij komt; de balk toont wat ze haalt.</p>
         <label data-for="nodes">Knooppunten na elkaar <span class="muted small">(of tik ze aan op de kaart)</span>
           <input name="refs" placeholder="bv. 12 34 56 12" autocomplete="off" inputmode="numeric"></label>
         <label>Naam (optioneel)<input name="name" maxlength="120" placeholder="Wordt automatisch ingevuld"></label>

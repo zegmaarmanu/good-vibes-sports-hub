@@ -82,6 +82,9 @@ const MIGRATIONS = [
      line    text NOT NULL                  -- encoded polyline, precision 1e5
    );
    CREATE INDEX network_links_area ON network_links (net, gen, s, w);`,
+  // Surface per link (metres paved and unpaved; the rest is unknown), from the import. Lets the
+  // planner show and steer how much of a junction route is unpaved.
+  `ALTER TABLE network_links ADD COLUMN paved_m real NOT NULL DEFAULT 0, ADD COLUMN unpaved_m real NOT NULL DEFAULT 0;`,
 ];
 
 export async function migrate() {

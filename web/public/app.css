@@ -151,6 +151,7 @@ label.check input { width: 24px; height: 24px; min-height: 0; padding: 0; margin
 .linkbtn { background: none; border: 0; padding: 0 4px; color: var(--ink); text-decoration: underline; font: inherit; cursor: pointer; min-height: 44px; width: auto; }
 .leaflet-tooltip.node { background: transparent; border: 0; box-shadow: none; color: #000; font-weight: 800; font-size: 14px; padding: 0; }
 .leaflet-tooltip.node::before { display: none; }
+.leaflet-tooltip.node.dim { color: #000; font-size: 11px; font-weight: 700; opacity: .8; }
 /* Direction chevrons on the route line (arrows.js): black on the accent line. */
 .route-arrow { pointer-events: none; }
 .route-arrow span { display: block; width: 20px; height: 20px; color: var(--accent); }

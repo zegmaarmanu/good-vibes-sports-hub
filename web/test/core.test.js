@@ -234,3 +234,16 @@ test('surfaceSplit: surface codes first, way type where the surface is unknown',
   assert.equal(s.unknown, 0);
   assert.equal(surfaceSplit(coords, undefined), null);
 });
+
+test('network: a wanted share of unpaved road steers the path, and the split is counted', async () => {
+  const { buildGraph, shortestPath, surfaceOfEdges } = await import('../src/network.js');
+  const row = (id, a, b, len, paved, unpaved) => ({ id, a, b, alat: 0, alon: 0, blat: 0, blon: 0, length_m: len, paved_m: paved, unpaved_m: unpaved });
+  const rows = [row(1, 'A', 'B', 1000, 1000, 0), row(2, 'A', 'C', 600, 0, 600), row(3, 'C', 'B', 600, 0, 600)];
+  const viaPaved = shortestPath(buildGraph(rows, 0), 'A', 'B');
+  assert.deepEqual(viaPaved.edges.map((e) => e.id), ['1']);
+  const viaGravel = shortestPath(buildGraph(rows, 1), 'A', 'B');
+  assert.deepEqual(viaGravel.edges.map((e) => e.id), ['2', '3']);
+  assert.equal(viaGravel.lengthM, 1200);                       // real length, not the weighted cost
+  assert.deepEqual(surfaceOfEdges(viaGravel.edges), { paved: 0, unpaved: 1200, unknown: 0 });
+  assert.deepEqual(shortestPath(buildGraph(rows), 'A', 'B').edges.map((e) => e.id), ['1']);   // no wish: shortest
+});

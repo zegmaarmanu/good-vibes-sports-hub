@@ -37,7 +37,7 @@ async function activeGen(net) {
   return genCache.get(net);
 }
 
-/** Adds links of an import generation: [[a, b, lengthM, s, w, n, e, polyline], ...]. */
+/** Adds links of an import generation: [[a, b, lengthM, s, w, n, e, polyline, pavedM?, unpavedM?], ...]. */
 export async function storeLinks(net, gen, links) {
   const rows = [];
   for (const l of links) {
@@ -46,11 +46,12 @@ export async function storeLinks(net, gen, links) {
     if (pts.length < 2 || !Number.isFinite(+l[2])) continue;
     const [a, b] = [pts[0], pts[pts.length - 1]];
     rows.push({ net, gen, a: String(l[0]), b: String(l[1]), alat: a[0], alon: a[1], blat: b[0], blon: b[1],
-      length_m: +l[2], s: +l[3], w: +l[4], n: +l[5], e: +l[6], line: l[7] });
+      length_m: +l[2], s: +l[3], w: +l[4], n: +l[5], e: +l[6], line: l[7],
+      paved_m: Math.max(0, +l[8] || 0), unpaved_m: Math.max(0, +l[9] || 0) });
   }
   for (let i = 0; i < rows.length; i += 2000) {
     const part = rows.slice(i, i + 2000);
-    await sql`INSERT INTO network_links ${sql(part, 'net', 'gen', 'a', 'b', 'alat', 'alon', 'blat', 'blon', 'length_m', 's', 'w', 'n', 'e', 'line')}`;
+    await sql`INSERT INTO network_links ${sql(part, 'net', 'gen', 'a', 'b', 'alat', 'alon', 'blat', 'blon', 'length_m', 's', 'w', 'n', 'e', 'line', 'paved_m', 'unpaved_m')}`;
   }
   return rows.length;
 }
@@ -82,25 +83,49 @@ export async function linesInBox({ net, south, west, north, east, max = 6000 }) 
 
 // --- graph and shortest paths ---------------------------------------------------------
 
-/** Graph of a network inside a box: { adj: Map(vertex -> [{ to, len, id, fwd }]), pos: Map(vertex -> [lat, lon]) }. */
-export async function loadGraph(net, [south, west, north, east]) {
+/**
+ * Graph of a network inside a box: { adj: Map(vertex -> [{ to, len, cost, paved, unpaved, id, fwd }]), pos }.
+ * unpaved: wanted share of unpaved road (0..1), or null for plain shortest paths.
+ */
+export async function loadGraph(net, [south, west, north, east], unpaved = null) {
   const gen = await activeGen(net);
   if (!gen) return null;
-  const rows = await sql`SELECT id, a, b, alat, alon, blat, blon, length_m FROM network_links
+  const rows = await sql`SELECT id, a, b, alat, alon, blat, blon, length_m, paved_m, unpaved_m FROM network_links
     WHERE net = ${net} AND gen = ${gen} AND s <= ${north} AND n >= ${south} AND w <= ${east} AND e >= ${west}`;
-  return buildGraph(rows);
+  return buildGraph(rows, unpaved);
 }
 
-export function buildGraph(rows) {
+const STEER = 3;   // how hard the wanted surface pulls: the wrong surface costs up to 1 + STEER times its length
+
+/** How far a link is from the wanted surface mix: 0 = exactly right, 1 = all wrong; unknown counts half. */
+export function surfaceMismatch(len, paved, unpaved, want) {
+  if (want === null || want === undefined || !(len > 0)) return 0;
+  const p = Math.min(paved, len) / len, u = Math.min(unpaved, len - Math.min(paved, len)) / len;
+  return p * want + u * (1 - want) + (1 - p - u) * 0.5;
+}
+
+export function buildGraph(rows, unpaved = null) {
   const adj = new Map(), pos = new Map();
   const add = (v, e) => { if (!adj.has(v)) adj.set(v, []); adj.get(v).push(e); };
   for (const r of rows) {
     const a = String(r.a), b = String(r.b), id = String(r.id);
+    const paved = +r.paved_m || 0, unp = +r.unpaved_m || 0;
+    const cost = r.length_m * (1 + STEER * surfaceMismatch(r.length_m, paved, unp, unpaved));
     pos.set(a, [r.alat, r.alon]); pos.set(b, [r.blat, r.blon]);
-    add(a, { to: b, len: r.length_m, id, fwd: true });
-    add(b, { to: a, len: r.length_m, id, fwd: false });
+    add(a, { to: b, len: r.length_m, cost, paved, unpaved: unp, id, fwd: true });
+    add(b, { to: a, len: r.length_m, cost, paved, unpaved: unp, id, fwd: false });
   }
   return { adj, pos };
+}
+
+/** Metres paved, unpaved and unknown over a list of edges. */
+export function surfaceOfEdges(edges) {
+  const out = { paved: 0, unpaved: 0, unknown: 0 };
+  for (const e of edges) {
+    const p = Math.min(e.paved || 0, e.len), u = Math.min(e.unpaved || 0, e.len - p);
+    out.paved += p; out.unpaved += u; out.unknown += e.len - p - u;
+  }
+  return out;
 }
 
 /** Nearest vertex to [lat, lon]: { v, d } or null. Prefers the given vertices (junctions) within preferM. */
@@ -150,7 +175,7 @@ export function shortestPath(g, a, b, used = null) {
     if (v === b) break;
     done.add(v);
     for (const e of g.adj.get(v) || []) {
-      const w = e.len * (used && used.get(e.id) ? 4 : 1);
+      const w = (e.cost ?? e.len) * (used && used.get(e.id) ? 4 : 1);
       const nd = d + w;
       if (nd < (dist.get(e.to) ?? Infinity)) { dist.set(e.to, nd); prev.set(e.to, { from: v, e }); push([nd, e.to]); }
     }
