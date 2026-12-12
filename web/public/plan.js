@@ -116,7 +116,6 @@
     go.className = preview ? '' : 'primary';
     go.disabled = !configured && needsOrs();
     byId('plansave').hidden = !preview;
-    showSaveAs();
     var target = m === 'target' && picked.length;
     if (target && picked[0].name) suggestName(picked[0].name);   // the target's name, unless you typed one
     byId('routenamewrap').hidden = !preview && !target;
@@ -218,6 +217,7 @@
       : fromHere() ? (here ? 'Start: jouw locatie' : 'Je locatie zoeken…')
         : s ? 'Start: ' + (s.name || (s.ref ? 'knooppunt ' + s.ref : 'gekozen punt'))
           : 'Tik je vertrekpunt aan op de kaart of zoek het bovenaan.';
+    showSetup();
   }
   function setStart(p) {
     startPt = { lat: p.lat, lon: p.lon, name: p.name || '', ref: p.ref };
@@ -651,16 +651,24 @@
     });
   }
   byId('plansave').addEventListener('click', function () { save(this); });
-  // Save as: a junction strip (or the list with stops) to print or save as PDF, a GPX file, the watch.
-  function showSaveAs() {
-    var nodesOn = !!(lastRes && lastRes.nodes.length >= 2), stopsOn = !!(lastRes && lastRes.stops.length);
-    byId('saveas').hidden = !preview;
-    byId('savestrip').hidden = !nodesOn && !stopsOn;
-    byId('savestrip').textContent = nodesOn ? 'Knooppuntenstrip / pdf' : 'Routelijst / pdf';
+  // On the phone, once a route is on the map: start, trip and roads folded into one row (CSS),
+  // so the map gets the room. Tap the row to open them again, tap again to fold.
+  function checkedText(name) {
+    var i = document.querySelector('input[name="' + name + '"]:checked');
+    return i && i.nextElementSibling ? i.nextElementSibling.textContent.replace(/\u00AD/g, '').trim() : '';
   }
-  byId('savestrip').addEventListener('click', function () { save(this, '/strip?print=1' + (currentNet() && lastRes && lastRes.nodes.length ? '&net=' + currentNet() : '')); });
-  byId('savegpx').addEventListener('click', function () { save(this, '?gpx=1'); });
-  if (byId('savewatch')) byId('savewatch').addEventListener('click', function () { save(this, '?watch=1'); });
+  function showSetup() {
+    var b = byId('setupsum');
+    b.hidden = !preview || mode() === 'target';
+    var st = byId('startstatus').textContent.replace(/^Start: /, '');
+    byId('setupsumtext').textContent = [checkedText('trip'), checkedText('via'), st ? 'vanaf ' + st : '']
+      .filter(Boolean).join(' · ');
+  }
+  byId('setupsum').addEventListener('click', function () {
+    var open = !root.classList.contains('setup-open');
+    root.classList.toggle('setup-open', open);
+    this.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
 
   // --- places on the map (cafés, coffee, food) and stops (tussenstops) ---
   // Layers are switched on in the panel behind the layers button; the choice is remembered on
@@ -970,7 +978,7 @@
         var along = (res.stops || []).map(function (x) { var i = stopIndex(x); return i >= 0 ? stops[i] : null; });
         if (along.length === stops.length && along.every(Boolean)) { stops = along; drawStops(); }
         lastRes = { distanceM: res.distanceM, nodes: res.nodes || [], stops: res.stops || [], loop: m === 'loop' };
-        showSaveAs();
+        showSetup();
         renderList();
         showActions();
         return;
@@ -1152,9 +1160,6 @@
         : drag ? 'Sleep een stop aan ' + '≡' + ' naar een andere plek in de volgorde.' : '';
     byId('rladdbtn').disabled = stops.length >= MAX_STOPS || mode() === 'target';
     byId('rladdbtn').textContent = stops.length >= MAX_STOPS ? 'Hooguit ' + MAX_STOPS + ' tussenstops' : '+ Tussenstop';
-    var pw = byId('rlprintwrap'), nodesOn = lastRes && lastRes.nodes.length >= 2;
-    pw.hidden = !preview;
-    byId('rlprint').textContent = nodesOn ? 'Bewaren en knooppuntenstrip afdrukken' : 'Bewaren en lijst afdrukken';
   }
   function stopOrder() { return Array.prototype.map.call(rlist.querySelectorAll('li.stop'), function (li) { return Number(li.dataset.stop); }); }
   function reorder(order) {
@@ -1244,7 +1249,6 @@
     setListView(false);
     if (!ownPending) byId('ownstop').click();
   });
-  byId('rlprint').addEventListener('click', function () { save(this, '/strip?print=1' + (currentNet() && lastRes && lastRes.nodes.length ? '&net=' + currentNet() : '')); });
 
   showMode();
   if (fromHere()) locate();

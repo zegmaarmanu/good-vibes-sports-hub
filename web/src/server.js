@@ -309,7 +309,7 @@ web.post(`/ritten${idParam}/verwijderen`, async (c) => {
 
 web.get('/routes', async (c) => {
   const list = (await sql`SELECT id, name, distance_m, ascent_m, created_at, source, jsonb_array_length(points) AS n,
-      points->0 AS a, points->-1 AS b FROM routes ORDER BY created_at DESC`).map((r) => ({ ...r, ...routeKind(r) }));
+      jsonb_array_length(stops) AS nstops, points->0 AS a, points->-1 AS b FROM routes ORDER BY created_at DESC`).map((r) => ({ ...r, ...routeKind(r) }));
   return c.html(V.routesPage({ list, csrf: csrf(c), error: c.req.query('fout') ? 'In dat bestand stond geen route.' : '' }));
 });
 

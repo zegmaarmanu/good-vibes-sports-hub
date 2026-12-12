@@ -290,8 +290,6 @@ ul.results .sugacts button { min-height: 36px; padding: 2px 10px; font-size: 14p
 .rquick { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 12px 52px; }
 .rquick:empty { display: none; }
 .rquick .button { display: inline-flex; align-items: center; min-height: 38px; height: auto; padding: 4px 14px; font-size: 14px; }
-.saveas { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
-.saveas button[hidden] { display: none; }
 .poiactions button { flex: 1 1 auto; min-width: 0; padding: 0 8px; font-size: 14px; white-space: nowrap; }
 .poiactions { flex-wrap: wrap; }
 ul.stopchips { list-style: none; margin: 0; padding: 0 3px 3px 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
@@ -300,9 +298,9 @@ ul.stopchips[hidden] { display: none; }
 .stopchips .chip span:not(.x) { overflow: hidden; text-overflow: ellipsis; }
 .stopchips .chip .x { font-size: 13px; opacity: .7; }
 /* The route as a list, over the map's place: what you would print, and where you order the stops. */
-.routelist { position: absolute; inset: 0; z-index: 1150; overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px 24px;
+section.routelist { position: absolute; inset: 0; z-index: 1150; overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px 24px;
   background: var(--paper); color: var(--ink); display: flex; flex-direction: column; gap: 10px; }
-.routelist[hidden] { display: none; }
+section.routelist[hidden] { display: none; }
 .planner.listview .mapsearch, .planner.listview .maplayers, .planner.listview .poicard { display: none; }
 .rlhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .rlhead b { font-size: 18px; }
@@ -331,9 +329,6 @@ ol.rlitems { list-style: none; margin: 0; padding: 0; }
 .rladdform[hidden] { display: none; }
 .rladdform form.search input { min-height: 44px; padding: 8px 10px; }
 .rladdform ul.results { border: 2px solid var(--ink); border-radius: var(--nb-r); max-height: 40vh; overflow-y: auto; }
-.rlprint { display: flex; flex-direction: column; gap: 6px; border-top: 2px solid var(--line); padding-top: 12px; }
-.rlprint[hidden] { display: none; }
-.rlprint button { align-self: flex-start; }
 button.withico { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 button.withico .ico { flex: none; margin: 0; }
 button.withico[aria-pressed=true] .ico [style] { fill: var(--on) !important; }
@@ -358,6 +353,16 @@ ol.stoplist li { padding: 4px 0; }
   .optshead { position: sticky; top: -14px; background: var(--paper); padding: 4px 0; z-index: 1; }
 }
 /* Phone, route as a list: the list gets the room; the sheet keeps only name, result and buttons. */
+/* Start, trip and roads folded into one row on the phone once a route is shown (plan.js showSetup). */
+.setupsum { display: none; }
+@media (max-width: 719px) {
+  .planner.has-plan .setupsum:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    min-height: 44px; padding: 6px 12px; text-align: left; font-weight: 700; box-shadow: none; }
+  .setupsum span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .setupsum .chev { transition: transform .15s; }
+  .planner.setup-open .setupsum .chev { transform: rotate(180deg); }
+  .planner.has-plan:not(.setup-open) .plan-sheet > :is(.startstep, .modes.trip, .viafield) { display: none; }
+}
 @media (max-width: 719px) {
   .planner.listview .plan-sheet > :is(.startstep, .modes.trip, .viafield, .endline, .loopctl, .stopchips) { display: none; }
 }

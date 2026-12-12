@@ -247,7 +247,8 @@ export function routesPage({ list, csrf, error }) {
     <div class="rquick">
       ${inApp ? html`<a class="button small primary" href="gvsports://follow?id=${r.id}&amp;start=1">Naar de watch</a>` : ''}
       ${r.trip !== 'target' ? html`<a class="button small" href="/routes/${r.id}.gpx">GPX</a>` : ''}
-      ${r.net ? html`<a class="button small" href="/routes/${r.id}/strip?net=${r.net}">Knooppuntenstrip</a>` : ''}
+      ${r.net ? html`<a class="button small" href="/routes/${r.id}/strip?net=${r.net}">Knooppuntenstrip / pdf</a>`
+        : r.nstops > 0 ? html`<a class="button small" href="/routes/${r.id}/strip">Routelijst / pdf</a>` : ''}
     </div></li>`)}</ul>` : html`<p class="empty">Nog geen routes. Plan er een; open ze daarna in de app en tik op <b>Start op de watch</b>.</p>`}
     <details class="box"${error ? raw(' open') : ''}><summary>GPX-route importeren</summary>
       <form method="post" action="/routes/import" enctype="multipart/form-data" class="stack">
@@ -431,8 +432,6 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
               <button type="button" class="linkbtn" id="rlonmap">Of duid de plek aan op de kaart</button>
             </div>
           </div>
-          <div class="rlprint" id="rlprintwrap" hidden><button type="button" id="rlprint">Bewaren en afdrukken</button>
-            <span class="small muted">Een strook om op je stuur te kleven en de hele lijst, op A4 of als PDF.</span></div>
         </section>
       </div>
 
@@ -440,6 +439,9 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
       <div class="plan-sheet">
         <!-- The planned route's name, filled in for you: tap it (or the pencil) to change it. -->
         <label class="routename" id="routenamewrap" hidden title="Tik om de naam aan te passen"><input id="routename" maxlength="120" aria-label="Naam van de route (tik om aan te passen)" enterkeyhint="done" autocomplete="off"><svg class="pencil" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg></label>
+        <!-- On the phone, once a route is on the map: start, trip and roads folded into one row,
+             so the map gets the room. Tap it to change them. -->
+        <button type="button" class="setupsum" id="setupsum" aria-expanded="false" aria-controls="fromField" hidden><span id="setupsumtext"></span><span class="chev" aria-hidden="true">▾</span></button>
         <!-- Step 1: where the route starts. Until it is known, the rest waits (greyed out). -->
         <div class="startstep" id="fromField">
           <fieldset class="seg from"><legend class="sr">Vertrek</legend>
@@ -483,12 +485,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
           <button type="button" id="plango">Plan route</button>
           <button type="button" class="primary" id="plansave" hidden>Route bewaren</button>
         </div>
-        <!-- Or save it straight as what you need: a strip to print (or PDF), a GPX file, the watch. -->
-        <div class="saveas" id="saveas" hidden><span class="small muted">Of bewaar en</span>
-          <button type="button" class="small" id="savestrip">Knooppuntenstrip / pdf</button>
-          <button type="button" class="small" id="savegpx">GPX downloaden</button>
-          ${(requestCtx.getStore() || {}).app ? html`<button type="button" class="small" id="savewatch">Naar de watch</button>` : ''}
-        </div>
+        <!-- "Route bewaren" stays last. Strip, GPX and the watch: on the routes overview. -->
       </div>
 
       <!-- One tap away: everything you set once in a while. -->
