@@ -32,6 +32,10 @@
   // Official links between the junctions: own pane below the route and the junctions.
   map.createPane('network').style.zIndex = 350;
   var netRenderer = L.canvas({ pane: 'network' });
+  // Direction arrows sit on the route, under the junctions and picked points, so numbers stay readable.
+  map.createPane('arrows').style.zIndex = 450;
+  map.createPane('dots').style.zIndex = 500;
+  var dotRenderer = L.canvas({ pane: 'dots' });
   var netLayer = L.layerGroup().addTo(map);
   var nodeLayer = L.layerGroup().addTo(map);
   var pickLayer = L.layerGroup().addTo(map);
@@ -60,7 +64,7 @@
   function hint(t) { byId('planhint').textContent = t; }
 
   function dot(p, fill, label) {
-    var m = L.circleMarker([p.lat, p.lon], { radius: 9, color: '#000', weight: 2, fillColor: fill, fillOpacity: 1 });
+    var m = L.circleMarker([p.lat, p.lon], { radius: 9, color: '#000', weight: 2, fillColor: fill, fillOpacity: 1, pane: 'dots', renderer: dotRenderer });
     if (label) m.bindTooltip(label, { permanent: true, direction: 'top', className: 'pin' });
     return m;
   }
@@ -76,6 +80,9 @@
     root.classList.toggle('has-plan', !!preview);
     // Undo the last tap: for routes built from taps.
     byId('planundo').hidden = !((m === 'nodes' || m === 'point') && picked.length);
+    var rev = byId('planrev');
+    rev.hidden = !preview || m === 'target';
+    rev.setAttribute('aria-pressed', reversed ? 'true' : 'false');
   }
 
   // What to do next, while there is no route yet.
@@ -125,6 +132,8 @@
 
   function showMode() {
     var m = mode();
+    // A plan still on its way belongs to the old mode: drop it, or it would zoom the map away.
+    reqNo++; root.classList.remove('busy'); reversed = false;
     byId('planerror').hidden = true;
     root.querySelectorAll('[data-for]').forEach(function (x) { x.hidden = x.dataset.for !== m; });
     hint(HINTS[m]);
@@ -197,7 +206,7 @@
         hint(HINTS[mode()]);
         nodeLayer.clearLayers();
         list.forEach(function (n) {
-          L.circleMarker([n.lat, n.lon], { radius: 17, color: '#000', weight: 2, fillColor: '#fff', fillOpacity: 1 })
+          L.circleMarker([n.lat, n.lon], { radius: 17, color: '#000', weight: 2, fillColor: '#fff', fillOpacity: 1, pane: 'dots', renderer: dotRenderer })
             .bindTooltip(n.ref, { permanent: true, direction: 'center', className: 'node' })
             .on('click', function () {
               var p = { lat: n.lat, lon: n.lon, ref: n.ref };
@@ -343,7 +352,7 @@
   });
 
   // --- planning ---
-  var seed = 0, autoTimer = null, reqNo = 0;
+  var seed = 0, autoTimer = null, reqNo = 0, reversed = false;
 
   function points() {
     var pts = [];
@@ -380,7 +389,7 @@
       headers: { 'content-type': 'application/json', 'x-csrf': csrf },
       body: JSON.stringify({
         mode: m, sport: val('sport'), surface: val('surface'), points: m === 'loop' ? pts.slice(0, 1) : pts,
-        km: Number(km.value), seed: seed, heading: m === 'loop' && val('dir') !== '' ? Number(val('dir')) : null,
+        km: Number(km.value), seed: seed, reverse: reversed, heading: m === 'loop' && val('dir') !== '' ? Number(val('dir')) : null,
         name: $('input[name=name]').value, net: currentNet() || undefined,
         refs: picked.map(function (p) { return p.ref; }).filter(Boolean),
       }),
@@ -393,6 +402,7 @@
         resultLayer.clearLayers();
         var line = L.polyline(res.line, { color: '#000', weight: 9, opacity: 0.9 }).addTo(resultLayer);
         L.polyline(res.line, { color: accent, weight: 5 }).addTo(resultLayer);
+        if (window.routeArrows) routeArrows(map, resultLayer, res.line, 'arrows');
         // A round trip is always shown whole; otherwise zoom out only when the route does not
         // fit, so tapping junctions keeps its place on the map.
         map.invalidateSize();
@@ -417,6 +427,53 @@
       showActions();
     });
   }
+
+  // --- departure direction: the compass dial ---
+  var dial = byId('dial'), NAMES = ['N', 'NO', 'O', 'ZO', 'Z', 'ZW', 'W', 'NW'];
+  function setDir(deg) {      // deg: 0..315 in steps of 45, or null for "Vrij"
+    var inp = byId('dir'), v = deg === null ? '' : String(deg);
+    dial.classList.toggle('set', deg !== null);
+    if (deg !== null) dial.querySelector('.needle').style.transform = 'rotate(' + deg + 'deg)';
+    byId('dirtext').textContent = deg === null ? 'Vrij' : NAMES[deg / 45];
+    dial.setAttribute('aria-valuetext', deg === null ? 'Vrij' : NAMES[deg / 45]);
+    if (deg !== null) dial.setAttribute('aria-valuenow', deg); else dial.removeAttribute('aria-valuenow');
+    if (inp.value === v) return;
+    inp.value = v;
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function dirAt(e) {         // compass point under the finger, or null in the middle
+    var r = dial.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+    if (Math.sqrt(x * x + y * y) < r.width * 0.22) return null;
+    return (Math.round(((Math.atan2(x, -y) * 180 / Math.PI) + 360) % 360 / 45) % 8) * 45;
+  }
+  var dialDown = null;
+  dial.addEventListener('pointerdown', function (e) {
+    dialDown = { dir: dirAt(e), moved: false, lock: e.target.closest('.lock') };
+    dial.setPointerCapture(e.pointerId); e.preventDefault();
+  });
+  dial.addEventListener('pointermove', function (e) {
+    if (!dialDown) return;
+    var d = dirAt(e);
+    if (d !== null && d !== dialDown.dir) { dialDown.moved = true; dialDown.dir = d; setDir(d); }
+  });
+  dial.addEventListener('pointerup', function (e) {
+    if (!dialDown) return;
+    var d = dialDown;
+    dialDown = null;
+    if (d.moved) return;
+    // A tap: the lock or the middle frees the direction, elsewhere picks that compass point.
+    setDir(d.lock ? null : dirAt(e));
+  });
+  dial.addEventListener('pointercancel', function () { dialDown = null; });
+  dial.addEventListener('keydown', function (e) {
+    var cur = byId('dir').value === '' ? null : Number(byId('dir').value);
+    var step = { ArrowRight: 45, ArrowUp: 45, ArrowLeft: -45, ArrowDown: -45 }[e.key];
+    if (step) { setDir(((cur === null ? (step > 0 ? -45 : 45) : cur) + step + 360) % 360); e.preventDefault(); }
+    else if (e.key === 'Delete' || e.key === 'Backspace' || e.key === '0') { setDir(null); e.preventDefault(); }
+  });
+
+  // The same route the other way round (the arrows on the line show which way).
+  byId('planrev').addEventListener('click', function () { reversed = !reversed; clearTimeout(autoTimer); plan(); });
 
   byId('plango').addEventListener('click', function () {
     if (preview && mode() === 'loop') seed++;       // "Andere rondrit": same settings, another loop

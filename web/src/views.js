@@ -44,6 +44,8 @@ const ICONS = {
   rides: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M2 13h4l3-7 5 13 3-6h5"/>',
   routes: '<circle cx="6" cy="18" r="2.6" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="18" cy="6" r="2.6" fill="none" stroke="currentColor" stroke-width="2.2"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M8.6 18H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.4"/>',
   gear: '<path fill="currentColor" d="M19.14 12.94a7.07 7.07 0 0 0 .06-.94 7.07 7.07 0 0 0-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.71 8.87a.48.48 0 0 0 .12.61l2.03 1.58a7.4 7.4 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.3.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/>',
+  // Two opposite arrows: the route the other way round. A complete svg, for use inside buttons.
+  swap: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 8h14m-4-4 4 4-4 4M20 16H6m4-4-4 4 4 4"/></svg>',
 };
 
 // The one obvious next step on a screen: plan a ride. Wide screens: a large card at the top.
@@ -182,7 +184,7 @@ export function activityPage({ a, charts, zones, maxHr, geo, csrf }) {
         </form>
       </details>
     </div>
-    <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/map.js"></script>` });
+    <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/arrows.js"></script><script src="/static/map.js"></script>` });
 }
 
 export function routesPage({ list, csrf, error }) {
@@ -206,11 +208,12 @@ export function routesPage({ list, csrf, error }) {
     ${planBar}` });
 }
 
-export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready = false }) {
+export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready = false, flipped = false }) {
   return layout({
     title: r.name, active: 'routes', body: html`
     <p class="crumb"><a href="/routes">‹ Routes</a></p>
     <h1>${r.name}</h1>
+    ${flipped ? html`<p class="notice" role="status">Omgedraaid: je rijdt deze route nu in de andere richting. De pijlen op de kaart tonen de richting.</p>` : ''}
     ${ready ? html`<p class="notice" role="status">Staat klaar op je telefoon. Op de watch: kies je sport en druk SELECT, deze route staat bovenaan.</p>` : ''}
     <div id="map" class="map" data-geo="${JSON.stringify(geo)}" data-route="1"></div>
     ${r.points.length === 1
@@ -221,6 +224,10 @@ export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready =
     ${raw(chart)}
     <div class="actions">
       ${(requestCtx.getStore() || {}).app ? '' : html`<p class="muted small">Op de watch volgen: open deze route in de Sports HUB-app en tik op <b>Start op de watch</b>.</p>`}
+      ${r.points.length > 1 ? html`<form method="post" action="/routes/${r.id}/omdraaien">
+        <input type="hidden" name="csrf" value="${csrf}">
+        <button>${raw(ICONS.swap)} Route omdraaien</button>
+      </form>` : ''}
       <a class="button" href="/routes/${r.id}.gpx">GPX downloaden</a>
       <details class="box"><summary>Naam wijzigen of verwijderen</summary>
         <form method="post" action="/routes/${r.id}/naam" class="stack">
@@ -235,7 +242,7 @@ export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready =
       </details>
     </div>
     ${(requestCtx.getStore() || {}).app ? html`<div class="actionbar"><a class="button primary" href="gvsports://follow?id=${r.id}&amp;start=1">Start op de watch</a></div>` : ''}
-    <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/map.js"></script>` });
+    <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/arrows.js"></script><script src="/static/map.js"></script>` });
 }
 
 export function planPage({ configured, sports, surfaces, networks, csrf }) {
@@ -243,8 +250,6 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
   const seg = (name, label, options, checked) => html`<fieldset class="seg" id="${name}Field"><legend>${label}</legend>
     <div>${Object.entries(options).map(([k, v]) => html`<label><input type="radio" name="${name}" value="${k}"${k === checked ? ' checked' : ''}><span>${String(v).replace('knooppunten', '\u00ADknooppunten')}</span></label>`)}</div></fieldset>`;
   const mode = (value, title, on) => html`<label><input type="radio" name="mode" value="${value}"${on ? ' checked' : ''}><span>${title}</span></label>`;
-  // Departure direction of a round trip: any, then the eight compass points.
-  const dirs = [['Vrij', ''], ['N', 0], ['NO', 45], ['O', 90], ['ZO', 135], ['Z', 180], ['ZW', 225], ['W', 270], ['NW', 315]];
   return layout({
     title: 'Route plannen', active: 'routes', body: html`
     <p class="crumb plan-crumb"><a href="/routes">‹ Routes</a></p>
@@ -264,13 +269,21 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
         <div data-for="loop" class="loopctl">
           <label class="slider"><span class="sliderhead">Lengte <output id="kmOut" for="km">30 km</output></span>
             <input type="range" id="km" name="km" min="3" max="150" step="1" value="30"></label>
-          <fieldset class="dirs"><legend class="sr">Vertrekrichting</legend>
-            <div>${dirs.map(([t, deg]) => html`<label><input type="radio" name="dir" value="${deg}"${t === 'Vrij' ? ' checked' : ''}><span>${t}</span></label>`)}</div>
-          </fieldset>
+          <div class="dial" id="dial" role="slider" tabindex="0" aria-label="Vertrekrichting" aria-valuemin="0" aria-valuemax="315" aria-valuetext="Vrij">
+            <input type="hidden" name="dir" id="dir" value="">
+            <svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true">
+              <circle class="ring" cx="32" cy="32" r="29"/>
+              <path class="ticks" d="M32 5v5M59 32h-5M32 59v-5M5 32h5"/>
+              <g class="needle"><path d="M32 21V12"/><path class="tip" d="M32 4l7 11H25z"/></g>
+              <text x="32" y="37" text-anchor="middle" id="dirtext">Vrij</text>
+            </svg>
+            <span class="lock" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16"><rect x="2.5" y="7" width="11" height="8" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="2"/></svg></span>
+          </div>
         </div>
         <div class="planline">
           <span class="planresult" id="planresult" aria-live="polite"><b id="planresstats">Nog geen route</b><span class="small" id="planresnote" hidden></span></span>
           <button type="button" class="small" id="planundo" hidden>Laatste weg</button>
+          <button type="button" class="small icon" id="planrev" hidden aria-pressed="false" aria-label="Route omdraaien" title="Route omdraaien">${raw(ICONS.swap)}</button>
           <button type="button" class="small" id="planopts" aria-expanded="false" aria-controls="planoptions">Opties</button>
         </div>
         <p class="alarm" id="planerror" role="alert" hidden></p>
@@ -302,7 +315,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
         <p class="muted small credits">Routes: eigen knooppuntennetwerk en openrouteservice. Kaart, knooppunten en adressen: OpenStreetMap.</p>
       </div>
     </div>
-    <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/plan.js"></script>` });
+    <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/arrows.js"></script><script src="/static/plan.js"></script>` });
 }
 
 export function pairPage({ link, token, csrf }) {

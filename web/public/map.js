@@ -24,4 +24,5 @@
   dot(pts[0], '#fff').bindTooltip('Start');
   dot(pts[pts.length - 1], accent).bindTooltip('Einde');
   map.fitBounds(line.getBounds(), { padding: [24, 24] });
+  if (window.routeArrows) routeArrows(map, L.layerGroup().addTo(map), pts);
 })();

@@ -74,6 +74,9 @@ button, .button { display: inline-flex; align-items: center; justify-content: ce
 button.primary, .button.primary { background: var(--accent); border-color: var(--accent); color: #000; }
 button.danger { border-color: var(--alarm); color: var(--alarm); margin-top: 12px; }
 button.small { min-height: 44px; font-size: 15px; padding: 0 12px; margin: 0; }
+button.icon { width: 44px; padding: 0; display: inline-grid; place-items: center; }
+button[aria-pressed="true"] { background: var(--accent); color: #000; border-color: var(--accent); }
+button:not(.icon) .ico { margin-right: 8px; }
 button.link { border: 0; padding: 0; min-height: 44px; text-decoration: underline; font-weight: 600; margin-top: 24px; }
 .actions { margin-top: 28px; }
 .narrow .button.primary { width: 100%; margin: 8px 0 20px; }
@@ -135,6 +138,10 @@ label.check input { width: 24px; height: 24px; min-height: 0; padding: 0; margin
 .linkbtn { background: none; border: 0; padding: 0 4px; color: var(--ink); text-decoration: underline; font: inherit; cursor: pointer; min-height: 44px; width: auto; }
 .leaflet-tooltip.node { background: transparent; border: 0; box-shadow: none; color: #000; font-weight: 800; font-size: 14px; padding: 0; }
 .leaflet-tooltip.node::before { display: none; }
+/* Direction chevrons on the route line (arrows.js): black on the accent line. */
+.route-arrow { pointer-events: none; }
+.route-arrow span { display: block; width: 20px; height: 20px; color: var(--accent); }
+.route-arrow svg { display: block; }
 .leaflet-tooltip.pin { background: #000; color: #fff; border: 0; font-weight: 800; }
 [hidden] { display: none !important; }
 
@@ -236,18 +243,30 @@ fieldset.seg legend { padding: 0; margin-bottom: 6px; font-weight: 600; font-siz
 fieldset.modes input, .seg input { position: absolute; opacity: 0; pointer-events: none; }
 fieldset.modes input:focus-visible + span, .seg input:focus-visible + span { outline: 3px solid var(--accent-ink); outline-offset: -4px; }
 
-/* Round trip: length slider, then the direction as one row of nine */
-.loopctl { display: flex; flex-direction: column; gap: 6px; }
+/* Round trip: length slider and, next to it, the departure direction */
+.loopctl { display: flex; align-items: center; gap: 16px; }
+.loopctl label.slider { flex: 1; min-width: 0; }
 label.slider { display: flex; flex-direction: column; margin: 0; font-weight: 600; font-size: 15px; }
 .sliderhead { display: flex; align-items: baseline; justify-content: space-between; }
 label.slider output { font-size: 24px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
-fieldset.dirs { border: 0; padding: 0; margin: 0; min-width: 0; }
-.dirs > div { display: grid; grid-template-columns: 1.4fr repeat(8, 1fr); gap: 3px; }
-.dirs label { margin: 0; position: relative; }
-.dirs span { display: grid; place-items: center; height: 44px; border: 2px solid var(--ink); border-radius: 8px; font-weight: 700; font-size: 13px; cursor: pointer; }
-.dirs input { position: absolute; opacity: 0; pointer-events: none; }
-.dirs input:checked + span { background: var(--accent); color: #000; border-color: var(--accent); }
-.dirs input:focus-visible + span { outline: 3px solid var(--accent-ink); outline-offset: -4px; }
+/* Departure direction: a compass next to the slider. Tap or drag towards a direction, tap the
+   middle (or the lock) for "Vrij". Snaps to the eight compass points. */
+.dial { position: relative; flex: none; width: 64px; height: 64px; touch-action: none; cursor: pointer; border-radius: 50%; color: var(--ink); }
+.dial:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 2px; }
+.dial svg { display: block; overflow: visible; }
+.dial .ring { fill: var(--paper); stroke: currentColor; stroke-width: 2.5; stroke-dasharray: 4 4; }
+.dial.set .ring { stroke-dasharray: none; }
+.dial .ticks { stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; }
+.dial .needle { transform-origin: 32px 32px; transition: transform .15s ease-out; opacity: 0; }
+.dial.set .needle { opacity: 1; }
+.dial .needle path { stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
+.dial .needle .tip { fill: var(--accent); stroke: #000; stroke-width: 1.5; stroke-linejoin: round; }
+.dial text { font: 800 13px/1 inherit; font-family: inherit; fill: currentColor; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; }
+.dial .lock { position: absolute; top: -6px; right: -8px; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--paper);
+  display: none; place-items: center; }
+.dial .lock svg rect { fill: currentColor; }
+.dial.set .lock { display: grid; }
+@media (prefers-reduced-motion: reduce) { .dial .needle { transition: none; } }
 
 input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 44px; min-height: 0; margin: 0; padding: 0;
   border: 0; background: transparent; --fill: 18%; cursor: pointer; }
@@ -311,3 +330,4 @@ nav.tabs a { flex: 1; justify-content: center; padding: 10px 6px; }
   .actionbar { position: fixed; left: 0; right: 0; bottom: var(--tabbar-h); margin: 0; z-index: 1050; }
   body:has(.actionbar) main { padding-bottom: calc(96px + var(--tabbar-h)); }
 }
+.actions > form { margin: 0 0 10px; }

@@ -237,3 +237,9 @@ export async function searchAddress({ q, south, west, north, east }, fetchImpl =
   geoCache.set(key, { at: Date.now(), list });
   return list;
 }
+
+// A route name that starts with its junction numbers ("12-34-56 fietsen") lists them the other way
+// round once the route is reversed; any other name stays as it is.
+export function reverseRefName(name) {
+  return String(name).replace(/^(\d{1,3}[A-Za-z]?(?:-\d{1,3}[A-Za-z]?)+)(?=\s|$)/, (refs) => refs.split('-').reverse().join('-'));
+}

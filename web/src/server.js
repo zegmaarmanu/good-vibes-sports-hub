@@ -14,7 +14,7 @@ import { lineChart, barChart } from './charts.js';
 import { localNodes, replaceNodes, routeNodes } from './nodes.js';
 import { storeLinks, commitLinks, linesInBox } from './network.js';
 import { planOnNetwork, planNetworkLoop } from './netplan.js';
-import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, planRoute, planNodeLoop, planDirectedLoop, networkNodes, plannerConfigured, searchAddress } from './planner.js';
+import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, planRoute, planNodeLoop, planDirectedLoop, networkNodes, plannerConfigured, searchAddress, reverseRefName } from './planner.js';
 
 export const app = new Hono();
 const SPORT_KEYS = ['cycling', 'running', 'walking'];
@@ -381,7 +381,9 @@ web.post('/plannen', async (c) => {
           ? await planDirectedLoop({ profile, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, heading, seed: Number(b.seed) || 0 })
           : await planRoute({ profile, points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed: Number(b.seed) || 0 });
     }
-    const rawRefs = plan.refs || (Array.isArray(b.refs) ? b.refs.map((r) => String(r).slice(0, 8)).slice(0, 50) : []);
+    let rawRefs = plan.refs || (Array.isArray(b.refs) ? b.refs.map((r) => String(r).slice(0, 8)).slice(0, 50) : []);
+    // "Omdraaien": the same route ridden the other way round.
+    if (b.reverse === true) { plan = { ...plan, points: [...plan.points].reverse() }; rawRefs = [...rawRefs].reverse(); }
     const refs = rawRefs.filter((r, i) => r !== rawRefs[i - 1]);   // 04-04 when two junctions share a number
     const lengthM = routeLength(plan.points);
     const kmText = `${Math.round(lengthM / 1000)} km`;
@@ -425,7 +427,7 @@ web.get(`/routes${idParam}`, async (c) => {
   const eles = r.points.map((p) => p[2]);
   const chart = !hasRelief(eles) ? '' : lineChart({ xs, ys: eles, title: 'Hoogte', unit: 'm', fmtX: (x) => `${Math.round(x * 10) / 10}`, fill: true });
   const { net, nodes } = await routeNodes(r.points).catch(() => ({ net: null, nodes: [] }));
-  return c.html(V.routePage({ r, chart: String(chart), geo: geoOf(r.points.map((p) => [p[0], p[1]])), csrf: csrf(c), nodes, net, ready: c.req.query('klaar') === '1' }));
+  return c.html(V.routePage({ r, chart: String(chart), geo: geoOf(r.points.map((p) => [p[0], p[1]])), csrf: csrf(c), nodes, net, ready: c.req.query('klaar') === '1', flipped: c.req.query('omgedraaid') === '1' }));
 });
 
 web.get('/routes/:file{[0-9]+\\.gpx}', async (c) => {
@@ -438,6 +440,20 @@ web.post(`/routes${idParam}/naam`, async (c) => {
   const name = String(c.get('body').name || '').trim().slice(0, 120);
   if (name) await sql`UPDATE routes SET name = ${name}, updated_at = now() WHERE id = ${c.req.param('id')}`;
   return c.redirect(`/routes/${c.req.param('id')}`);
+});
+
+// Ride a saved route the other way round: the same points in reverse order. Climbing changes
+// (what went down now goes up); a name that starts with junction numbers gets them reversed too.
+web.post(`/routes${idParam}/omdraaien`, async (c) => {
+  const [r] = await sql`SELECT name, points FROM routes WHERE id = ${c.req.param('id')}`;
+  if (!r) return c.html(V.notFoundPage(true), 404);
+  if (r.points.length > 1) {
+    const points = [...r.points].reverse();
+    const name = reverseRefName(r.name);
+    await sql`UPDATE routes SET points = ${sql.json(points)}, name = ${name}, ascent_m = ${ascentOf(points.map((q) => q[2]))},
+      updated_at = now() WHERE id = ${c.req.param('id')}`;
+  }
+  return c.redirect(`/routes/${c.req.param('id')}?omgedraaid=1`);
 });
 
 web.post(`/routes${idParam}/verwijderen`, async (c) => {

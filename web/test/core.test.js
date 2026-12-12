@@ -210,3 +210,12 @@ test('shortestPath follows the network and avoids links already used', () => {
   assert.deepEqual(shortestPath(g, 'C', 'A', used).edges.map((e) => e.id), ['4', '3']);
   assert.equal(shortestPath(g, 'A', 'Z'), null);
 });
+
+test('reverseRefName: junction numbers the other way round, other names unchanged', async () => {
+  const { reverseRefName } = await import('../src/planner.js');
+  assert.equal(reverseRefName('12-34-56 fietsen'), '56-34-12 fietsen');
+  assert.equal(reverseRefName('04-17-04 rondje 30 km'), '04-17-04 rondje 30 km');
+  assert.equal(reverseRefName('E-bike 20 km'), 'E-bike 20 km');
+  assert.equal(reverseRefName('Rondje 30 km fiets'), 'Rondje 30 km fiets');
+  assert.equal(reverseRefName('7-8'), '8-7');
+});
