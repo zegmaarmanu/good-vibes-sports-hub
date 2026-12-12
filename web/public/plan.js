@@ -51,7 +51,7 @@
     if (m === 'loop' && loopType() !== 'road') return loopType();
     return null;
   };
-  var fromHere = function () { return $('input[name=fromHere]').checked; };
+  var fromHere = function () { return val('from') === 'here'; };
   // Ordinary roads need openrouteservice; junction routes run on the own network copy.
   var needsOrs = function () { var m = mode(); return m === 'point' || (m === 'loop' && loopType() === 'road'); };
 
@@ -110,12 +110,28 @@
     if (line.length > 1 && mode() !== 'loop') L.polyline(line, { color: '#000', weight: 3, dashArray: '6 8' }).addTo(pickLayer);
     drawDirection();
     byId('planundo').hidden = !((mode() === 'nodes' || mode() === 'point') && picked.length);
+    searchFor();
+    // The list of taps with "Wissen": only where you tap several points. The start has its own control.
+    byId('plansum').hidden = !((mode() === 'nodes' || mode() === 'point') && picked.length);
     var n = picked.length, s = start();
     byId('plansummary').textContent =
       mode() === 'loop' ? (s ? 'Vertrek: ' + (s.ref ? 'knooppunt ' + s.ref : s === here ? 'jouw locatie' : 'gekozen punt') : 'Kies een vertrekpunt.')
         : mode() === 'nodes' ? (n ? 'Knooppunten: ' + picked.map(function (p) { return p.ref; }).join(' › ') : 'Nog geen knooppunten gekozen.')
           : mode() === 'target' ? (n ? 'Doel gekozen.' : 'Nog geen doel.')
             : (n ? n + (n === 1 ? ' punt' : ' punten') + ' gekozen.' : 'Nog geen bestemming.');
+  }
+
+  // The search on the map: only where it does something, and it says what it is for.
+  function searchFor() {
+    var m = mode(), form = byId('plansearch'), what =
+      m === 'target' ? 'Zoek je doel'
+        : m === 'nodes' ? 'Zoek een plaats'
+          : m === 'point' ? (fromHere() || picked.length ? 'Zoek je bestemming' : 'Zoek je vertrekpunt')
+            : fromHere() ? '' : 'Zoek je vertrekpunt';
+    form.hidden = !what;
+    if (!what) byId('planresults').hidden = true;
+    form.q.placeholder = what;
+    form.q.setAttribute('aria-label', what || 'Zoeken');
   }
 
   // Round trip: a dashed line from the start in the chosen direction, as far as the loop reaches.
@@ -141,7 +157,9 @@
     if (m === 'target' && picked.some(function (p) { return p.ref; })) picked = [];
     if (m === 'point' && picked.some(function (p) { return p.ref; })) picked = [];
     if (m === 'nodes' && picked.some(function (p) { return !p.ref; })) picked = [];
-    byId('fromHereField').hidden = m === 'target';
+    // A target needs no start; junctions start at the first one you tap, unless you start from here.
+    byId('fromField').hidden = m === 'target';
+    byId('fromPickLabel').textContent = m === 'nodes' ? 'Vanaf 1e knooppunt' : 'Ander vertrekpunt';
     // Sport only matters where the profile is not set by the network.
     byId('sportField').hidden = m === 'target' || (m === 'loop' && loopType() !== 'road') || m === 'nodes';
     byId('surfaceField').hidden = m === 'target';
@@ -186,7 +204,9 @@
       redraw();
       autoPlan();
     }, function () {
-      hint('Je locatie is niet beschikbaar. Zet "Vertrek vanaf mijn locatie" uit en tik je vertrekpunt aan.');
+      // No location: start from a point instead, and say so.
+      setVal('from', 'pick'); redraw();
+      hint('Je locatie is niet beschikbaar. Zoek je vertrekpunt of tik het aan op de kaart.');
     }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
   }
 
@@ -210,7 +230,7 @@
             .bindTooltip(n.ref, { permanent: true, direction: 'center', className: 'node' })
             .on('click', function () {
               var p = { lat: n.lat, lon: n.lon, ref: n.ref };
-              if (mode() === 'loop') { picked = [p]; $('input[name=fromHere]').checked = false; } else picked.push(p);
+              if (mode() === 'loop') { picked = [p]; setVal('from', 'pick'); } else picked.push(p);
               syncRefs(); redraw(); autoPlan();
             })
             .addTo(nodeLayer);
@@ -262,7 +282,9 @@
     var m = mode();
     if (m === 'nodes') return;                      // junctions are picked by tapping them
     var p = { lat: e.latlng.lat, lon: e.latlng.lng };
-    if (m === 'loop') { picked = [p]; $('input[name=fromHere]').checked = false; }
+    byId('plansearch').q.value = '';                 // a tapped point replaces a searched one
+    byId('planresults').hidden = true;
+    if (m === 'loop') { picked = [p]; setVal('from', 'pick'); }
     else if (m === 'target') picked = [p];
     else picked.push(p);
     redraw(); autoPlan();
@@ -272,11 +294,13 @@
   var results = byId('planresults');
   function choose(r) {
     results.hidden = true;
+    byId('plansearch').q.value = r.name.split(',').slice(0, 2).join(',').trim();
+    byId('plansearch').q.blur();
     map.setView([r.lat, r.lon], 14);
     var p = { lat: r.lat, lon: r.lon };
     var m = mode();
     if (m === 'nodes') return;                      // just show the place; junctions are tapped
-    if (m === 'loop') { picked = [p]; $('input[name=fromHere]').checked = false; }
+    if (m === 'loop') { picked = [p]; setVal('from', 'pick'); }
     else if (m === 'target') picked = [p];
     else picked.push(p);
     if (m === 'target' && !$('input[name=name]').value) $('input[name=name]').value = r.name.split(',').slice(0, 2).join(',').trim();
@@ -317,7 +341,12 @@
     if (n === 'net') { setVal('sport', val('net') === 'rwn' ? 'walk' : 'bike'); picked = []; syncRefs(); showMode(); return; }
     if (n === 'sport') { kmRange(); autoPlan(); return; }
     if (n === 'surface' || n === 'dir') { redraw(); autoPlan(); return; }
-    if (n === 'fromHere') { if (fromHere()) locate(); redraw(); autoPlan(); return; }
+    if (n === 'from') {
+      // From here: a round trip forgets the tapped start. Elsewhere: the search on the map asks for it.
+      if (fromHere()) { if (mode() === 'loop') picked = []; locate(); }
+      else if (mode() === 'loop' && !picked.length) hint('Zoek je vertrekpunt of tik het aan op de kaart.');
+      redraw(); autoPlan(); return;
+    }
     if (n === 'refs') refsTyped();
   });
   byId('planclear').addEventListener('click', function () { picked = []; syncRefs(); redraw(); autoPlan(); });
@@ -373,7 +402,7 @@
     var m = mode(), pts = points();
     err.hidden = true;
     if (fromHere() && !here && m !== 'target') {
-      err.textContent = 'Je locatie is nog niet bekend. Wacht even of zet "Vertrek vanaf mijn locatie" uit.'; err.hidden = false; return;
+      err.textContent = 'Je locatie is nog niet bekend. Wacht even of kies "Ander vertrekpunt".'; err.hidden = false; return;
     }
     if (m === 'loop' || m === 'target' ? pts.length < 1 : pts.length < 2) {
       err.textContent = m === 'target' ? 'Kies een doel: tik op de kaart of zoek een adres.' : m === 'loop' ? 'Kies een vertrekpunt.' : m === 'nodes' ? 'Kies minstens twee knooppunten (of één, vanaf je locatie).' : 'Tik je bestemming aan op de kaart.';

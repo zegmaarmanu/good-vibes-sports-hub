@@ -187,7 +187,7 @@ class MainActivity : AppCompatActivity() {
             t.setTextColor(if (on) Ui.INK else Ui.MUTED)
             t.isSelected = on   // TalkBack: "selected"
             t.background = if (on) android.graphics.drawable.LayerDrawable(arrayOf(
-                android.graphics.drawable.ColorDrawable(Ui.ACCENT_INK))).apply {
+                android.graphics.drawable.ColorDrawable(Ui.ON))).apply {
                 setLayerInset(0, Ui.dp(this@MainActivity, 18), 0, Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 56))
             } else null
         }

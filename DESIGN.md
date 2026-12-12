@@ -1,6 +1,6 @@
 # Ontwerprichtlijnen — Good Vibes Sports HUB
 
-_Opgesteld 2026-12-11, kleuren aangepast op vraag van Manu dezelfde dag (zwart, wit, limoengroen). Geldt voor de watch, de Android-app en sport.zegmaarmanu.be._
+_Opgesteld 2026-12-11; 2026-12-12 neo-brutaal met lila voor wat gekozen is (op vraag van Manu). Geldt voor de watch, de Android-app en sport.zegmaarmanu.be._
 
 Doel: **minimalistisch, hoog contrast, heel bruikbaar en makkelijk in gebruik**, ook tijdens het fietsen, in volle zon en met handschoenen.
 
@@ -9,9 +9,9 @@ Doel: **minimalistisch, hoog contrast, heel bruikbaar en makkelijk in gebruik**,
 1. **Eén ding per scherm.** Elk scherm heeft één hoofdactie of één hoofdgegeven. Geen menu's in menu's.
 2. **Cijfers eerst.** Waarden zijn groot en vet; labels zijn klein of weg als de eenheid al zegt wat het is (`24.3 km/h`, `142 bpm`).
 3. **Contrast boven kleur.** Standaard wit op zwart; **licht** keert dat om (zwart op wit), te kiezen in de instellingen van app en site (Donker / Licht / Zoals het toestel) en met ◐ in het webmenu. Kleur draagt nooit alleen betekenis.
-4. **Drie kleuren: zwart, wit, limoengroen.** Limoen `#AAFF00` voor de hoofdactie, de belangrijkste waarde, de route en alarm. Geen rood of oranje; alarm herken je aan een limoen balk plus trillen. Grijs enkel voor hulptekst.
+4. **Zwart en wit, plus kleuren met één betekenis.** Limoen `#AAFF00` is **de volgende stap** (één gevulde knop per scherm), de route en het kerngegeven. Lila `#C4B5FD` is **wat gekozen of aan staat** (modus, optie, tab, ⇄, richting): zo lijkt een keuze nooit een volgende stap. Fouten en gevaar krijgen hun eigen rood (web en app; op de watch blijft alarm een limoen balk plus trillen). Grijs enkel voor hulptekst.
 5. **Groot aantikken.** Tikvlakken minstens 56 px hoog in app en web; knoppen over de volle breedte op de telefoon.
-6. **Rust.** Geen schaduwen, verlopen of decoratie. Dunne lijnen (1 px, donkergrijs `#333333`) om te scheiden, veel ruimte.
+6. **Neo-brutaal (web en app, 2026-12-12, zoals Nudgo D-106).** Wat je kan aantikken staat recht: 2 px inktlijn, harde schaduw zonder vervaging (4 px knoppen en kaarten, 3 px keuzes), hoek 6 px. Indrukken = de schaduw verdwijnt en de knop zakt mee. **Gekozen** = blijft ingedrukt en lila. Tekstlinks en icoontjes in het menu blijven plat. Geen verlopen of decoratie; dunne lijnen (1 px) om lijsten te scheiden.
 7. **Gewone taal.** Korte woorden, geen jargon. Nederlands in app en web; op de watch korte Engelse of neutrale labels waar ruimte schaars is.
 
 ## Kleuren
@@ -22,7 +22,9 @@ Doel: **minimalistisch, hoog contrast, heel bruikbaar en makkelijk in gebruik**,
 | `paper` | `#000000` | achtergrond |
 | `muted` | `#A8A8A8` | labels, hulptekst |
 | `line` | `#333333` | scheidingslijnen |
-| `accent` | `#AAFF00` | vlakken: hoofdactie, kerngegeven, route, alarm (tekst erop zwart) |
+| `accent` | `#AAFF00` | vlakken: de volgende stap, kerngegeven, route (tekst erop zwart) |
+| `on` | `#C4B5FD` | vlak achter wat gekozen of aan staat, altijd ingedrukt (tekst erop zwart) |
+| `alarm` | `#FF7B7B` donker / `#C0262D` licht | fouten en gevaar (verwijderen) |
 | `accent-ink` | `#AAFF00` donker / `#000000` licht | accent als tekst of lijn (limoen op wit is onleesbaar) |
 
 Licht: `ink` `#000`, `paper` `#FFF`, `muted` `#555`, `line` `#D4D4D4`; het accent blijft een limoen **vlak** met zwarte tekst.
@@ -141,7 +143,9 @@ Een kort BACK na de vraag houdt de rit; na 5 s verdwijnt de vraag vanzelf.
 
 ## Planner op de telefoon
 
-- De kaart blijft bovenaan staan (sticky, 46% van het scherm) terwijl de keuzes eronder scrollen; onderaan staat vast een balk met de route (naam, km, knooppunten) en de knoppen "Andere rondrit"/"Opnieuw plannen" en "Route bewaren". Op een breed scherm: kaart links, keuzes rechts.
+- **Vaste opbouw:** kaart bovenaan, daarover (enkel als het iets doet) het zoekveld en de volgende hint; onderaan modus, **vertrek**, de keuzes van die modus, het resultaat met ⇄ en Opties, en de knoppen. Op een breed scherm: kaart links, alles rechts.
+- **Vertrek** staat vast onder de modus: "Vanaf mijn locatie" of "Ander vertrekpunt" (bij Knooppunten: "Vanaf 1e knooppunt"). Kies je een ander punt, dan vraagt het zoekveld op de kaart "Zoek je vertrekpunt" (of tik op de kaart; dat zet de keuze ook op Ander vertrekpunt). Geen locatie beschikbaar: de planner schakelt zelf over en zegt het. Bij Doel valt de keuze weg (het kompas wijst vanaf waar je bent).
+- **Zoekveld op de kaart, enkel waar het iets doet:** vertrekpunt (rondrit van elders, of Naar punt zonder vertrek), bestemming (Naar punt), doel (Doel), een plaats om naartoe te gaan (Knooppunten). Rondrit vanaf je locatie: geen zoekveld.
 - Geen dropdowns en geen typwerk voor keuzes: modus, sport, ondergrond, netwerk en "Over" zijn rijen van grote tikvlakken; de lengte van een rondrit is een slider (3–150 km, wandelen tot 60 km).
 - Rondrit: vertrekrichting kiezen met een kompasje naast de lengte-slider: tik of sleep naar een richting (rastert op N, NO, O, ZO, Z, ZW, W, NW), een slotje toont dat de richting vastligt; tik in het midden of op het slotje voor Vrij. Een stippellijn vanaf het vertrek toont de richting en hoe ver de lus reikt. Over gewone wegen gaat de lus via drie punten op een cirkel in die richting.
 - Elke wijziging plant meteen opnieuw (na 0,35 s); de oude route blijft staan tot de nieuwe er is. De planner opent in Rondrit en plant meteen een lus vanaf je locatie.

@@ -257,7 +257,15 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
     <div id="planner" class="planner" data-csrf="${csrf}" data-configured="${configured ? '1' : ''}">
       <div class="plan-map">
         <div id="planmap" class="map" role="application" aria-label="Kaart: tik om punten of knooppunten te kiezen"></div>
-        <p class="maphint" id="planhint" aria-live="polite"></p>
+        <!-- Over the top of the map: the search, only where it does something, and the next hint. -->
+        <div class="mapsearch">
+          <form class="search" id="plansearch" role="search" hidden>
+            <input name="q" type="search" placeholder="Zoek een adres of plaats" autocomplete="off" aria-label="Adres of plaats zoeken" enterkeyhint="search">
+            <button type="submit" class="small">Zoek</button>
+          </form>
+          <ul class="results" id="planresults" hidden></ul>
+          <p class="maphint" id="planhint" aria-live="polite"></p>
+        </div>
       </div>
 
       <!-- Under the thumb: what you change all the time, the result and the two buttons. -->
@@ -265,6 +273,11 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
         <fieldset class="modes">
           <legend class="sr">Wat wil je plannen?</legend>
           ${mode('loop', 'Rondrit', true)}${mode('nodes', 'Knooppunten', false)}${mode('point', 'Naar punt', false)}${mode('target', 'Doel', false)}
+        </fieldset>
+        <!-- Where the route starts: from here, or a point you search or tap (then the search shows up on the map). -->
+        <fieldset class="seg from" id="fromField"><legend class="sr">Vertrek</legend>
+          <div><label><input type="radio" name="from" value="here" checked><span>Vanaf mijn locatie</span></label>
+            <label><input type="radio" name="from" value="pick"><span id="fromPickLabel">Ander vertrekpunt</span></label></div>
         </fieldset>
         <div data-for="loop" class="loopctl">
           <label class="slider"><span class="sliderhead">Lengte <output id="kmOut" for="km">30 km</output></span>
@@ -297,18 +310,12 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
       <div class="plan-options" id="planoptions" role="region" aria-label="Opties">
         <div class="optshead"><b>Opties</b><button type="button" class="small primary" id="planoptsdone">Klaar</button></div>
         ${configured ? '' : html`<p class="alarm" data-noplanner>Routes langs gewone wegen plannen kan nog niet: de sleutel van openrouteservice ontbreekt op de server. Een doel en routes over knooppunten werken wel.</p>`}
-        <div class="plansum"><span id="plansummary" aria-live="polite"></span><button type="button" class="linkbtn" id="planclear">Wissen</button></div>
-        <label class="check" id="fromHereField"><input type="checkbox" name="fromHere" checked> Vertrek vanaf mijn locatie</label>
+        <div class="plansum" id="plansum"><span id="plansummary" aria-live="polite"></span><button type="button" class="linkbtn" id="planclear">Wissen</button></div>
         <div data-for="loop">${seg('loopType', 'Over', { rcn: 'Fietsknooppunten', rwn: 'Wandelknooppunten', road: 'Gewone wegen' }, 'rcn')}</div>
         <div data-for="nodes">${seg('net', 'Netwerk', networks, 'rcn')}</div>
         ${seg('sport', 'Sport', sports, 'bike')}
         ${seg('surface', 'Ondergrond', surfaces, 'mixed')}
         <p class="small muted" id="surfaceHint">Gemengd: vooral verhard, soms een stuk onverhard. Offroad: ook zand-, grind- en bospaden.</p>
-        <form class="search" id="plansearch" role="search">
-          <input name="q" type="search" placeholder="Adres of plaats zoeken" autocomplete="off" aria-label="Adres of plaats zoeken" enterkeyhint="search">
-          <button type="submit">Zoek</button>
-        </form>
-        <ul class="results" id="planresults" hidden></ul>
         <label data-for="nodes">Knooppunten na elkaar <span class="muted small">(of tik ze aan op de kaart)</span>
           <input name="refs" placeholder="bv. 12 34 56 12" autocomplete="off" inputmode="numeric"></label>
         <label>Naam (optioneel)<input name="name" maxlength="120" placeholder="Wordt automatisch ingevuld"></label>
@@ -350,7 +357,7 @@ export function settingsPage({ maxHr, tokens, csrf, saved }) {
     <div class="choices">${Object.entries(THEMES).map(([k, label]) => html`<form method="post" action="/weergave">
       <input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="theme" value="${k}">
       <input type="hidden" name="next" value="/instellingen">
-      <button class="${k === current ? 'primary' : ''}" aria-pressed="${k === current ? 'true' : 'false'}">${label}</button></form>`)}</div>`}
+      <button aria-pressed="${k === current ? 'true' : 'false'}">${label}</button></form>`)}</div>`}
     <h2>Hartslag</h2>
     <form method="post" action="/instellingen" class="box stack">
       <input type="hidden" name="csrf" value="${csrf}">

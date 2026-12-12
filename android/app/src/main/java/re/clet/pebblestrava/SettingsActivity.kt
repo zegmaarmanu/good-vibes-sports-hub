@@ -76,7 +76,7 @@ class SettingsActivity : AppCompatActivity() {
         page.addView(Ui.title(this, "Weergave in de app"))
         val current = Ui.theme(this)
         for ((key, label) in Ui.THEMES) {
-            page.addView(Ui.button(this, label, primary = key == current) {
+            page.addView(Ui.button(this, label, on = key == current) {
                 prefs().edit().putString(Constants.PREF_THEME, key).apply()
                 recreate()
             })

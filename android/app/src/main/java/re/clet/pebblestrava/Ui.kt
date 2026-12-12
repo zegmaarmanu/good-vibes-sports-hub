@@ -15,7 +15,8 @@ import android.widget.TextView
  */
 object Ui {
     val LIME = Color.parseColor("#AAFF00")
-    val ACCENT = LIME                       // fills (black text on it)
+    val ACCENT = LIME                       // the obvious next step (black text on it)
+    val ON = Color.parseColor("#C4B5FD")   // chosen or switched on: lilac, pressed in (DESIGN.md)
 
     // Set by apply() for the chosen theme. Dark is the default; light inverts it.
     var INK    = Color.WHITE                // text
@@ -78,8 +79,11 @@ object Ui {
         setPadding(0, 0, 0, dp(c, 16))
     }
 
-    /** Full-width button. primary = lime fill with black text, otherwise white outline. */
-    fun button(c: Context, text: String, primary: Boolean = false, onClick: () -> Unit) = TextView(c).apply {
+    /**
+     * Full-width neo-brutal button: ink line and a hard shadow. primary = lime, the obvious next step;
+     * on = a chosen option (pressed in, lilac, no shadow), so a choice never looks like the next step.
+     */
+    fun button(c: Context, text: String, primary: Boolean = false, on: Boolean = false, onClick: () -> Unit) = TextView(c).apply {
         this.text = text
         gravity = Gravity.CENTER
         textSize = 18f
@@ -92,11 +96,18 @@ object Ui {
                 super.onInitializeAccessibilityNodeInfo(host, info); info.className = android.widget.Button::class.java.name
             }
         }
-        setTextColor(if (primary) Color.BLACK else INK)
-        background = GradientDrawable().apply {
+        setTextColor(if (primary || on) Color.BLACK else INK)
+        val s = dp(c, 4)
+        val face = GradientDrawable().apply {
             cornerRadius = dp(c, 6).toFloat()
-            if (primary) setColor(ACCENT) else { setColor(PAPER); setStroke(dp(c, 2), INK) }
+            setColor(if (on) ON else if (primary) ACCENT else PAPER); setStroke(dp(c, 2), INK)
         }
+        val shadow = GradientDrawable().apply { cornerRadius = dp(c, 6).toFloat(); setColor(if (on) Color.TRANSPARENT else INK) }
+        background = android.graphics.drawable.LayerDrawable(arrayOf(shadow, face)).apply {
+            setLayerInset(0, s, s, 0, 0)                          // the hard shadow, bottom right
+            if (on) setLayerInset(1, s, s, 0, 0) else setLayerInset(1, 0, 0, s, s)   // pressed in, or standing out
+        }
+        setPadding(0, 0, s, s)
         isClickable = true
         isFocusable = true
         setOnClickListener { onClick() }

@@ -66,8 +66,8 @@ class WatchScreensActivity : AppCompatActivity() {
                 marginEnd = Ui.dp(this@WatchScreensActivity, 6); bottomMargin = Ui.dp(this@WatchScreensActivity, 12)
             }
         }
-        row.addView(half(Ui.button(this, "Donker", primary = !screens.light) { save(screens.copy(light = false)) }))
-        row.addView(half(Ui.button(this, "Licht", primary = screens.light) { save(screens.copy(light = true)) }))
+        row.addView(half(Ui.button(this, "Donker", on = !screens.light) { save(screens.copy(light = false)) }))
+        row.addView(half(Ui.button(this, "Licht", on = screens.light) { save(screens.copy(light = true)) }))
         list.addView(row)
 
         list.addView(Ui.title(this, "Rijden op knooppunten"))
@@ -75,8 +75,8 @@ class WatchScreensActivity : AppCompatActivity() {
             "Aan. Bij een route met knooppunten toont de watch steeds het volgende knooppunt, ook als je van de route afwijkt. Geen trilling voor elke afslag; wel bij elk knooppunt en als je van de route raakt."
         else "Uit. De watch trilt voor elke afslag en toont bij afwijken de kaart."))
         val nrow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        nrow.addView(half(Ui.button(this, "Uit", primary = !screens.nodes) { save(screens.withNodes(false)) }))
-        nrow.addView(half(Ui.button(this, "Aan", primary = screens.nodes) { save(screens.withNodes(true)) }))
+        nrow.addView(half(Ui.button(this, "Uit", on = !screens.nodes) { save(screens.withNodes(false)) }))
+        nrow.addView(half(Ui.button(this, "Aan", on = screens.nodes) { save(screens.withNodes(true)) }))
         list.addView(nrow)
         if (screens.nodes && !screens.hasNodeScreen) list.addView(Ui.hint(this,
             "Geen scherm met \"Volgend knooppunt\": zet dat veld op een van je schermen, anders blijft de watch op de kaart."))
