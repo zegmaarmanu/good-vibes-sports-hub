@@ -1,16 +1,17 @@
 /* Sports HUB — neo-brutal, high contrast. Tokens and the button rules: DESIGN.md.
    Black and white, ink lines and hard shadows (no blur). Two fills with a meaning:
    --accent (lime)  = the obvious next step, one per screen ("Route bewaren", "Route plannen").
-   --on (lilac)     = what is chosen or switched on (mode, option, tab, ⇄, direction); pressed in.
+   --on (white)     = what is chosen or switched on (mode, option, tab, ⇄, direction); pressed in.
+                      Black in the light theme; --on-ink is the text on it.
    --alarm          = errors and danger only. Dark is the default; light inverts ink and paper. */
 :root {
   --ink: #fff; --paper: #000; --muted: #a8a8a8; --line: #333; --soft: #161616;
-  --accent: #aaff00; --accent-ink: #aaff00; --on: #c4b5fd; --alarm: #ff7b7b;
+  --accent: #aaff00; --accent-ink: #aaff00; --on: #fff; --on-ink: #000; --alarm: #ff7b7b;
   --nb-r: 6px; --nb-s: 4px;
   color-scheme: dark;
 }
-:root[data-theme="light"] { --ink: #000; --paper: #fff; --muted: #555; --line: #d4d4d4; --accent: #aaff00; --accent-ink: #000; --on: #c4b5fd; --alarm: #c0262d; --soft: #f0f0f0; color-scheme: light; }
-@media (prefers-color-scheme: light) { :root[data-theme="auto"] { --ink: #000; --paper: #fff; --muted: #555; --line: #d4d4d4; --accent: #aaff00; --accent-ink: #000; --on: #c4b5fd; --alarm: #c0262d; --soft: #f0f0f0; color-scheme: light; } }
+:root[data-theme="light"] { --ink: #000; --paper: #fff; --muted: #555; --line: #d4d4d4; --accent: #aaff00; --accent-ink: #000; --on: #000; --on-ink: #fff; --alarm: #c0262d; --soft: #f0f0f0; color-scheme: light; }
+@media (prefers-color-scheme: light) { :root[data-theme="auto"] { --ink: #000; --paper: #fff; --muted: #555; --line: #d4d4d4; --accent: #aaff00; --accent-ink: #000; --on: #000; --on-ink: #fff; --alarm: #c0262d; --soft: #f0f0f0; color-scheme: light; } }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
@@ -39,7 +40,7 @@ nav.top .gear svg, nav.top .themebtn svg { width: 22px; height: 22px; }
 nav.tabs { display: flex; gap: 6px; margin: 12px 0 4px; flex-wrap: wrap; }
 nav.tabs a { text-decoration: none; padding: 10px 16px; min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center; border: 2px solid var(--ink); border-radius: var(--nb-r); font-weight: 600; font-size: 15px;
   box-shadow: 3px 3px 0 var(--ink); }
-nav.tabs a.on { background: var(--on); color: #000; box-shadow: none; transform: translate(3px, 3px); }
+nav.tabs a.on { background: var(--on); color: var(--on-ink); box-shadow: none; transform: translate(3px, 3px); }
 
 /* Numbers */
 .stats { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 10px 0; }
@@ -85,8 +86,8 @@ button.primary, .button.primary { background: var(--accent); color: #000; }
 button.danger { border-color: var(--alarm); color: var(--alarm); margin-top: 12px; }
 button.small { min-height: 44px; font-size: 15px; padding: 0 12px; margin: 0; }
 button.icon { width: 44px; padding: 0; display: inline-grid; place-items: center; }
-/* Chosen or switched on: pressed in and lilac, so it never looks like the next step. */
-button[aria-pressed="true"], button[aria-pressed="true"]:hover { background: var(--on); color: #000; box-shadow: none; transform: translate(var(--nb-s), var(--nb-s)); }
+/* Chosen or switched on: pressed in and white (black in light), so it never looks like the next step. */
+button[aria-pressed="true"], button[aria-pressed="true"]:hover { background: var(--on); color: var(--on-ink); box-shadow: none; transform: translate(var(--nb-s), var(--nb-s)); }
 button:not(.icon) .ico { margin-right: 8px; }
 button.link { border: 0; padding: 0; min-height: 44px; text-decoration: underline; font-weight: 600; margin-top: 24px; }
 /* Text links and icon-only menu buttons stay flat. */
@@ -226,17 +227,17 @@ html .leaflet-bar a, html .leaflet-touch .leaflet-bar a { width: 44px; height: 4
 
 /* Places on the planner map: the layers button bottom right, its panel above it, markers in the
    shape of what they are (cup, mug, fork and knife, flag), a card for the tapped place, and the
-   chosen stops as chips under the result. Chosen = lilac, like every other choice. */
+   chosen stops as chips under the result. Chosen = white, like every other choice. */
 .maplayers { position: absolute; right: 12px; bottom: 26px; z-index: 1000; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .maplayers #layerbtn { background: var(--paper); box-shadow: 3px 3px 0 var(--ink); }
-.maplayers #layerbtn.on { background: var(--on); color: #000; }
+.maplayers #layerbtn.on { background: var(--on); color: var(--on-ink); }
 .layerpanel { display: flex; flex-direction: column; gap: 8px; padding: 8px 11px 11px 8px; background: var(--paper); border: 2px solid var(--ink); border-radius: var(--nb-r); box-shadow: 3px 3px 0 var(--ink); }
 .layerpanel[hidden] { display: none; }
 .layerpanel button { display: flex; align-items: center; gap: 8px; justify-content: flex-start; min-width: 150px; }
 .layerpanel button .ico { margin: 0; }
 .leaflet-marker-icon.poi { display: grid; place-items: center; background: #fff; color: #000; border: 2px solid #000; border-radius: 5px; box-shadow: 2px 2px 0 #000; }
 .leaflet-marker-icon.poi.cycling { border-width: 3px; }
-.leaflet-marker-icon.poi.chosen { background: var(--on); box-shadow: none; z-index: 900 !important; }
+.leaflet-marker-icon.poi.chosen { background: var(--on); color: var(--on-ink); box-shadow: none; z-index: 900 !important; }
 .leaflet-marker-icon.poi:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .poicard { position: absolute; left: 12px; right: 66px; bottom: 26px; z-index: 1100; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 12px;
   background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-radius: var(--nb-r); box-shadow: 3px 3px 0 var(--ink); max-width: 420px; }
@@ -257,7 +258,7 @@ html .leaflet-bar a, html .leaflet-touch .leaflet-bar a { width: 44px; height: 4
 .poiactions button { flex: 1; }
 ul.stopchips { list-style: none; margin: 0; padding: 0 3px 3px 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 ul.stopchips[hidden] { display: none; }
-.stopchips .chip { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; background: var(--on); color: #000; box-shadow: none; max-width: 70vw; }
+.stopchips .chip { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; background: var(--on); color: var(--on-ink); box-shadow: none; max-width: 70vw; }
 .stopchips .chip span:not(.x) { overflow: hidden; text-overflow: ellipsis; }
 .stopchips .chip .x { font-size: 13px; opacity: .7; }
 ol.stoplist { margin: 8px 0 16px; padding-left: 1.4em; }
@@ -296,7 +297,7 @@ fieldset.modes label { margin: 0; position: relative; }
 fieldset.modes span, .seg span { display: flex; align-items: center; justify-content: center; text-align: center; min-height: 48px; padding: 4px;
   border: 2px solid var(--ink); border-radius: var(--nb-r); font-weight: 700; font-size: 14px; line-height: 1.15; cursor: pointer;
   box-shadow: 3px 3px 0 var(--ink); transition: transform .08s ease-out, box-shadow .08s ease-out; }
-fieldset.modes input:checked + span, .seg input:checked + span { background: var(--on); color: #000; box-shadow: none; transform: translate(3px, 3px); }
+fieldset.modes input:checked + span, .seg input:checked + span { background: var(--on); color: var(--on-ink); box-shadow: none; transform: translate(3px, 3px); }
 
 /* One choice from a few: a row of large tap targets */
 fieldset.seg { border: 0; padding: 0; margin: 0; min-width: 0; }
@@ -317,7 +318,7 @@ label.slider output { font-size: 24px; font-weight: 800; line-height: 1.1; font-
    middle (or the lock) for "Vrij". Snaps to the eight compass points. */
 .dial { position: relative; flex: none; width: 64px; height: 64px; touch-action: none; cursor: pointer; border-radius: 50%; color: var(--ink);
   box-shadow: 3px 3px 0 var(--ink); transition: transform .08s ease-out, box-shadow .08s ease-out; }
-.dial.set { color: #000; box-shadow: none; transform: translate(3px, 3px); }
+.dial.set { color: var(--on-ink); box-shadow: none; transform: translate(3px, 3px); }
 .dial:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 2px; }
 .dial svg { display: block; overflow: visible; }
 .dial .ring { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }

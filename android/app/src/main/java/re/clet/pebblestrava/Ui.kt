@@ -16,7 +16,9 @@ import android.widget.TextView
 object Ui {
     val LIME = Color.parseColor("#AAFF00")
     val ACCENT = LIME                       // the obvious next step (black text on it)
-    val ON = Color.parseColor("#C4B5FD")   // chosen or switched on: lilac, pressed in (DESIGN.md)
+    // Chosen or switched on, pressed in (DESIGN.md): white on black, black in the light theme.
+    val ON get() = INK
+    val ON_INK get() = PAPER
 
     // Set by apply() for the chosen theme. Dark is the default; light inverts it.
     var INK    = Color.WHITE                // text
@@ -81,7 +83,7 @@ object Ui {
 
     /**
      * Full-width neo-brutal button: ink line and a hard shadow. primary = lime, the obvious next step;
-     * on = a chosen option (pressed in, lilac, no shadow), so a choice never looks like the next step.
+     * on = a chosen option (pressed in, white, no shadow), so a choice never looks like the next step.
      */
     fun button(c: Context, text: String, primary: Boolean = false, on: Boolean = false, onClick: () -> Unit) = TextView(c).apply {
         this.text = text
@@ -96,7 +98,7 @@ object Ui {
                 super.onInitializeAccessibilityNodeInfo(host, info); info.className = android.widget.Button::class.java.name
             }
         }
-        setTextColor(if (primary || on) Color.BLACK else INK)
+        setTextColor(if (primary) Color.BLACK else if (on) ON_INK else INK)
         val s = dp(c, 4)
         val face = GradientDrawable().apply {
             cornerRadius = dp(c, 6).toFloat()

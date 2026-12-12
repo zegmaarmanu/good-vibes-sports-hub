@@ -486,7 +486,7 @@
   // --- places on the map (cafés, coffee, food) and stops (tussenstops) ---
   // Layers are switched on in the panel behind the layers button; the choice is remembered on
   // this device. A tapped place opens a card; "Tussenstop" makes the route pass it. "Eigen stop":
-  // tap any spot and give it a name. Chosen stops stay on the map (lilac) with the layer off.
+  // tap any spot and give it a name. Chosen stops stay on the map (white) with the layer off.
   var KIND = { cafe: 'Café', coffee: 'Koffie', food: 'Eten', own: 'Eigen stop' };
   var TYPE = { pub: 'café', bar: 'bar', biergarten: 'biertuin', cafe: 'koffiebar of tearoom', restaurant: 'restaurant', fast_food: 'frituur of snack', ice_cream: 'ijs' };
   var SHAPE = {

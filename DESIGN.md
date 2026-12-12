@@ -1,6 +1,6 @@
 # Ontwerprichtlijnen — Good Vibes Sports HUB
 
-_Opgesteld 2026-12-11; 2026-12-12 neo-brutaal met lila voor wat gekozen is (op vraag van Manu). Geldt voor de watch, de Android-app en sport.zegmaarmanu.be._
+_Opgesteld 2026-12-11; 2026-12-12 neo-brutaal; wat gekozen is eerst lila, dezelfde dag wit (op vraag van Manu). Geldt voor de watch, de Android-app en sport.zegmaarmanu.be._
 
 Doel: **minimalistisch, hoog contrast, heel bruikbaar en makkelijk in gebruik**, ook tijdens het fietsen, in volle zon en met handschoenen.
 
@@ -9,9 +9,9 @@ Doel: **minimalistisch, hoog contrast, heel bruikbaar en makkelijk in gebruik**,
 1. **Eén ding per scherm.** Elk scherm heeft één hoofdactie of één hoofdgegeven. Geen menu's in menu's.
 2. **Cijfers eerst.** Waarden zijn groot en vet; labels zijn klein of weg als de eenheid al zegt wat het is (`24.3 km/h`, `142 bpm`).
 3. **Contrast boven kleur.** Standaard wit op zwart; **licht** keert dat om (zwart op wit), te kiezen in de instellingen van app en site (Donker / Licht / Zoals het toestel) en met ◐ in het webmenu. Kleur draagt nooit alleen betekenis.
-4. **Zwart en wit, plus kleuren met één betekenis.** Limoen `#AAFF00` is **de volgende stap** (één gevulde knop per scherm), de route en het kerngegeven. Lila `#C4B5FD` is **wat gekozen of aan staat** (modus, optie, tab, ⇄, richting): zo lijkt een keuze nooit een volgende stap. Fouten en gevaar krijgen hun eigen rood (web en app; op de watch blijft alarm een limoen balk plus trillen). Grijs enkel voor hulptekst.
+4. **Zwart en wit, plus kleuren met één betekenis.** Limoen `#AAFF00` is **de volgende stap** (één gevulde knop per scherm), de route en het kerngegeven. Wit (in het lichte thema zwart) is **wat gekozen of aan staat** (modus, optie, tab, ⇄, richting): een vol vlak dat ingedrukt blijft, zodat een keuze nooit op een volgende stap lijkt. Fouten en gevaar krijgen hun eigen rood (web en app; op de watch blijft alarm een limoen balk plus trillen). Grijs enkel voor hulptekst.
 5. **Groot aantikken.** Tikvlakken minstens 56 px hoog in app en web; knoppen over de volle breedte op de telefoon.
-6. **Neo-brutaal (web en app, 2026-12-12, zoals Nudgo D-106).** Wat je kan aantikken staat recht: 2 px inktlijn, harde schaduw zonder vervaging (4 px knoppen en kaarten, 3 px keuzes), hoek 6 px. Indrukken = de schaduw verdwijnt en de knop zakt mee. **Gekozen** = blijft ingedrukt en lila. Tekstlinks en icoontjes in het menu blijven plat. Geen verlopen of decoratie; dunne lijnen (1 px) om lijsten te scheiden.
+6. **Neo-brutaal (web en app, 2026-12-12, zoals Nudgo D-106).** Wat je kan aantikken staat recht: 2 px inktlijn, harde schaduw zonder vervaging (4 px knoppen en kaarten, 3 px keuzes), hoek 6 px. Indrukken = de schaduw verdwijnt en de knop zakt mee. **Gekozen** = blijft ingedrukt en wit. Tekstlinks en icoontjes in het menu blijven plat. Geen verlopen of decoratie; dunne lijnen (1 px) om lijsten te scheiden.
 7. **Gewone taal.** Korte woorden, geen jargon. Nederlands in app en web; op de watch korte Engelse of neutrale labels waar ruimte schaars is.
 
 ## Kleuren
@@ -23,7 +23,7 @@ Doel: **minimalistisch, hoog contrast, heel bruikbaar en makkelijk in gebruik**,
 | `muted` | `#A8A8A8` | labels, hulptekst |
 | `line` | `#333333` | scheidingslijnen |
 | `accent` | `#AAFF00` | vlakken: de volgende stap, kerngegeven, route (tekst erop zwart) |
-| `on` | `#C4B5FD` | vlak achter wat gekozen of aan staat, altijd ingedrukt (tekst erop zwart) |
+| `on` | `#FFFFFF` donker / `#000000` licht | vlak achter wat gekozen of aan staat, altijd ingedrukt (tekst erop in `paper`) |
 | `alarm` | `#FF7B7B` donker / `#C0262D` licht | fouten en gevaar (verwijderen) |
 | `accent-ink` | `#AAFF00` donker / `#000000` licht | accent als tekst of lijn (limoen op wit is onleesbaar) |
 
