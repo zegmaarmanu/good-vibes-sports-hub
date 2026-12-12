@@ -302,6 +302,18 @@ section.routelist { position: absolute; inset: 0; z-index: 1150; overflow-y: aut
   background: var(--paper); color: var(--ink); display: flex; flex-direction: column; gap: 10px; }
 section.routelist[hidden] { display: none; }
 .planner.listview .mapsearch, .planner.listview .maplayers, .planner.listview .poicard { display: none; }
+/* Map or list: one switch, always bottom left over the map, also above the scrolling list. */
+.viewswitch { position: absolute; left: 12px; bottom: 26px; z-index: 1200; display: flex; border: 2px solid var(--ink); border-radius: var(--nb-r); box-shadow: 3px 3px 0 var(--ink); background: var(--paper); overflow: hidden; }
+.viewswitch button { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 0; box-shadow: none; min-height: 44px; padding: 6px 12px; transform: none; }
+.viewswitch button + button { border-left: 2px solid var(--ink); }
+.viewswitch button[aria-pressed="true"], .viewswitch button[aria-pressed="true"]:hover { transform: none; background: var(--accent); color: #000; }
+section.routelist { padding-bottom: 90px; }
+/* A point the route goes via: numbered, white, black ring; tap it to take it away. */
+.leaflet-marker-icon.mk-via { background: #fff; cursor: pointer; font-weight: 800; font-size: 14px; }
+.viapopup .leaflet-popup-content { margin: 12px 14px; }
+.viapop { display: flex; flex-direction: column; gap: 6px; min-width: 170px; }
+.viapop b { font-size: 16px; }
+.rlitems li.via .mk { background: #fff; color: #000; }
 .rlhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .rlhead b { font-size: 18px; }
 .rlhead button { display: inline-flex; align-items: center; gap: 6px; }
@@ -332,7 +344,6 @@ ol.rlitems { list-style: none; margin: 0; padding: 0; }
 button.withico { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 button.withico .ico { flex: none; margin: 0; }
 button.withico[aria-pressed=true] .ico [style] { fill: var(--on) !important; }
-#listbtn { background: var(--paper); box-shadow: 3px 3px 0 var(--ink); }
 ol.stoplist { margin: 8px 0 16px; padding-left: 1.4em; }
 ol.stoplist li { padding: 4px 0; }
 .stopkind { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }

@@ -412,9 +412,13 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
             <button type="button" class="small" data-net="rcn" aria-pressed="false">${raw(NET_ICON)}<span>Fietsknooppunten</span></button>
             <button type="button" class="small" data-net="rwn" aria-pressed="false">${raw(NET_ICON)}<span>Wandelknooppunten</span></button>
           </div>
-          <button type="button" class="small icon" id="listbtn" aria-pressed="false" aria-controls="routelist" aria-label="Route als lijst" title="Route als lijst">${raw(LIST_ICON)}</button>
           <button type="button" class="small icon desktop-only" id="bigmapbtn" aria-pressed="false" aria-label="Kaart groot" title="Kaart groot">${raw(BIG_ICON)}</button>
           <button type="button" class="small icon" id="layerbtn" aria-expanded="false" aria-controls="layerpanel" aria-label="Plekken op de kaart" title="Plekken op de kaart">${raw(ICONS.layers)}</button>
+        </div>
+        <!-- Map or list: always in the same corner, also while the list scrolls. -->
+        <div class="viewswitch" role="group" aria-label="Weergave">
+          <button type="button" class="small" id="vwmap" aria-pressed="true">${raw(MAP_ICON)}Kaart</button>
+          <button type="button" class="small" id="vwlist" aria-pressed="false" aria-controls="routelist">${raw(LIST_ICON.replace('width="24" height="24"', 'width="20" height="20" class="ico"'))}Lijst</button>
         </div>
         <!-- A tapped place: what it is, and make it a stop. -->
         <div class="poicard" id="poicard" hidden role="dialog" aria-label="Plek">
@@ -427,7 +431,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
         <!-- The route as a list instead of the map: start, junctions, stops and end with the km in
              between. Stops can be dragged into another order, added, removed; then print it. -->
         <section class="routelist" id="routelist" hidden aria-labelledby="rltitle">
-          <div class="rlhead"><b id="rltitle">Route als lijst</b><button type="button" class="small" id="rlmap">${raw(MAP_ICON)} Kaart</button></div>
+          <div class="rlhead"><b id="rltitle">Route als lijst</b></div>
           <p class="small muted" id="rlnote"></p>
           <ol class="rlitems" id="rlitems"></ol>
           <div class="rladd">

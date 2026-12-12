@@ -108,6 +108,35 @@
     return m;
   }
 
+  // A point the route goes via (tapped, searched or a junction): a clear numbered marker. Tap it:
+  // what it is, and "Weghalen".
+  function viaLabel(p, i) { return p.name || (p.ref ? 'Knooppunt ' + p.ref : 'Via-punt ' + (i + 1)); }
+  function viaPin(p, i) {
+    var m = L.marker([p.lat, p.lon], {
+      icon: L.divIcon({ className: 'mk mk-via', iconSize: [32, 32], iconAnchor: [16, 16], html: '<b>' + esc(p.ref || String(i + 1)) + '</b>' }),
+      keyboard: true, zIndexOffset: 900, title: viaLabel(p, i) + ' (tik om weg te halen)', riseOnHover: true,
+    });
+    if (p.name) m.bindTooltip(p.name, { permanent: true, direction: 'top', offset: [0, -16], className: 'pin' });
+    m.on('click', function () {
+      var box = document.createElement('div'); box.className = 'viapop';
+      var t = document.createElement('b'); t.textContent = viaLabel(p, i);
+      var sub = document.createElement('span'); sub.className = 'small muted'; sub.textContent = 'De route gaat via dit punt.';
+      var del = document.createElement('button'); del.type = 'button'; del.className = 'small danger'; del.textContent = 'Weghalen';
+      del.addEventListener('click', function () { map.closePopup(); removeVia(p); });
+      box.appendChild(t); box.appendChild(sub); box.appendChild(del);
+      L.popup({ offset: [0, -12], closeButton: true, className: 'viapopup' }).setLatLng([p.lat, p.lon]).setContent(box).openOn(map);
+      del.focus();
+    });
+    return m;
+  }
+  function removeVia(p) {
+    var i = picked.indexOf(p);
+    if (i < 0) return;
+    picked.splice(i, 1);
+    redraw(); showActions(); autoPlan();
+  }
+  function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
   // --- the plan shown on the map ---
   function showActions() {
     var m = mode(), go = byId('plango');
@@ -165,7 +194,7 @@
     if (m !== 'loop') picked.forEach(function (p, i) {
       line.push([p.lat, p.lon]);
       if (i === picked.length - 1) pin(p, 'end', p.ref).addTo(pickLayer);
-      else dot(p, '#fff', p.ref || String(i + 1)).addTo(pickLayer);
+      else viaPin(p, i).addTo(pickLayer);
     });
     if (line.length > 1 && mode() !== 'loop') L.polyline(line, { color: '#000', weight: 3, dashArray: '6 8' }).addTo(pickLayer);
     drawDirection();
@@ -1081,12 +1110,14 @@
     var m = mode(), s = start(), e = endPt();
     if (!lastRes) {
       var out = [{ type: 'start', name: s ? (s.name || (s.ref ? 'Knooppunt ' + s.ref : 'Gekozen punt')) : '', ref: s && s.ref }];
+      vias().forEach(function (v) { out.push({ type: 'via', p: v, name: viaLabel(v, picked.indexOf(v)) }); });
       stops.forEach(function (x) { out.push({ type: 'stop', name: x.name, kind: x.kind, lat: x.lat, lon: x.lon }); });
       if (m !== 'loop') out.push({ type: 'end', name: e ? (e.name || (e.ref ? 'Knooppunt ' + e.ref : 'Gekozen punt')) : '', ref: e && e.ref });
       else out.push({ type: 'end', loop: true });
       return out;
     }
     var items = [];
+    vias().forEach(function (v) { items.push({ type: 'via', p: v, name: viaLabel(v, picked.indexOf(v)), at: alongLine(v) }); });
     lastRes.nodes.forEach(function (n) { items.push({ type: 'node', ref: n.ref, at: n.at }); });
     lastRes.stops.forEach(function (x) { items.push({ type: 'stop', name: x.name, kind: x.kind, lat: x.lat, lon: x.lon, at: x.at }); });
     items.sort(function (a, b) { return a.at - b.at || (a.type === 'node' ? -1 : 1); });
@@ -1096,6 +1127,18 @@
     var last = l && l.type === 'node' && len - l.at < 60 ? items.pop() : null;
     return [{ type: 'start', ref: first && first.ref, name: s && s.name, at: 0 }].concat(items,
       [{ type: 'end', ref: last ? last.ref : lastRes.loop && first ? first.ref : null, name: !lastRes.loop && e ? e.name : '', at: len, loop: lastRes.loop }]);
+  }
+  // Via points (not the end; in the junction mode the junctions have their own rows).
+  function vias() { return mode() === 'point' ? picked.filter(function (p) { return !p.end; }) : []; }
+  // Metres along the planned line to the point nearest p (for the list order and the km).
+  function alongLine(p) {
+    var line = routeLine || [], best = 0, bd = Infinity, acc = 0, k = Math.cos(p.lat * Math.PI / 180);
+    for (var i = 0; i < line.length; i++) {
+      if (i) { var dy = (line[i][0] - line[i - 1][0]) * 111320, dx = (line[i][1] - line[i - 1][1]) * 111320 * k; acc += Math.sqrt(dx * dx + dy * dy); }
+      var ey = (line[i][0] - p.lat) * 111320, ex = (line[i][1] - p.lon) * 111320 * k, d = ex * ex + ey * ey;
+      if (d < bd) { bd = d; best = acc; }
+    }
+    return best;
   }
   function canDrag() { var m = mode(); return (m === 'point' || m === 'nodes') && stops.length > 1; }
   function renderList() {
@@ -1113,11 +1156,13 @@
       var li = document.createElement('li'); li.className = it.type;
       var mk = document.createElement('span'); mk.className = 'mk';
       if (it.type === 'stop') mk.innerHTML = svgOf(it.kind);
+      else if (it.type === 'via') mk.textContent = it.p.ref || String(picked.indexOf(it.p) + 1);
       else if (it.type === 'node' || it.ref) mk.textContent = it.ref;
       else mk.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">' + PIN[it.type === 'start' ? (m === 'loop' ? 'loop' : 'start') : it.loop ? 'loop' : 'end'] + '</svg>';
       var what = document.createElement('span'); what.className = 'what';
       var t = document.createElement('b'), sub = document.createElement('small');
       if (it.type === 'node') { t.textContent = 'Knooppunt ' + it.ref; sub.textContent = ''; }
+      else if (it.type === 'via') { t.textContent = it.name; sub.textContent = 'Via-punt'; }
       else if (it.type === 'stop') { t.textContent = it.name; sub.textContent = KIND[it.kind] || 'Tussenstop'; }
       else if (it.type === 'start') { t.textContent = 'Start'; sub.textContent = it.name || (it.ref ? 'Knooppunt ' + it.ref : !start() ? 'Nog te kiezen' : fromHere() ? 'Jouw locatie' : ''); }
       else { t.textContent = it.loop ? 'Terug aan de start' : 'Einde'; sub.textContent = it.loop ? '' : it.name || (it.ref ? 'Knooppunt ' + it.ref : endPt() ? '' : 'Nog te kiezen'); }
@@ -1150,6 +1195,13 @@
         del.addEventListener('click', function () { var j = stopIndex(it); if (j >= 0) { stops.splice(j, 1); stopsChanged(); } });
         side.appendChild(del);
         li.dataset.stop = String(si);
+      }
+      if (it.type === 'via') {
+        var vdel = document.createElement('button');
+        vdel.type = 'button'; vdel.className = 'del small'; vdel.textContent = '✕';
+        vdel.setAttribute('aria-label', it.name + ' weghalen');
+        vdel.addEventListener('click', function () { removeVia(it.p); });
+        side.appendChild(vdel);
       }
       li.appendChild(mk); li.appendChild(what); li.appendChild(side);
       rlist.appendChild(li);
@@ -1193,12 +1245,13 @@
     listOpen = on;
     root.classList.toggle('listview', on);
     byId('routelist').hidden = !on;
-    byId('listbtn').setAttribute('aria-pressed', on ? 'true' : 'false');
-    if (on) { closeCard(); renderList(); byId('rlmap').focus(); }
+    byId('vwlist').setAttribute('aria-pressed', on ? 'true' : 'false');
+    byId('vwmap').setAttribute('aria-pressed', on ? 'false' : 'true');
+    if (on) { closeCard(); map.closePopup(); renderList(); byId('routelist').scrollTop = 0; }
     else { addForm(false); setTimeout(function () { map.invalidateSize(); }, 0); }
   }
-  byId('listbtn').addEventListener('click', function () { setListView(true); });
-  byId('rlmap').addEventListener('click', function () { setListView(false); byId('listbtn').focus(); });
+  byId('vwlist').addEventListener('click', function () { setListView(true); });
+  byId('vwmap').addEventListener('click', function () { setListView(false); });
   // Add a stop from the list: search a place or address, or go to the map and tap it.
   var rls = byId('rlsearch'), rlr = byId('rlresults'), rlTimer = null, rlReq = 0;
   function addForm(open) {
