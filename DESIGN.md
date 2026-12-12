@@ -9,7 +9,7 @@ Doel: **minimalistisch, hoog contrast, heel bruikbaar en makkelijk in gebruik**,
 1. **Eén ding per scherm.** Elk scherm heeft één hoofdactie of één hoofdgegeven. Geen menu's in menu's.
 2. **Cijfers eerst.** Waarden zijn groot en vet; labels zijn klein of weg als de eenheid al zegt wat het is (`24.3 km/h`, `142 bpm`).
 3. **Contrast boven kleur.** Standaard wit op zwart; **licht** keert dat om (zwart op wit), te kiezen in de instellingen van app en site (Donker / Licht / Zoals het toestel) en met ◐ in het webmenu. Kleur draagt nooit alleen betekenis.
-4. **Zwart en wit, plus kleuren met één betekenis.** Limoen `#AAFF00` is **de volgende stap** (één gevulde knop per scherm), de route en het kerngegeven. Wit (in het lichte thema zwart) is **wat gekozen of aan staat** (modus, optie, tab, ⇄, richting): een vol vlak dat ingedrukt blijft, zodat een keuze nooit op een volgende stap lijkt. Fouten en gevaar krijgen hun eigen rood (web en app; op de watch blijft alarm een limoen balk plus trillen). Grijs enkel voor hulptekst.
+4. **Zwart en wit, plus kleuren met één betekenis.** Limoen `#AAFF00` is **de volgende stap** (één gevulde knop per scherm), de route en het kerngegeven. Wit (in het lichte thema zwart) is **wat gekozen of aan staat** (modus, optie, tab, ⇄, richting): een vol vlak dat ingedrukt blijft, zodat een keuze nooit op een volgende stap lijkt. Fouten en gevaar krijgen hun eigen rood (web en app; op de watch blijft het route-alarm een limoen balk plus trillen, en rood toont wat niet werkt: hartslag, GPS of uploadserver). Grijs enkel voor hulptekst.
 5. **Groot aantikken.** Tikvlakken minstens 56 px hoog in app en web; knoppen over de volle breedte op de telefoon.
 6. **Neo-brutaal (web en app, 2026-12-12, zoals Nudgo D-106).** Wat je kan aantikken staat recht: 2 px inktlijn, harde schaduw zonder vervaging (4 px knoppen en kaarten, 3 px keuzes), hoek 6 px. Indrukken = de schaduw verdwijnt en de knop zakt mee. **Gekozen** = blijft ingedrukt en wit. Tekstlinks en icoontjes in het menu blijven plat. Geen verlopen of decoratie; dunne lijnen (1 px) om lijsten te scheiden.
 7. **Gewone taal.** Korte woorden, geen jargon. Nederlands in app en web; op de watch korte Engelse of neutrale labels waar ruimte schaars is.
@@ -29,7 +29,7 @@ Doel: **minimalistisch, hoog contrast, heel bruikbaar en makkelijk in gebruik**,
 
 Licht: `ink` `#000`, `paper` `#FFF`, `muted` `#555`, `line` `#D4D4D4`; het accent blijft een limoen **vlak** met zwarte tekst.
 
-Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColorSpringBud` (limoen accent), `GColorLightGray` (labels, knophints), `GColorDarkGray` (uitgeschakeld).
+Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColorSpringBud` (limoen accent), `GColorLightGray` (labels, knophints), `GColorDarkGray` (uitgeschakeld), `GColorRed` / in licht `GColorDarkCandyAppleRed` (wat niet werkt).
 
 ## Typografie
 
@@ -44,7 +44,7 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 - De watch onthoudt het laatst getoonde scherm. Open je de app opnieuw tijdens een rit (ook via een snelknop), dan kom je meteen op dat scherm.
 - In een vak: label + eenheid klein linksboven, het getal zo groot als past (Roboto 49 tot LECO 20). Rijen: label links, getal rechts. Dunne lijnen tussen de vakken.
 - Alle schermen zijn er altijd. Zonder route tonen route-vakken (kaart, afslag, tot het einde) een doorgestreept route-icoontje. Van de route af: de watch springt naar een scherm met kaart of afslag.
-- Statusregel onderaan: HRM/GPS, of een limoen balk bij pauze en "nog eens UP om te stoppen"; rechts bolletjes voor het aantal schermen.
+- Statusregel onderaan: niets als alles werkt; een rood icoontje enkel voor wat niet werkt (hartje = geen hartslag, speld = geen GPS, pijl omhoog = uploadserver), of een limoen balk bij pauze en "nog eens UP om te stoppen"; rechts bolletjes voor het aantal schermen.
 - Donker of licht, ook in te stellen bij Watch-schermen.
 - **Knoppen hebben overal dezelfde rol:**
   - SELECT: hoofdactie (start, pauze, verder).
@@ -52,7 +52,8 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
   - DOWN: volgend scherm.
   - BACK kort: naar het hoofdscherm, opname loopt door (nog eens BACK: naar de wijzerplaat). BACK lang: annuleren.
   - DOWN lang: licht of donker, op elk scherm.
-- **Hoofdscherm tijdens een rit:** bovenaan een vlak in de kleur van wat aan staat (wit, in licht zwart) met ACTIVE of PAUSED en de sport, de tijd groot, de afstand en de route. SELECT opent de rit weer, UP 2× stopt (eerst de limoen vraag "Press UP again to stop"), DOWN wisselt licht en donker. Een wissel op de watch geldt meteen op alle schermen en gaat naar de telefoon, zodat die hem niet terugzet.
+- **Sportkeuze:** onderaan "Open companion app" zolang de telefoon niet antwoordt, daarna enkel de rode icoontjes voor wat niet werkt.
+- **Hoofdscherm tijdens een rit:** bovenaan een vlak in de kleur van wat aan staat (wit, in licht zwart) met ACTIVE of PAUSED en de sport, de tijd groot, de afstand en de route; onderaan dezelfde rode icoontjes als er iets niet werkt. SELECT opent de rit weer, UP 2× stopt (eerst de limoen vraag "Press UP again to stop"), DOWN wisselt licht en donker. Een wissel op de watch geldt meteen op alle schermen en gaat naar de telefoon, zodat die hem niet terugzet.
 - Alarm (van de route af): limoen balk bovenaan met zwarte tekst + trillen, één keer per afwijking.
 - **Navigatiescherm:** kaartje met de route als dikke limoen lijn, jij als wit driehoekje (of een stip als de richting onbekend is). De kijkrichting staat boven (kompas, anders GPS-koers); rechtsboven een klein kompas met een limoen naald naar het noorden. Bovenkant kaart = 250 m vooruit. Daaronder de afstand tot de volgende afslag, groot.
 

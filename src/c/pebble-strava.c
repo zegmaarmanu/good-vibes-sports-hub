@@ -70,13 +70,14 @@ static bool s_nodes  = false;
 // Palette (DESIGN.md): black background, white text, lime accent. Grey only for hints.
 // Dark (default) or light, set from the phone app. Lime stays lime as a fill (C_LIME,
 // black text on it); as text or line the accent is lime on black and black on white.
-static GColor s_col_bg, s_col_fg, s_col_dim, s_col_faint, s_col_accent;
+static GColor s_col_bg, s_col_fg, s_col_dim, s_col_faint, s_col_accent, s_col_alarm;
 #define C_BG      s_col_bg
 #define C_FG      s_col_fg
 #define C_ACCENT  s_col_accent
 #define C_DIM     s_col_dim         // secondary text and button hints
 #define C_FAINT   s_col_faint       // disabled, lines between boxes
 #define C_LIME    GColorSpringBud   // #AAFF00
+#define C_ALARM   s_col_alarm       // red: something does not work (heart rate, GPS, upload)
 
 #define NAV_TURN_WARN_M 60
 #define NAV_MAP_M       250  // metres from the rider to the top of the map
@@ -211,6 +212,8 @@ static void prv_stop_apply(DictionaryIterator *iter);
 static void prv_routes_apply(const char *text);
 static void prv_update_route_label(void);
 static void prv_sel_busy_refresh(void);
+static bool prv_draw_alerts(GContext *ctx, GRect area, bool center);
+static Layer *s_sel_alert;   // sport screen: red icons when something does not work
 static void prv_sel_busy_update(Layer *layer, GContext *ctx);
 static Layer *s_sel_busy;   // main screen during a ride: covers the sport choice
 static void prv_toggle_light(void);
@@ -362,6 +365,7 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
       snprintf(s_sel_gps_buf, sizeof(s_sel_gps_buf), "%.22s", msg->value->cstring);
       text_layer_set_text(s_sel_gps, s_sel_gps_buf);
       text_layer_set_text_color(s_sel_gps, C_DIM);
+      if (s_sel_alert) layer_set_hidden(s_sel_alert, true);
     }
   }
 }
@@ -800,35 +804,18 @@ static void prv_sel_click_config(void *ctx) {
 
 // === Sport select window ===
 
+static void prv_sel_alert_update(Layer *layer, GContext *ctx) {
+  prv_draw_alerts(ctx, layer_get_bounds(layer), true);
+}
+
+/** Bottom of the sport screen: a hint while the phone has not answered, else red icons
+ *  for what does not work, and nothing when all works. */
 static void prv_update_gps_label(void) {
-  if (s_worker_status == WORKER_NONE && !s_gps_fix) {
-    // Companion app hasn't responded yet — guide the user
-    snprintf(s_sel_gps_buf, sizeof(s_sel_gps_buf), "Open companion app");
-    text_layer_set_text(s_sel_gps, s_sel_gps_buf);
-    text_layer_set_text_color(s_sel_gps, C_DIM);
-    return;
-  }
-
-  time_t now = time(NULL);
-  HealthServiceAccessibilityMask mask =
-    health_service_metric_accessible(HealthMetricHeartRateBPM, now, now);
-  bool hrm_ok = (mask & HealthServiceAccessibilityMaskAvailable) &&
-                health_service_peek_current_value(HealthMetricHeartRateBPM) > 0;
-
-  if (s_worker_status == WORKER_NONE) {
-    snprintf(s_sel_gps_buf, sizeof(s_sel_gps_buf), "HRM%s GPS%s",
-             hrm_ok    ? "\xe2\x9c\x93" : "--",
-             s_gps_fix ? "\xe2\x9c\x93" : "--");
-  } else {
-    const char *wkr = s_worker_status == WORKER_OK    ? "\xe2\x9c\x93" :
-                      s_worker_status == WORKER_ERROR  ? "!"             : "?";
-    snprintf(s_sel_gps_buf, sizeof(s_sel_gps_buf), "W%s HRM%s GPS%s",
-             wkr,
-             hrm_ok    ? "\xe2\x9c\x93" : "--",
-             s_gps_fix ? "\xe2\x9c\x93" : "--");
-  }
-  text_layer_set_text(s_sel_gps, s_sel_gps_buf);
+  bool no_phone = s_worker_status == WORKER_NONE && !s_gps_fix;
+  // Companion app hasn't responded yet — guide the user
+  text_layer_set_text(s_sel_gps, no_phone ? "Open companion app" : "");
   text_layer_set_text_color(s_sel_gps, C_DIM);
+  if (s_sel_alert) { layer_set_hidden(s_sel_alert, no_phone); layer_mark_dirty(s_sel_alert); }
 }
 
 static void prv_select_load(Window *win) {
@@ -863,6 +850,9 @@ static void prv_select_load(Window *win) {
   prv_update_route_label();
 
   // HRM + GPS status — bottom of screen, dimmed
+  s_sel_alert = layer_create(GRect(0, 194, w, 26));
+  layer_set_update_proc(s_sel_alert, prv_sel_alert_update);
+  layer_add_child(root, s_sel_alert);
   s_sel_gps = text_layer_create(GRect(0, 196, w, 18));
   prv_update_gps_label();
   text_layer_set_text_alignment(s_sel_gps, GTextAlignmentCenter);
@@ -911,6 +901,8 @@ static void prv_select_unload(Window *win) {
   text_layer_destroy(s_sel_route);
   s_sel_route = NULL;
   text_layer_destroy(s_sel_gps);
+  layer_destroy(s_sel_alert);
+  s_sel_alert = NULL;
   text_layer_destroy(s_sel_up_hint);
   text_layer_destroy(s_sel_sel_hint);
   text_layer_destroy(s_sel_dn_hint);
@@ -1150,6 +1142,56 @@ static void prv_fill_poly(GContext *ctx, GPoint *pts, int n, GColor fill, GColor
   graphics_context_set_stroke_width(ctx, 1);
   gpath_draw_outline(ctx, path);
   gpath_destroy(path);
+}
+
+// --- red icons: only what does not work is shown (heart rate, GPS, upload server) ---
+
+static bool prv_hrm_ok(void) {
+  if (s_hr_bpm > 0) return true;
+  time_t now = time(NULL);
+  HealthServiceAccessibilityMask mask = health_service_metric_accessible(HealthMetricHeartRateBPM, now, now);
+  return (mask & HealthServiceAccessibilityMaskAvailable) &&
+         health_service_peek_current_value(HealthMetricHeartRateBPM) > 0;
+}
+
+static void prv_draw_heart(GContext *ctx, GPoint c) {
+  graphics_context_set_fill_color(ctx, C_ALARM);
+  graphics_fill_circle(ctx, GPoint(c.x - 5, c.y - 3), 5);
+  graphics_fill_circle(ctx, GPoint(c.x + 5, c.y - 3), 5);
+  GPoint t[] = { {c.x - 10, c.y - 2}, {c.x + 10, c.y - 2}, {c.x, c.y + 9} };
+  prv_fill_poly(ctx, t, 3, C_ALARM, C_ALARM);
+}
+
+static void prv_draw_pin(GContext *ctx, GPoint c) {
+  graphics_context_set_fill_color(ctx, C_ALARM);
+  graphics_fill_circle(ctx, GPoint(c.x, c.y - 3), 7);
+  GPoint t[] = { {c.x - 6, c.y}, {c.x + 6, c.y}, {c.x, c.y + 10} };
+  prv_fill_poly(ctx, t, 3, C_ALARM, C_ALARM);
+  graphics_context_set_fill_color(ctx, C_BG);
+  graphics_fill_circle(ctx, GPoint(c.x, c.y - 3), 3);
+}
+
+static void prv_draw_upload(GContext *ctx, GPoint c) {
+  GPoint t[] = { {c.x - 8, c.y - 1}, {c.x + 8, c.y - 1}, {c.x, c.y - 10} };
+  prv_fill_poly(ctx, t, 3, C_ALARM, C_ALARM);
+  graphics_context_set_fill_color(ctx, C_ALARM);
+  graphics_fill_rect(ctx, GRect(c.x - 3, c.y - 1, 7, 6), 0, GCornerNone);
+  graphics_fill_rect(ctx, GRect(c.x - 9, c.y + 7, 19, 3), 0, GCornerNone);
+}
+
+/** Red icons for what does not work, left or centred in area. Nothing when all is well.
+ *  Returns whether anything was drawn. */
+static bool prv_draw_alerts(GContext *ctx, GRect area, bool center) {
+  bool hr = !prv_hrm_ok(), gps = !s_gps_fix, up = s_worker_status == WORKER_ERROR;
+  int n = hr + gps + up;
+  if (!n) return false;
+  const int step = 30;
+  int x = center ? area.origin.x + (area.size.w - (n - 1) * step) / 2 : area.origin.x + 14;
+  int y = area.origin.y + area.size.h / 2;
+  if (hr)  { prv_draw_heart(ctx, GPoint(x, y)); x += step; }
+  if (gps) { prv_draw_pin(ctx, GPoint(x, y)); x += step; }
+  if (up)  { prv_draw_upload(ctx, GPoint(x, y)); }
+  return true;
 }
 
 #define ROT(cx, cy, rad, ang) (GPoint){ (cx) + sin_lookup(ang) * (rad) / TRIG_MAX_RATIO, \
@@ -1547,17 +1589,13 @@ static void prv_status_update(Layer *layer, GContext *ctx) {
     msg = buf; band = true;
   }
   else if (s_state == STATE_PAUSED) { msg = "PAUSED  \xe2\x96\xb6"; band = true; }
-  else {
-    snprintf(buf, sizeof(buf), "HRM %s  GPS %s",
-             s_hr_bpm > 0 ? "\xe2\x9c\x93" : "--", s_gps_fix ? "\xe2\x9c\x93" : "--");
-    msg = buf;
-  }
+  else prv_draw_alerts(ctx, GRect(0, 0, b.size.w - 40, b.size.h), false);   // nothing when all works
   if (band) {
     graphics_context_set_fill_color(ctx, C_LIME);
     graphics_fill_rect(ctx, b, 0, GCornerNone);
   }
   graphics_context_set_text_color(ctx, band ? GColorBlack : (s_state == STATE_DONE ? C_FG : C_DIM));
-  graphics_draw_text(ctx, msg, font, GRect(4, 2, b.size.w - 40, 18), GTextOverflowModeTrailingEllipsis,
+  if (msg) graphics_draw_text(ctx, msg, font, GRect(4, 2, b.size.w - 40, 18), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentLeft, NULL);
 
   // Page dots, right.
@@ -1684,6 +1722,7 @@ static void prv_apply_theme(void) {
   s_col_dim    = s_light ? GColorDarkGray : GColorLightGray;
   s_col_faint  = s_light ? GColorLightGray : GColorDarkGray;
   s_col_accent = s_light ? GColorBlack : GColorSpringBud;
+  s_col_alarm  = s_light ? GColorDarkCandyAppleRed : GColorRed;
   if (s_select_win)  window_set_background_color(s_select_win, C_BG);
   if (s_route_win)   window_set_background_color(s_route_win, C_BG);
   if (s_workout_win) window_set_background_color(s_workout_win, C_BG);
@@ -1950,12 +1989,8 @@ static void prv_sel_busy_update(Layer *layer, GContext *ctx) {
                        GTextOverflowModeFill, GTextAlignmentCenter, NULL);
   }
 
-  // Bottom: what the ride screen also says.
-  snprintf(buf, sizeof(buf), "HRM %s  GPS %s",
-           s_hr_bpm > 0 ? "\xe2\x9c\x93" : "--", s_gps_fix ? "\xe2\x9c\x93" : "--");
-  graphics_context_set_text_color(ctx, C_DIM);
-  graphics_draw_text(ctx, buf, s_icon_font_14, GRect(0, 200, w, 18), GTextOverflowModeFill,
-                     GTextAlignmentCenter, NULL);
+  // Bottom: red icons only for what does not work (heart rate, GPS, upload).
+  prv_draw_alerts(ctx, GRect(0, 198, w, 24), true);
 }
 
 /** Light/dark from the watch (DOWN on the main screen during a ride, or long DOWN):
