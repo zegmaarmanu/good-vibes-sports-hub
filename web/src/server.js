@@ -16,7 +16,7 @@ import { POI_KINDS, PoiError, poisIn, replacePois } from './pois.js';
 import { cleanStops, insertStops, insertStopsOrdered, stopsAlong, sortAlong, itinerary, removeSpurs } from './stops.js';
 import { storeLinks, commitLinks, linesInBox } from './network.js';
 import { planOnNetwork, planNetworkLoop } from './netplan.js';
-import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, planRoute, planNodeLoop, planDirectedLoop, planLoopVia, networkNodes, plannerConfigured, searchAddress, suggestAddress, nameAt, reverseRefName } from './planner.js';
+import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, planRoute, planNodeLoop, planDirectedLoop, planLoopVia, planLongerTo, networkNodes, plannerConfigured, searchAddress, suggestAddress, nameAt, reverseRefName } from './planner.js';
 
 export const app = new Hono();
 const SPORT_KEYS = ['cycling', 'running', 'walking'];
@@ -458,7 +458,9 @@ web.post('/plannen', async (c) => {
         ? planNodeLoop({ net: b.net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, heading, surface: surf })
         : mode === 'loop' && Number.isFinite(heading)
           ? planDirectedLoop({ profile: profileFor(b.sport, surf), start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, heading, seed: Number(b.seed) || 0 })
-          : planRoute({ profile: profileFor(b.sport, surf), points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed: Number(b.seed) || 0 });
+          : mode === 'point' && Number(b.km) > 0
+            ? planLongerTo({ profile: profileFor(b.sport, surf), points: b.points, km: b.km, seed: Number(b.seed) || 0 })
+            : planRoute({ profile: profileFor(b.sport, surf), points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed: Number(b.seed) || 0 });
       const tries = surfaceCandidates(want, surface, nodeLoop ? (b.net === 'rwn' ? 'walk' : 'bike') : b.sport);
       const got = await Promise.allSettled(tries.map(viaOrs));
       let bestI = -1;

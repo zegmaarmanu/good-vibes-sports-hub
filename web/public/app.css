@@ -233,12 +233,15 @@ html .leaflet-bar a, html .leaflet-touch .leaflet-bar a { width: 44px; height: 4
 .leaflet-marker-icon.mk-end { background: #fff; border-radius: 8px; }
 .leaflet-marker-icon.mk-home { background: #fff; border-radius: 8px; cursor: pointer; }
 .seg.from span .ico { margin-right: 4px; vertical-align: -4px; }
-.endline { flex-wrap: wrap; }
+.endline { flex-wrap: nowrap; }
 .endline #endhome { margin-left: auto; }
 .endline #endhome .ico { margin-right: 4px; vertical-align: -4px; }
 /* Step 1, the start: until it is known the rest of the sheet waits. */
 .startstep { display: flex; flex-direction: column; gap: 6px; }
-.startline { margin: 0; font-weight: 700; display: flex; align-items: baseline; gap: 10px; }
+.startline { margin: 0; font-weight: 700; display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.startline > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.planner.nostart .startline > span, .planner.noend .endline > span { white-space: normal; }
+.startline .linkbtn { margin-left: auto; flex: none; font-weight: 600; }
 .startline:has(#startstatus:empty) { display: none; }
 .planner.nostart .plan-sheet > :not(.startstep):not(.sheetsearch):not(.setupsum) { opacity: .35; pointer-events: none; }
 .planner.nostart .startline { color: var(--accent-ink); }
@@ -374,9 +377,8 @@ ol.stoplist li { padding: 4px 0; }
   .setupsum span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .setupsum .chev { flex: none; font-weight: 600; text-decoration: underline; }
   .plan-sheet > .modes.trip, .startstep .seg.from { display: none; }
-  .planner:not(.nostart) .startstep { display: none; }
   .planner:is(.nostart, .noend) .maphint { display: none; }   /* the sheet already says it, right above the search */
-  .planner.listview .plan-sheet > :is(.sheetsearch, .setupsum, .startstep, .endline, .loopctl, .stopchips) { display: none; }
+  .planner.listview .plan-sheet > :is(.sheetsearch, .startstep, .endline, .loopctl, .stopchips) { display: none; }
 }
 @media (max-width: 719px) and (prefers-reduced-motion: reduce) { .plan-options, .planner.opts-open .plan-options { transition: none; } }
 @media (min-width: 720px) {
@@ -562,3 +564,9 @@ dialog.savebox .routename input { font-size: 22px; max-width: calc(100% - 26px);
   .planner.searching .sheetsearch form.search input, .planner.searching .sheetsearch form.search button { box-shadow: 3px 3px 0 var(--ink); }
   .planner.searching .sheetsearch ul.results { top: calc(100% + 8px); bottom: auto; max-height: 36vh; }
 }
+
+/* In the options: your answers (tap: the questions again) and taking the last tapped point away. */
+.plan-options .setupsum { box-shadow: 3px 3px 0 var(--ink); }
+#planundo { align-self: flex-start; }
+.startstep, .endline { gap: 0; }
+.plan-sheet .startline + .startline, .startstep + .endline { margin-top: -8px; }

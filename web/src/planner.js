@@ -294,6 +294,40 @@ export async function planLoopVia({ profile, start, km, heading = null, seed = 0
 }
 
 /**
+ * Somewhere else, but longer than the shortest way (a nicer or longer ride): the longest leg
+ * bends out to one side over three points on an arc, wide enough for about km kilometres.
+ * At or under the shortest way (+10 %) the shortest way is the answer. The side follows the seed.
+ */
+export async function planLongerTo({ profile, points, km, seed = 0 }, fetchImpl = fetch) {
+  const pts = (points || []).map((p) => [+p[0], +p[1]]);
+  const target = Math.min(Math.max(Number(km) || 0, 1), 300) * 1000;
+  const shortest = await planRoute({ profile, points: pts }, fetchImpl);
+  if (pts.length < 2 || target <= shortest.distanceM * 1.1) return shortest;
+  // The leg that bends: the longest straight one.
+  let leg = 0;
+  for (let i = 1; i < pts.length - 1; i++) if (distM(pts[i], pts[i + 1]) > distM(pts[leg], pts[leg + 1])) leg = i;
+  const a = pts[leg], b = pts[leg + 1], d = Math.max(distM(a, b), 200);
+  const extra = target - shortest.distanceM;                  // what the bend has to add
+  const road = Math.max(shortest.distanceM / Math.max(distM(pts[0], pts[pts.length - 1]), 1), 1.1);
+  const legRoad = d * Math.min(road, 1.6);
+  const bearing = Math.atan2((b[1] - a[1]) * Math.cos(a[0] * Math.PI / 180), b[0] - a[0]);
+  const side = seed % 2 ? -1 : 1;
+  // Half an ellipse: half the extra length over the road factor gives the first guess of the bulge.
+  let h = Math.sqrt(Math.max(((legRoad + extra) / (2 * Math.min(road, 1.6))) ** 2 - (d / 2) ** 2, (d / 4) ** 2));
+  let best = shortest;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const via = [0.25, 0.5, 0.75].map((t) => offset([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], h * Math.sin(Math.PI * t), bearing + side * Math.PI / 2));
+    const plan = await tidyLoop(planRoute({ profile, points: [...pts.slice(0, leg + 1), ...via, ...pts.slice(leg + 1)] }, fetchImpl), pts.map((p) => ({ lat: p[0], lon: p[1] })));
+    if (Math.abs(plan.distanceM - target) < Math.abs(best.distanceM - target)) best = plan;
+    const ratio = plan.distanceM / target;
+    if (ratio > 0.9 && ratio < 1.1) break;
+    // The bulge grows faster than the length: correct a bit more than the ratio.
+    h *= Math.min(Math.max((target / Math.max(plan.distanceM, 1)) ** 1.5, 0.4), 3);
+  }
+  return best;
+}
+
+/**
  * Address search (OpenStreetMap Nominatim): [{ name, lat, lon }], at most 6.
  * Results lean towards the map view (viewbox) without being limited to it. Cached 24 h;
  * at most one request per second to the public service, as its usage policy asks.

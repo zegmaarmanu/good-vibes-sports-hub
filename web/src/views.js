@@ -461,8 +461,6 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
             <button type="submit" class="small">Zoek</button>
           </form>
         </div>
-        <!-- Your answers to the first questions in one row; tap it to change them. -->
-        <button type="button" class="setupsum" id="setupsum" hidden><span id="setupsumtext"></span><span class="chev" aria-hidden="true">Wijzig</span></button>
         <!-- Step 1: where the route starts. Until it is known, the rest waits (greyed out). -->
         <div class="startstep" id="fromField">
           <fieldset class="seg from"><legend class="sr">Vertrek</legend>
@@ -479,7 +477,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
         </fieldset>
         <p class="startline endline" data-for="to"><span id="endstatus" aria-live="polite"></span> <button type="button" class="linkbtn" id="endchange" hidden>Wijzig</button>
           ${home ? html`<button type="button" class="small withico" id="endhome" hidden>${raw(HOME_ICON)}Naar huis</button>` : ''}</p>
-        <div data-for="loop" class="loopctl">
+        <div data-for="len" class="loopctl">
           <label class="slider"><span class="sliderhead">Lengte <output id="kmOut" for="km">30 km</output></span>
             <input type="range" id="km" name="km" min="3" max="150" step="1" value="30"></label>
           <div class="dial" id="dial" role="slider" tabindex="0" aria-label="Vertrekrichting" aria-valuemin="0" aria-valuemax="315" aria-valuetext="Vrij">
@@ -495,7 +493,6 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
         </div>
         <div class="planline">
           <span class="planresult" id="planresult" aria-live="polite"><b id="planresstats">Nog geen route</b><span class="small" id="planresnote" hidden></span></span>
-          <button type="button" class="small" id="planundo" hidden>Laatste weg</button>
           <button type="button" class="small icon" id="planrev" hidden aria-pressed="false" aria-label="Route omdraaien" title="Route omdraaien">${raw(ICONS.swap)}</button>
           <button type="button" class="small" id="planopts" aria-expanded="false" aria-controls="planoptions">Opties</button>
         </div>
@@ -511,6 +508,9 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
       <!-- One tap away: everything you set once in a while. -->
       <div class="plan-options" id="planoptions" role="region" aria-label="Opties">
         <div class="optshead"><b>Opties</b><button type="button" class="small primary" id="planoptsdone">Klaar</button></div>
+        <!-- Your answers to the first questions in one row; tap it to answer them again. -->
+        <button type="button" class="setupsum" id="setupsum" hidden><span id="setupsumtext"></span><span class="chev" aria-hidden="true">Wijzig</span></button>
+        <button type="button" class="small" id="planundo" hidden>Laatste punt weghalen</button>
         ${configured ? '' : html`<p class="alarm" data-noplanner>Routes langs gewone wegen plannen kan nog niet: de sleutel van openrouteservice ontbreekt op de server. Een doel en routes over knooppunten werken wel.</p>`}
         <div class="plansum" id="plansum"><span id="plansummary" aria-live="polite"></span><button type="button" class="linkbtn" id="planclear">Wissen</button></div>
         <label class="check" data-for="to"><input type="checkbox" id="compass" name="compass"> Geen route, alleen een kompas naar het einde</label>
