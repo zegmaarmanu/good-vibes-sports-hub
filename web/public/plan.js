@@ -77,6 +77,9 @@
     go.className = preview ? '' : 'primary';
     go.disabled = !configured && needsOrs();
     byId('plansave').hidden = !preview;
+    var target = m === 'target' && picked.length;
+    byId('routenamewrap').hidden = !preview && !target;
+    byId('routename').placeholder = m === 'target' ? 'Naam van je doel' : 'Naam van de route';
     root.classList.toggle('has-plan', !!preview);
     // Undo the last tap: for routes built from taps.
     byId('planundo').hidden = !((m === 'nodes' || m === 'point') && picked.length);
@@ -84,6 +87,16 @@
     rev.hidden = !preview || m === 'target';
     rev.setAttribute('aria-pressed', reversed ? 'true' : 'false');
   }
+
+  // The route name at the top of the sheet: the planner's name until you type your own.
+  // Your own name is kept for the next plans; clear it to get the planner's name back.
+  var rname = byId('routename');
+  function typedName() { return rname.dataset.typed ? rname.value.trim() : ''; }
+  function suggestName(v) { if (!typedName()) rname.value = v; }
+  rname.addEventListener('focus', function () { var el = this; setTimeout(function () { el.select(); }, 0); });
+  rname.addEventListener('input', function () { this.dataset.typed = this.value.trim() ? '1' : ''; });
+  rname.addEventListener('change', function () { if (!this.value.trim() && preview) this.value = preview.name; });
+  rname.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); this.blur(); } });
 
   // What to do next, while there is no route yet.
   function emptyText() {
@@ -347,7 +360,7 @@
     if (m === 'loop') { picked = [p]; setVal('from', 'pick'); }
     else if (m === 'target') picked = [p];
     else picked.push(p);
-    if (m === 'target' && !$('input[name=name]').value) $('input[name=name]').value = short(r.name);
+    if (m === 'target') suggestName(short(r.name));
     redraw(); autoPlan();
   }
   function showList(list, empty) {
@@ -459,7 +472,7 @@
     fetch('/plannen/bewaar', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'x-csrf': csrf },
-      body: JSON.stringify({ preview: preview.token, name: $('input[name=name]').value }),
+      body: JSON.stringify({ preview: preview.token, name: byId('routename').value.trim() }),
     }).then(function (r) { return r.json(); }).then(function (res) {
       if (res.id) { location.href = '/routes/' + res.id; return; }
       err.textContent = res.error || 'Bewaren lukte niet.'; err.hidden = false;
@@ -681,7 +694,7 @@
     var p = cardFor;
     if (!p) return;
     picked = [{ lat: p.lat, lon: p.lon }];
-    if (!$('input[name=name]').value && p.name) $('input[name=name]').value = p.name;
+    if (p.name) suggestName(p.name);
     closeCard(); redraw(); autoPlan();
   });
   setLayer('cafe', !!layers.cafe);   // draw the buttons as remembered
@@ -725,7 +738,7 @@
       body: JSON.stringify({
         mode: m, sport: val('sport'), unpaved: Number(unp.value), points: m === 'loop' ? pts.slice(0, 1) : pts,
         km: Number(km.value), seed: seed, reverse: reversed, heading: m === 'loop' && val('dir') !== '' ? Number(val('dir')) : null,
-        name: $('input[name=name]').value, net: currentNet() || undefined,
+        name: m === 'target' ? byId('routename').value.trim() : typedName(), net: currentNet() || undefined,
         refs: picked.map(function (p) { return p.ref; }).filter(Boolean),
         stops: m === 'target' ? [] : stops.map(function (s) { return { lat: s.lat, lon: s.lon, name: s.name, kind: s.kind, id: s.id }; }),
       }),
@@ -735,6 +748,7 @@
       if (res.id) { location.href = '/routes/' + res.id; return; }
       if (res.preview) {
         preview = { token: res.preview, name: res.name };
+        if (!typedName()) byId('routename').value = res.name;
         resultLayer.clearLayers();
         var line = L.polyline(res.line, { color: '#000', weight: 9, opacity: 0.9 }).addTo(resultLayer);
         L.polyline(res.line, { color: accent, weight: 5 }).addTo(resultLayer);

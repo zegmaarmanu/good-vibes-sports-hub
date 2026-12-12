@@ -299,6 +299,8 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
 
       <!-- Under the thumb: what you change all the time, the result and the two buttons. -->
       <div class="plan-sheet">
+        <!-- The planned route's name, filled in for you: tap it (or the pencil) to change it. -->
+        <label class="routename" id="routenamewrap" hidden title="Tik om de naam aan te passen"><input id="routename" maxlength="120" aria-label="Naam van de route (tik om aan te passen)" enterkeyhint="done" autocomplete="off"><svg class="pencil" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg></label>
         <fieldset class="modes">
           <legend class="sr">Wat wil je plannen?</legend>
           ${mode('loop', 'Rondrit', true)}${mode('nodes', 'Knooppunten', false)}${mode('point', 'Naar punt', false)}${mode('target', 'Doel', false)}
@@ -349,7 +351,6 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
         <p class="small muted" id="surfaceHint">Hoeveel van de route over grind, aarde of bospaden mag lopen. De planner zoekt de route die er het dichtst bij komt; de balk toont wat ze haalt.</p>
         <label data-for="nodes">Knooppunten na elkaar <span class="muted small">(of tik ze aan op de kaart)</span>
           <input name="refs" placeholder="bv. 12 34 56 12" autocomplete="off" inputmode="numeric"></label>
-        <label>Naam (optioneel)<input name="name" maxlength="120" placeholder="Wordt automatisch ingevuld"></label>
         <p class="muted small credits">Routes: eigen knooppuntennetwerk en openrouteservice. Kaart, knooppunten en adressen: OpenStreetMap.</p>
       </div>
     </div>
