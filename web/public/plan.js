@@ -27,7 +27,8 @@
   }).addTo(map);
 
   var here = null, hereMarker = null;
-  var picked = [];          // [{lat, lon, ref?}]
+  var picked = [];          // after the start: destinations, junctions or the target [{lat, lon, ref?}]
+  var startPt = null;       // "Ander vertrekpunt": { lat, lon, name?, ref? }; "Mijn locatie" uses here
   var nodes = [];           // junctions of the current network in view
   // Official links between the junctions: own pane below the route and the junctions.
   map.createPane('network').style.zIndex = 350;
@@ -45,11 +46,13 @@
   var mode = function () { return val('mode'); };
   var loopType = function () { return val('loopType'); };
   // Junction network shown on the map: in "Knooppunten", and in "Rondrit" over junctions.
+  var netShown = '';        // junction network switched on as a map layer ('rcn', 'rwn' or '')
+  try { netShown = localStorage.getItem('gvs-netlayer') || ''; } catch (e) { netShown = ''; }
   var currentNet = function () {
     var m = mode();
     if (m === 'nodes') return val('net');
     if (m === 'loop' && loopType() !== 'road') return loopType();
-    return null;
+    return netShown || null;
   };
   var fromHere = function () { return val('from') === 'here'; };
   // Ordinary roads need openrouteservice; junction routes run on the own network copy.
@@ -69,6 +72,23 @@
     return m;
   }
 
+  var PIN = {
+    start: '<path d="M9 6.5v11l9-5.5z" fill="currentColor"/>',
+    end: '<path d="M5 21V3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M6 4h13v9H6z" fill="#fff" stroke="currentColor" stroke-width="1.6"/>'
+      + '<path d="M6 4h3.3v3H6zM12.5 4h3.3v3h-3.3zM9.3 7h3.2v3H9.3zM15.8 7H19v3h-3.2zM6 10h3.3v3H6zM12.5 10h3.3v3h-3.3z" fill="currentColor"/>',
+    loop: '<path d="M19 12a7 7 0 1 1-2.05-4.95" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M19.5 3.5v5h-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
+  };
+  var PIN_TITLE = { start: 'Start', end: 'Eindpunt', loop: 'Start en einde (rondrit)' };
+  function pin(p, kind, ref) {
+    var m = L.marker([p.lat, p.lon], {
+      icon: L.divIcon({ className: 'mk mk-' + kind, iconSize: [34, 34], iconAnchor: [17, 17],
+        html: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">' + PIN[kind] + '</svg>' }),
+      interactive: false, keyboard: false, zIndexOffset: 1000, title: PIN_TITLE[kind],
+    });
+    if (ref) m.bindTooltip(ref, { permanent: true, direction: 'top', offset: [0, -16], className: 'pin' });
+    return m;
+  }
+
   // --- the plan shown on the map ---
   function showActions() {
     var m = mode(), go = byId('plango');
@@ -81,6 +101,7 @@
     byId('routenamewrap').hidden = !preview && !target;
     byId('routename').placeholder = m === 'target' ? 'Naam van je doel' : 'Naam van de route';
     root.classList.toggle('has-plan', !!preview);
+    showStart();
     // Undo the last tap: for routes built from taps.
     byId('planundo').hidden = !((m === 'nodes' || m === 'point') && picked.length);
     var rev = byId('planrev');
@@ -115,11 +136,13 @@
   // Picks on the map. A shown plan stays until the new one replaces it (see autoPlan).
   function redraw() {
     pickLayer.clearLayers();
-    var line = [];
-    if (fromHere() && here) line.push([here.lat, here.lon]);
-    picked.forEach(function (p, i) {
+    // Start and end have their own icon; a round trip has one loop icon, start and end in one.
+    var line = [], m = mode(), s = m === 'target' ? null : start();
+    if (s) { line.push([s.lat, s.lon]); pin(s, m === 'loop' ? 'loop' : 'start', s.ref).addTo(pickLayer); }
+    if (m !== 'loop') picked.forEach(function (p, i) {
       line.push([p.lat, p.lon]);
-      dot(p, i === picked.length - 1 ? accent : '#fff', p.ref || String(i + 1)).addTo(pickLayer);
+      if (i === picked.length - 1) pin(p, 'end', p.ref).addTo(pickLayer);
+      else dot(p, '#fff', p.ref || String(i + 1)).addTo(pickLayer);
     });
     if (line.length > 1 && mode() !== 'loop') L.polyline(line, { color: '#000', weight: 3, dashArray: '6 8' }).addTo(pickLayer);
     drawDirection();
@@ -127,7 +150,7 @@
     searchFor();
     // The list of taps with "Wissen": only where you tap several points. The start has its own control.
     byId('plansum').hidden = !((mode() === 'nodes' || mode() === 'point') && picked.length);
-    var n = picked.length, s = start();
+    var n = picked.length;
     byId('plansummary').textContent =
       mode() === 'loop' ? (s ? 'Vertrek: ' + (s.ref ? 'knooppunt ' + s.ref : s === here ? 'jouw locatie' : 'gekozen punt') : 'Kies een vertrekpunt.')
         : mode() === 'nodes' ? (n ? 'Knooppunten: ' + picked.map(function (p) { return p.ref; }).join(' › ') : 'Nog geen knooppunten gekozen.')
@@ -138,10 +161,9 @@
   // The search on the map: only where it does something, and it says what it is for.
   function searchFor() {
     var m = mode(), form = byId('plansearch'), what = ownPending ? 'Zoek het adres van je stop'
-      : m === 'target' ? 'Zoek je doel'
-        : m === 'nodes' ? 'Zoek een plaats'
-          : m === 'point' ? (fromHere() || picked.length ? 'Zoek je bestemming' : 'Zoek je vertrekpunt')
-            : fromHere() ? '' : 'Zoek je vertrekpunt';
+      : needStart() ? 'Zoek je vertrekpunt'
+        : m === 'target' ? 'Zoek je doel'
+          : 'Zoek een adres of plek';
     form.hidden = !what;
     if (!what) byId('planresults').hidden = true;
     form.q.placeholder = what;
@@ -158,7 +180,27 @@
     L.polyline([[s.lat, s.lon], end], { color: '#000', weight: 2, dashArray: '4 8', opacity: 0.8, interactive: false }).addTo(pickLayer);
   }
 
-  function start() { return fromHere() && here ? here : picked[0]; }
+  function start() { return fromHere() ? here : startPt; }
+  // Step 1 is the start: until it is known, the map and the search pick it and the rest waits.
+  function needStart() { return mode() !== 'target' && !fromHere() && !startPt; }
+  function hasStart() { return mode() === 'target' || !!start(); }
+  function showStart() {
+    var st = byId('startstatus'), s = start();
+    root.classList.toggle('nostart', !hasStart());
+    byId('startchange').hidden = fromHere() || !startPt;
+    st.textContent = mode() === 'target' ? ''
+      : fromHere() ? (here ? 'Start: jouw locatie' : 'Je locatie zoeken…')
+        : s ? 'Start: ' + (s.name || (s.ref ? 'knooppunt ' + s.ref : 'gekozen punt'))
+          : 'Tik je vertrekpunt aan op de kaart of zoek het bovenaan.';
+  }
+  function setStart(p) {
+    startPt = { lat: p.lat, lon: p.lon, name: p.name || '', ref: p.ref };
+    setVal('from', 'pick');
+    if (mode() === 'target') { setMode('point'); return; }
+    hint(HINTS[mode()]);
+    redraw(); showActions(); autoPlan();
+  }
+  function setMode(m) { setVal('mode', m); showMode(); }
 
   function showMode() {
     var m = mode();
@@ -173,7 +215,6 @@
     if (m === 'nodes' && picked.some(function (p) { return !p.ref; })) picked = [];
     // A target needs no start; junctions start at the first one you tap, unless you start from here.
     byId('fromField').hidden = m === 'target';
-    byId('fromPickLabel').textContent = m === 'nodes' ? 'Vanaf 1e knooppunt' : 'Ander vertrekpunt';
     // Sport only matters where the profile is not set by the network.
     byId('sportField').hidden = m === 'target' || (m === 'loop' && loopType() !== 'road') || m === 'nodes';
     byId('surfaceField').hidden = m === 'target';
@@ -223,12 +264,12 @@
       if (hereMarker) hereMarker.remove();
       hereMarker = L.circleMarker([here.lat, here.lon], { radius: 7, color: '#fff', weight: 3, fillColor: '#000', fillOpacity: 1 })
         .bindTooltip('Jij').addTo(map);
-      if (!picked.length) map.setView([here.lat, here.lon], 13);
-      redraw();
+      if (fromHere()) map.setView([here.lat, here.lon], Math.max(map.getZoom(), 13));
+      redraw(); showActions();
       autoPlan();
     }, function () {
       // No location: start from a point instead, and say so.
-      setVal('from', 'pick'); redraw();
+      setVal('from', 'pick'); redraw(); showActions();
       hint('Je locatie is niet beschikbaar. Zoek je vertrekpunt of tik het aan op de kaart.');
     }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
   }
@@ -275,8 +316,10 @@
         : { radius: labels ? 12 : 7, color: '#000', weight: 1.5, fillColor: '#9a9a9a', fillOpacity: 0.7, pane: 'dots', renderer: dotRenderer });
       if (on || labels) m.bindTooltip(n.ref, { permanent: true, direction: 'center', className: on ? 'node' : 'node dim' });
       m.on('click', function () {
-        var p = { lat: n.lat, lon: n.lon, ref: n.ref };
-        if (mode() === 'loop') { picked = [p]; setVal('from', 'pick'); } else picked.push(p);
+        var p = { lat: n.lat, lon: n.lon, ref: n.ref, name: 'Knooppunt ' + n.ref };
+        if (needStart() || mode() === 'loop') { setStart(p); return; }
+        if (mode() !== 'nodes') { openCard({ lat: n.lat, lon: n.lon, ref: n.ref, kind: 'node', name: 'Knooppunt ' + n.ref }); return; }
+        picked.push(p);
         syncRefs(); redraw(); autoPlan();
       }).addTo(nodeLayer);
     });
@@ -326,11 +369,12 @@
     var m = mode();
     if (takeOwnTap(e)) return;                      // "Eigen stop": this tap marks the stop
     if (!byId('poicard').hidden) { closeCard(); return; }   // a tap beside an open card only closes it
-    if (m === 'nodes') return;                      // junctions are picked by tapping them
     var p = { lat: e.latlng.lat, lon: e.latlng.lng };
+    if (needStart()) { setStart(p); nameStart(p); return; }   // step 1: the tap is the start
+    if (m === 'nodes') return;                      // junctions are picked by tapping them
     byId('plansearch').q.value = '';                 // a tapped point replaces a searched one
     byId('planresults').hidden = true;
-    if (m === 'loop') { picked = [p]; setVal('from', 'pick'); }
+    if (m === 'loop') { setStart(p); nameStart(p); return; }
     else if (m === 'target') picked = [p];
     else picked.push(p);
     redraw(); autoPlan();
@@ -353,20 +397,43 @@
       openCard({ lat: r.lat, lon: r.lon, kind: 'own', name: short(r.name).slice(0, 60), fresh: true });
       return;
     }
-    sform.q.value = short(r.name);
-    var p = { lat: r.lat, lon: r.lon };
-    var m = mode();
-    if (m === 'nodes') return;                      // just show the place; junctions are tapped
-    if (m === 'loop') { picked = [p]; setVal('from', 'pick'); }
-    else if (m === 'target') picked = [p];
-    else picked.push(p);
-    if (m === 'target') suggestName(short(r.name));
-    redraw(); autoPlan();
+    sform.q.value = '';
+    var p = { lat: r.lat, lon: r.lon, name: short(r.name).slice(0, 60) };
+    if (needStart()) { setStart(p); return; }
+    // Otherwise show the place with what you can do with it: start, end or stop.
+    openCard({ lat: r.lat, lon: r.lon, kind: 'place', name: p.name });
+  }
+  // What a found place or a card can be: the start, the end (or the target) or a stop.
+  function act(what, p) {
+    var m = mode(), q = { lat: p.lat, lon: p.lon, name: p.name || '', ref: p.ref };
+    closeCard(); results.hidden = true; sugList = []; sform.q.value = '';
+    if (what === 'start') { setStart(q); return; }
+    if (what === 'end') {
+      if (m === 'target') { picked = [q]; if (q.name) suggestName(q.name); redraw(); showActions(); autoPlan(); return; }
+      if (m === 'nodes' && q.ref) { picked.push(q); syncRefs(); redraw(); autoPlan(); return; }
+      if (m !== 'point') { setMode('point'); picked = []; }
+      picked.push(q);
+      redraw(); showActions(); autoPlan(); return;
+    }
+    if (what === 'stop') {
+      if (stopIndex(p) >= 0 || stops.length >= MAX_STOPS) return;
+      var s = { lat: p.lat, lon: p.lon, name: (p.name || 'Tussenstop').slice(0, 60), kind: KIND_STOP[p.kind] ? p.kind : 'own' };
+      if (p.id) s.id = p.id;
+      stops.push(s); stopsChanged();
+    }
+  }
+  // A start tapped on the map gets its address as name, for the line "Start: …".
+  function nameStart(p) {
+    fetch('/plannen/adres?' + new URLSearchParams({ lat: p.lat, lon: p.lon }), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); }).then(function (res) {
+        if (res && res.name && startPt && startPt.lat === p.lat && startPt.lon === p.lon && !startPt.name) { startPt.name = res.name; showStart(); }
+      }).catch(function () {});
   }
   function showList(list, empty) {
     results.innerHTML = '';
     sugAt = -1;
     if (!list.length) { results.hidden = !empty; if (empty) { results.innerHTML = '<li class="muted"></li>'; results.firstChild.textContent = empty; } return; }
+    var acts = needStart() || ownPending ? [] : mode() === 'target' ? [['end', 'Als doel']] : [['start', 'Start'], ['end', 'Eindpunt'], ['stop', 'Tussenstop']];
     list.forEach(function (r, i) {
       var li = document.createElement('li');
       var a = document.createElement('button');
@@ -375,12 +442,26 @@
       // Keep the focus in the box on press, or its blur would close the list before the click.
       a.addEventListener('mousedown', function (e) { e.preventDefault(); });
       a.addEventListener('click', function () { choose(r); });
-      li.appendChild(a); results.appendChild(li);
+      li.appendChild(a);
+      // Straight from the list: use it as start, end or stop.
+      if (acts.length) {
+        var row = document.createElement('div'); row.className = 'sugacts';
+        acts.forEach(function (x) {
+          var b = document.createElement('button');
+          b.type = 'button'; b.className = 'small'; b.textContent = x[1]; b.tabIndex = -1;
+          b.disabled = x[0] === 'stop' && stops.length >= MAX_STOPS;
+          b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+          b.addEventListener('click', function () { act(x[0], { lat: r.lat, lon: r.lon, name: short(r.name).slice(0, 60), kind: 'place' }); });
+          row.appendChild(b);
+        });
+        li.appendChild(row);
+      }
+      results.appendChild(li);
     });
     results.hidden = false;
   }
   function mark(i) {
-    var items = results.querySelectorAll('button');
+    var items = results.querySelectorAll('button[role=option]');
     if (!items.length) return;
     sugAt = (i + items.length) % items.length;
     items.forEach(function (b, j) { b.classList.toggle('on', j === sugAt); });
@@ -446,11 +527,16 @@
     if (n === 'unpaved' || n === 'dir') { redraw(); autoPlan(); return; }
     if (n === 'from') {
       // From here: a round trip forgets the tapped start. Elsewhere: the search on the map asks for it.
-      if (fromHere()) { if (mode() === 'loop') picked = []; locate(); }
-      else if (mode() === 'loop' && !picked.length) hint('Zoek je vertrekpunt of tik het aan op de kaart.');
-      redraw(); autoPlan(); return;
+      if (fromHere()) locate();
+      else if (!startPt) { hint('Tik je vertrekpunt aan op de kaart of zoek het bovenaan.'); sform.q.focus(); }
+      redraw(); showActions(); autoPlan(); return;
     }
     if (n === 'refs') refsTyped();
+  });
+  byId('startchange').addEventListener('click', function () {
+    startPt = null; if (preview) dropPreview();
+    hint('Tik je vertrekpunt aan op de kaart of zoek het bovenaan.');
+    redraw(); showActions(); sform.q.focus();
   });
   byId('planclear').addEventListener('click', function () { picked = []; syncRefs(); redraw(); autoPlan(); });
   byId('planundo').addEventListener('click', function () { picked.pop(); syncRefs(); redraw(); showActions(); autoPlan(); });
@@ -488,6 +574,8 @@
   // this device. A tapped place opens a card; "Tussenstop" makes the route pass it. "Eigen stop":
   // tap any spot and give it a name. Chosen stops stay on the map (white) with the layer off.
   var KIND = { cafe: 'Café', coffee: 'Koffie', food: 'Eten', own: 'Eigen stop' };
+  var KIND_STOP = KIND;       // what the server keeps as a stop; a found address or a junction is "own"
+  var KIND_LABEL = { place: 'Adres', node: 'Knooppunt' };
   var TYPE = { pub: 'café', bar: 'bar', biergarten: 'biertuin', cafe: 'koffiebar of tearoom', restaurant: 'restaurant', fast_food: 'frituur of snack', ice_cream: 'ijs' };
   var SHAPE = {
     cafe: 'M5 6h10v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM15 9h2.5a2.5 2.5 0 0 1 0 5H15M5 9.5h10',
@@ -578,7 +666,7 @@
     layers[kind] = on;
     try { localStorage.setItem('gvs-layers', JSON.stringify(layers)); } catch (e) { /* private mode: not remembered */ }
     root.querySelectorAll('[data-layer]').forEach(function (b) { b.setAttribute('aria-pressed', layers[b.dataset.layer] ? 'true' : 'false'); });
-    byId('layerbtn').classList.toggle('on', anyLayer());
+    byId('layerbtn').classList.toggle('on', anyLayer() || !!netShown);
     if (on && map.getZoom() < POI_ZOOM) map.setZoom(POI_ZOOM); else loadPois();
   }
   byId('layerbtn').addEventListener('click', function () {
@@ -587,6 +675,18 @@
   });
   root.querySelectorAll('[data-layer]').forEach(function (b) {
     b.addEventListener('click', function () { setLayer(b.dataset.layer, !layers[b.dataset.layer]); });
+  });
+  // Junction networks as a map layer, in every mode (one at a time). Tap a junction for its card.
+  function setNetLayer(net, byUser) {
+    netShown = net;
+    try { localStorage.setItem('gvs-netlayer', net); } catch (e) { /* not remembered */ }
+    root.querySelectorAll('[data-net]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.net === netShown ? 'true' : 'false'); });
+    byId('layerbtn').classList.toggle('on', anyLayer() || !!netShown);
+    if (currentNet()) { if (byUser && map.getZoom() < 12) map.setZoom(12); else loadNodes(); }
+    else { nodeLayer.clearLayers(); netLayer.clearLayers(); netKey = ''; nodes = []; }
+  }
+  root.querySelectorAll('[data-net]').forEach(function (b) {
+    b.addEventListener('click', function () { setNetLayer(netShown === b.dataset.net ? '' : b.dataset.net, true); });
   });
   // "Eigen stop": tap the spot on the map, or search its address in the box at the top.
   byId('ownstop').addEventListener('click', function () {
@@ -621,8 +721,8 @@
   function openCard(p) {
     cardFor = p;
     var i = stopIndex(p), own = p.kind === 'own', fresh = !!p.fresh, input = byId('poiname');
-    byId('poikind').textContent = own ? 'Eigen stop' : (TYPE[p.type] || KIND[p.kind]);
-    input.value = i >= 0 ? stops[i].name : (p.name || (own ? '' : KIND[p.kind]));
+    byId('poikind').textContent = own ? 'Eigen stop' : (TYPE[p.type] || KIND[p.kind] || KIND_LABEL[p.kind] || 'Plek');
+    input.value = i >= 0 ? stops[i].name : (p.name || (own ? '' : KIND[p.kind] || ''));
     input.placeholder = own ? 'Eigen stop' : 'Zonder naam';
     input.dataset.typed = '';
     var info = [];
@@ -630,15 +730,18 @@
     if (p.plain) info.push('Gewoon café, geen keten');
     if (p.food) info.push('Ook eten');
     if (p.hours) info.push('Open: ' + p.hours);
-    if (!own) info.push('Volgens OpenStreetMap');
+    if (KIND[p.kind] && !own) info.push('Volgens OpenStreetMap');
     byId('poiinfo').textContent = info.join(' · ');
-    var btn = byId('poistop'), target = mode() === 'target';
+    var btn = byId('poistop'), target = mode() === 'target', s = start();
     btn.hidden = target;
     btn.setAttribute('aria-pressed', i >= 0 ? 'true' : 'false');
-    btn.textContent = i >= 0 ? 'Geen tussenstop' : fresh ? 'Stop toevoegen' : 'Tussenstop';
+    btn.textContent = i >= 0 ? 'Geen tussenstop' : 'Tussenstop';
     btn.disabled = i < 0 && stops.length >= MAX_STOPS;
     if (btn.disabled) byId('poiinfo').textContent = 'Hooguit ' + MAX_STOPS + ' tussenstops.';
-    byId('poitarget').hidden = !target;
+    var isStart = !!s && Math.abs(s.lat - p.lat) < 1e-6 && Math.abs(s.lon - p.lon) < 1e-6;
+    var sb = byId('poistart');
+    sb.hidden = target; sb.setAttribute('aria-pressed', isStart ? 'true' : 'false');
+    byId('poiend').textContent = target ? 'Als doel' : 'Eindpunt';
     byId('poicard').hidden = false;
     // A tapped spot without a name: ask for the address and use it, unless you typed already.
     if (own && !input.value) {
@@ -667,12 +770,11 @@
     if (!p) return;
     var i = stopIndex(p);
     if (i >= 0) { stops.splice(i, 1); stopsChanged(); return; }
-    if (stops.length >= MAX_STOPS) return;
-    var s = { lat: p.lat, lon: p.lon, name: cardName(), kind: p.kind };
-    if (p.id) s.id = p.id;
-    stops.push(s);
-    stopsChanged();
+    act('stop', withName(p));
   });
+  function withName(p) { var q = {}; for (var k in p) q[k] = p[k]; q.name = cardName(); return q; }
+  byId('poistart').addEventListener('click', function () { if (cardFor) act('start', withName(cardFor)); });
+  byId('poiend').addEventListener('click', function () { if (cardFor) act('end', withName(cardFor)); });
   var nameInput = byId('poiname');
   // One tap selects the whole name, so typing replaces it at once.
   nameInput.addEventListener('focus', function () { var el = this; setTimeout(function () { el.select(); }, 0); });
@@ -689,23 +791,16 @@
     if (i >= 0) { stops[i].name = cardName(); this.value = stops[i].name; drawStops(); autoPlan(); this.blur(); }
     else byId('poistop').click();
   });
-  // In "Doel": a place can be the target itself.
-  byId('poitarget').addEventListener('click', function () {
-    var p = cardFor;
-    if (!p) return;
-    picked = [{ lat: p.lat, lon: p.lon }];
-    if (p.name) suggestName(p.name);
-    closeCard(); redraw(); autoPlan();
-  });
   setLayer('cafe', !!layers.cafe);   // draw the buttons as remembered
+  setNetLayer(netShown);
 
   // --- planning ---
   var seed = 0, autoTimer = null, reqNo = 0, reversed = false;
 
   function points() {
-    var pts = [];
-    if (fromHere() && here && mode() !== 'target') pts.push([here.lat, here.lon]);
-    picked.forEach(function (p) { pts.push([p.lat, p.lon]); });
+    var pts = [], m = mode(), s = m === 'target' ? null : start();
+    if (s) pts.push([s.lat, s.lon]);
+    if (m !== 'loop') picked.forEach(function (p) { pts.push([p.lat, p.lon]); });
     return pts;
   }
   // Replan by itself as soon as there is enough to plan with.
@@ -739,7 +834,7 @@
         mode: m, sport: val('sport'), unpaved: Number(unp.value), points: m === 'loop' ? pts.slice(0, 1) : pts,
         km: Number(km.value), seed: seed, reverse: reversed, heading: m === 'loop' && val('dir') !== '' ? Number(val('dir')) : null,
         name: m === 'target' ? byId('routename').value.trim() : typedName(), net: currentNet() || undefined,
-        refs: picked.map(function (p) { return p.ref; }).filter(Boolean),
+        refs: (m === 'nodes' && start() && start().ref ? [start()].concat(picked) : picked).map(function (p) { return p.ref; }).filter(Boolean),
         stops: m === 'target' ? [] : stops.map(function (s) { return { lat: s.lat, lon: s.lon, name: s.name, kind: s.kind, id: s.id }; }),
       }),
     }).then(function (r) { return r.json(); }).then(function (res) {
@@ -845,6 +940,18 @@
     clearTimeout(autoTimer);
     plan();
   });
+
+  // Desktop: the map over the whole window, to look at the route; Esc or the button goes back.
+  function bigMap(on) {
+    root.classList.toggle('bigmap', on);
+    var b = byId('bigmapbtn');
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.setAttribute('aria-label', on ? 'Kaart kleiner' : 'Kaart groot');
+    b.title = on ? 'Kaart kleiner (Esc)' : 'Kaart groot';
+    setTimeout(function () { map.invalidateSize(); if (routeLine) map.fitBounds(L.latLngBounds(routeLine), { padding: [40, 40] }); }, 50);
+  }
+  byId('bigmapbtn').addEventListener('click', function () { bigMap(!root.classList.contains('bigmap')); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && root.classList.contains('bigmap')) bigMap(false); });
 
   showMode();
   if (fromHere()) locate();

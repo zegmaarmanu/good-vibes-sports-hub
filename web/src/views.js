@@ -49,6 +49,8 @@ const POI_ICONS = {
   own: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5 21V4M5 4h12l-3 4 3 4H5"/></svg>',
 };
 
+const NET_ICON = '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="6" cy="6" r="3" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="18" cy="18" r="3" fill="none" stroke="currentColor" stroke-width="2.2"/><path fill="none" stroke="currentColor" stroke-width="2.2" d="M8.5 8.5l7 7"/></svg>';
+const BIG_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
 const ICONS = {
   home: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/>',
   rides: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M2 13h4l3-7 5 13 3-6h5"/>',
@@ -285,7 +287,10 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
           <div class="layerpanel" id="layerpanel" hidden role="group" aria-label="Plekken op de kaart">
             ${Object.entries(STOP_KINDS).filter(([k]) => k !== 'own').map(([k, v]) => html`<button type="button" class="small" data-layer="${k}" aria-pressed="false">${raw(POI_ICONS[k])}<span>${v}</span></button>`)}
             <button type="button" class="small" id="ownstop">${raw(POI_ICONS.own)}<span>Eigen stop</span></button>
+            <button type="button" class="small" data-net="rcn" aria-pressed="false">${raw(NET_ICON)}<span>Fietsknooppunten</span></button>
+            <button type="button" class="small" data-net="rwn" aria-pressed="false">${raw(NET_ICON)}<span>Wandelknooppunten</span></button>
           </div>
+          <button type="button" class="small icon desktop-only" id="bigmapbtn" aria-pressed="false" aria-label="Kaart groot" title="Kaart groot">${raw(BIG_ICON)}</button>
           <button type="button" class="small icon" id="layerbtn" aria-expanded="false" aria-controls="layerpanel" aria-label="Plekken op de kaart" title="Plekken op de kaart">${raw(ICONS.layers)}</button>
         </div>
         <!-- A tapped place: what it is, and make it a stop. -->
@@ -293,7 +298,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
           <div class="poihead"><span class="poikind" id="poikind"></span><button type="button" class="linkbtn" id="poiclose" aria-label="Sluiten">✕</button></div>
           <label class="poinamewrap" title="Tik om de naam aan te passen"><input id="poiname" class="poiname" maxlength="60" aria-label="Naam van de stop (tik om aan te passen)" enterkeyhint="done" autocomplete="off"><svg class="pencil" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg></label>
           <span class="small muted" id="poiinfo"></span>
-          <div class="poiactions"><button type="button" class="small" id="poistop" aria-pressed="false">Tussenstop</button><button type="button" class="small" id="poitarget" hidden>Als doel</button></div>
+          <div class="poiactions"><button type="button" class="small" id="poistart" aria-pressed="false">Start</button><button type="button" class="small" id="poiend">Eindpunt</button><button type="button" class="small" id="poistop" aria-pressed="false">Tussenstop</button></div>
         </div>
       </div>
 
@@ -301,14 +306,17 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
       <div class="plan-sheet">
         <!-- The planned route's name, filled in for you: tap it (or the pencil) to change it. -->
         <label class="routename" id="routenamewrap" hidden title="Tik om de naam aan te passen"><input id="routename" maxlength="120" aria-label="Naam van de route (tik om aan te passen)" enterkeyhint="done" autocomplete="off"><svg class="pencil" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg></label>
+        <!-- Step 1: where the route starts. Until it is known, the rest waits (greyed out). -->
+        <div class="startstep" id="fromField">
+          <fieldset class="seg from"><legend class="sr">Vertrek</legend>
+            <div><label><input type="radio" name="from" value="here" checked><span>Vanaf mijn locatie</span></label>
+              <label><input type="radio" name="from" value="pick"><span>Ander vertrekpunt</span></label></div>
+          </fieldset>
+          <p class="startline"><span id="startstatus" aria-live="polite"></span> <button type="button" class="linkbtn" id="startchange" hidden>Wijzig</button></p>
+        </div>
         <fieldset class="modes">
           <legend class="sr">Wat wil je plannen?</legend>
           ${mode('loop', 'Rondrit', true)}${mode('nodes', 'Knooppunten', false)}${mode('point', 'Naar punt', false)}${mode('target', 'Doel', false)}
-        </fieldset>
-        <!-- Where the route starts: from here, or a point you search or tap (then the search shows up on the map). -->
-        <fieldset class="seg from" id="fromField"><legend class="sr">Vertrek</legend>
-          <div><label><input type="radio" name="from" value="here" checked><span>Vanaf mijn locatie</span></label>
-            <label><input type="radio" name="from" value="pick"><span id="fromPickLabel">Ander vertrekpunt</span></label></div>
         </fieldset>
         <div data-for="loop" class="loopctl">
           <label class="slider"><span class="sliderhead">Lengte <output id="kmOut" for="km">30 km</output></span>

@@ -225,6 +225,21 @@ html .leaflet-bar a, html .leaflet-touch .leaflet-bar a { width: 44px; height: 4
 .plansum { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .planner.busy #planresstats, .planner.busy .leaflet-overlay-pane { opacity: .55; transition: opacity .2s; }
 
+/* Start, end and round trip on the planner map: their own icon, above everything else. */
+.leaflet-marker-icon.mk { display: flex; align-items: center; justify-content: center; border: 2px solid #000; border-radius: 50%; color: #000; box-shadow: 2px 2px 0 #000; }
+.leaflet-marker-icon.mk-start, .leaflet-marker-icon.mk-loop { background: var(--accent); }
+.leaflet-marker-icon.mk-end { background: #fff; border-radius: 8px; }
+/* Step 1, the start: until it is known the rest of the sheet waits. */
+.startstep { display: flex; flex-direction: column; gap: 6px; }
+.startline { margin: 0; font-weight: 700; display: flex; align-items: baseline; gap: 10px; }
+.startline:has(#startstatus:empty) { display: none; }
+.planner.nostart .plan-sheet > :not(.startstep):not(.routename) { opacity: .35; pointer-events: none; }
+.planner.nostart .startline { color: var(--accent-ink); }
+/* Search results: the place, and what it can be. */
+ul.results .sugacts { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+ul.results .sugacts button { min-height: 36px; padding: 2px 10px; font-size: 14px; box-shadow: 2px 2px 0 var(--ink); }
+.poiactions button[hidden] { display: none; }
+
 /* Places on the planner map: the layers button bottom right, its panel above it, markers in the
    shape of what they are (cup, mug, fork and knife, flag), a card for the tapped place, and the
    chosen stops as chips under the result. Chosen = white, like every other choice. */
@@ -255,7 +270,7 @@ html .leaflet-bar a, html .leaflet-touch .leaflet-bar a { width: 44px; height: 4
 .poicard input.poiname:focus { border-color: var(--ink); background: var(--paper); outline: none; }
 .poicard input.poiname::placeholder { color: var(--muted); font-weight: 600; }
 .poiactions { display: flex; gap: 8px; margin-top: 6px; }
-.poiactions button { flex: 1; }
+.poiactions button { flex: 1; min-width: 0; padding: 0 6px; font-size: 14px; }
 ul.stopchips { list-style: none; margin: 0; padding: 0 3px 3px 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 ul.stopchips[hidden] { display: none; }
 .stopchips .chip { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; background: var(--on); color: var(--on-ink); box-shadow: none; max-width: 70vw; }
@@ -284,7 +299,13 @@ ol.stoplist li { padding: 4px 0; }
 @media (min-width: 720px) {
   .planner { display: grid; grid-template-columns: minmax(0, 1fr) 380px; grid-template-rows: auto 1fr; column-gap: 24px; row-gap: 20px; align-items: start; }
   .plan-map { grid-column: 1; grid-row: 1 / span 2; position: sticky; top: 12px; }
-  .plan-map .map { height: calc(100vh - 200px); min-height: 420px; border: 2px solid var(--ink); border-radius: 10px; }
+  .plan-map .map { height: calc(100vh - 190px); min-height: 480px; border: 2px solid var(--ink); border-radius: 10px; }
+  /* The planner uses the whole width of the window, not the page column: room for a big map. */
+  .planner { width: calc(100vw - 64px); margin-left: calc(50% - 50vw + 32px); grid-template-columns: minmax(0, 1fr) 400px; }
+  .planner.bigmap .plan-map { position: fixed; inset: 0; z-index: 3000; top: 0; }
+  .planner.bigmap .plan-map .map { height: 100vh; border: 0; border-radius: 0; }
+  #bigmapbtn { background: var(--paper); box-shadow: 3px 3px 0 var(--ink); }
+  .planner.bigmap #bigmapbtn { background: var(--on); color: var(--on-ink); box-shadow: none; }
   .plan-sheet { grid-column: 2; grid-row: 1; }
   .plan-options { grid-column: 2; grid-row: 2; border-top: 2px solid var(--ink); padding-top: 16px; }
   #planopts, #planoptsdone { display: none; }
