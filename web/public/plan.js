@@ -124,8 +124,8 @@
 
   // The search on the map: only where it does something, and it says what it is for.
   function searchFor() {
-    var m = mode(), form = byId('plansearch'), what =
-      m === 'target' ? 'Zoek je doel'
+    var m = mode(), form = byId('plansearch'), what = ownPending ? 'Zoek het adres van je stop'
+      : m === 'target' ? 'Zoek je doel'
         : m === 'nodes' ? 'Zoek een plaats'
           : m === 'point' ? (fromHere() || picked.length ? 'Zoek je bestemming' : 'Zoek je vertrekpunt')
             : fromHere() ? '' : 'Zoek je vertrekpunt';
@@ -324,41 +324,98 @@
   });
 
   // --- address search ---
-  var results = byId('planresults');
+  // While typing: suggestions (Photon). "Zoek" or Enter without a highlighted suggestion: the
+  // full search (Nominatim). With "Eigen stop" on, the chosen address becomes the stop.
+  var results = byId('planresults'), sform = byId('plansearch');
+  var sugTimer = null, sugReq = 0, sugList = [], sugAt = -1;
+  function short(name) { return name.split(',').slice(0, 2).join(',').trim(); }
   function choose(r) {
-    results.hidden = true;
-    byId('plansearch').q.value = r.name.split(',').slice(0, 2).join(',').trim();
-    byId('plansearch').q.blur();
-    map.setView([r.lat, r.lon], 14);
+    clearTimeout(sugTimer); sugReq++;
+    results.hidden = true; sugList = []; sugAt = -1;
+    sform.q.blur();
+    map.setView([r.lat, r.lon], Math.max(map.getZoom(), 15));
+    if (ownPending) {
+      sform.q.value = '';
+      stopOwnPending();
+      openCard({ lat: r.lat, lon: r.lon, kind: 'own', name: short(r.name).slice(0, 60), fresh: true });
+      return;
+    }
+    sform.q.value = short(r.name);
     var p = { lat: r.lat, lon: r.lon };
     var m = mode();
     if (m === 'nodes') return;                      // just show the place; junctions are tapped
     if (m === 'loop') { picked = [p]; setVal('from', 'pick'); }
     else if (m === 'target') picked = [p];
     else picked.push(p);
-    if (m === 'target' && !$('input[name=name]').value) $('input[name=name]').value = r.name.split(',').slice(0, 2).join(',').trim();
+    if (m === 'target' && !$('input[name=name]').value) $('input[name=name]').value = short(r.name);
     redraw(); autoPlan();
   }
-  byId('plansearch').addEventListener('submit', function (e) {
+  function showList(list, empty) {
+    results.innerHTML = '';
+    sugAt = -1;
+    if (!list.length) { results.hidden = !empty; if (empty) { results.innerHTML = '<li class="muted"></li>'; results.firstChild.textContent = empty; } return; }
+    list.forEach(function (r, i) {
+      var li = document.createElement('li');
+      var a = document.createElement('button');
+      a.type = 'button'; a.className = 'linkbtn'; a.textContent = r.name; a.tabIndex = -1;
+      a.id = 'plansug' + i; a.setAttribute('role', 'option');
+      // Keep the focus in the box on press, or its blur would close the list before the click.
+      a.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      a.addEventListener('click', function () { choose(r); });
+      li.appendChild(a); results.appendChild(li);
+    });
+    results.hidden = false;
+  }
+  function mark(i) {
+    var items = results.querySelectorAll('button');
+    if (!items.length) return;
+    sugAt = (i + items.length) % items.length;
+    items.forEach(function (b, j) { b.classList.toggle('on', j === sugAt); });
+    sform.q.setAttribute('aria-activedescendant', items[sugAt].id);
+    items[sugAt].scrollIntoView({ block: 'nearest' });
+  }
+  sform.q.setAttribute('role', 'combobox');
+  sform.q.setAttribute('aria-autocomplete', 'list');
+  sform.q.setAttribute('aria-controls', 'planresults');
+  results.setAttribute('role', 'listbox');
+  sform.q.addEventListener('input', function () {
+    clearTimeout(sugTimer);
+    var q = this.value.trim(), my = ++sugReq;
+    sform.q.removeAttribute('aria-activedescendant');
+    if (q.length < 3) { sugList = []; showList([]); return; }
+    sugTimer = setTimeout(function () {
+      var c = map.getCenter();
+      fetch('/plannen/suggesties?' + new URLSearchParams({ q: q, lat: c.lat, lon: c.lng, z: map.getZoom() }), { credentials: 'same-origin' })
+        .then(function (r) { return r.json(); }).then(function (list) {
+          if (my !== sugReq || !Array.isArray(list)) return;
+          sugList = list; showList(list);
+        }).catch(function () { /* no suggestions: "Zoek" still works */ });
+    }, 250);
+  });
+  sform.q.addEventListener('keydown', function (e) {
+    if (results.hidden || !sugList.length) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); mark(sugAt + 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); mark(sugAt - 1); }
+    else if (e.key === 'Enter' && sugAt >= 0) { e.preventDefault(); choose(sugList[sugAt]); }
+    else if (e.key === 'Escape') { results.hidden = true; sugAt = -1; }
+  });
+  sform.q.addEventListener('blur', function () {
+    setTimeout(function () { if (sugList.length && document.activeElement !== sform.q) results.hidden = true; }, 150);
+  });
+  sform.q.addEventListener('focus', function () { if (sugList.length) results.hidden = false; });
+  sform.addEventListener('submit', function (e) {
     e.preventDefault();
+    clearTimeout(sugTimer); sugReq++; sugList = [];
     var q = this.q.value.trim();
     if (q.length < 3) return;
     var b = map.getBounds();
-    results.hidden = false;
-    results.innerHTML = '<li class="muted">Zoeken…</li>';
+    showList([], 'Zoeken…');
     fetch('/plannen/zoek?' + new URLSearchParams({ q: q, s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast() }), { credentials: 'same-origin' })
       .then(function (r) { return r.json(); }).then(function (list) {
-        results.innerHTML = '';
-        if (list.error || !list.length) { results.innerHTML = '<li class="muted"></li>'; results.firstChild.textContent = list.error || 'Niets gevonden.'; return; }
-        list.forEach(function (r) {
-          var li = document.createElement('li');
-          var a = document.createElement('button');
-          a.type = 'button'; a.className = 'linkbtn'; a.textContent = r.name;
-          a.addEventListener('click', function () { choose(r); });
-          li.appendChild(a); results.appendChild(li);
-        });
+        if (list.error || !list.length) { showList([], list.error || 'Niets gevonden.'); return; }
+        showList(list);
         if (list.length === 1) choose(list[0]);
-      }).catch(function () { results.innerHTML = '<li class="muted">Zoeken lukte niet.</li>'; });
+      }).catch(function () { showList([], 'Zoeken lukte niet.'); });
   });
   map.on('moveend', function () { if (currentNet()) loadNodes(); });
 
@@ -518,30 +575,43 @@
   root.querySelectorAll('[data-layer]').forEach(function (b) {
     b.addEventListener('click', function () { setLayer(b.dataset.layer, !layers[b.dataset.layer]); });
   });
+  // "Eigen stop": tap the spot on the map, or search its address in the box at the top.
   byId('ownstop').addEventListener('click', function () {
-    ownPending = !ownPending;
-    this.setAttribute('aria-pressed', ownPending ? 'true' : 'false');
+    if (ownPending) { stopOwnPending(); return; }
+    ownPending = true;
+    this.setAttribute('aria-pressed', 'true');
     byId('layerpanel').hidden = true; byId('layerbtn').setAttribute('aria-expanded', 'false');
-    hint(ownPending ? 'Tik de plek van je stop aan.' : HINTS[mode()]);
+    closeCard();
+    searchFor();
+    sform.q.value = ''; results.hidden = true;
+    hint('Tik de plek van je stop aan, of zoek het adres.');
+    sform.q.focus();
   });
+  function stopOwnPending() {
+    ownPending = false;
+    byId('ownstop').setAttribute('aria-pressed', 'false');
+    searchFor();
+    hint(HINTS[mode()]);
+  }
   // A tap while "Eigen stop" is on marks the spot instead of doing what the mode does.
   function takeOwnTap(e) {
     if (!ownPending) return false;
-    ownPending = false;
-    byId('ownstop').setAttribute('aria-pressed', 'false');
-    hint(HINTS[mode()]);
+    stopOwnPending();
+    results.hidden = true;
     openCard({ lat: e.latlng.lat, lon: e.latlng.lng, kind: 'own', name: '', fresh: true });
     return true;
   }
 
+  // The name at the top of the card is filled in for you (the place's name, the address of a
+  // tapped spot) and can be changed right there: tap it, type, Enter.
+  var nameReq = 0;
   function openCard(p) {
     cardFor = p;
-    var i = stopIndex(p), own = p.kind === 'own', fresh = !!p.fresh;
+    var i = stopIndex(p), own = p.kind === 'own', fresh = !!p.fresh, input = byId('poiname');
     byId('poikind').textContent = own ? 'Eigen stop' : (TYPE[p.type] || KIND[p.kind]);
-    byId('poiname').textContent = own ? '' : (p.name || 'Zonder naam');
-    byId('poiname').hidden = own;
-    byId('poinamefield').hidden = !own;
-    byId('poinameinput').value = own ? (p.name || '') : '';
+    input.value = i >= 0 ? stops[i].name : (p.name || (own ? '' : KIND[p.kind]));
+    input.placeholder = own ? 'Eigen stop' : 'Zonder naam';
+    input.dataset.typed = '';
     var info = [];
     if (p.cycling) info.push('Fietscafé');
     if (p.plain) info.push('Gewoon café, geen keten');
@@ -557,9 +627,27 @@
     if (btn.disabled) byId('poiinfo').textContent = 'Hooguit ' + MAX_STOPS + ' tussenstops.';
     byId('poitarget').hidden = !target;
     byId('poicard').hidden = false;
-    if (own && fresh) byId('poinameinput').focus();
+    // A tapped spot without a name: ask for the address and use it, unless you typed already.
+    if (own && !input.value) {
+      var my = ++nameReq;
+      input.placeholder = 'Adres zoeken…';
+      fetch('/plannen/adres?' + new URLSearchParams({ lat: p.lat, lon: p.lon }), { credentials: 'same-origin' })
+        .then(function (r) { return r.json(); }).then(function (res) {
+          if (my !== nameReq || cardFor !== p) return;
+          input.placeholder = 'Eigen stop';
+          if (res && res.name && !input.dataset.typed) {
+            p.name = res.name; input.value = res.name;
+            var j = stopIndex(p);
+            if (j >= 0 && stops[j].name === 'Eigen stop') { stops[j].name = res.name; drawStops(); autoPlan(); }
+          }
+        }).catch(function () { if (my === nameReq) input.placeholder = 'Eigen stop'; });
+    }
   }
-  function closeCard() { cardFor = null; byId('poicard').hidden = true; }
+  function closeCard() { cardFor = null; nameReq++; byId('poicard').hidden = true; }
+  function cardName() {
+    var p = cardFor, v = byId('poiname').value.trim().slice(0, 60);
+    return v || (p && p.kind === 'own' ? 'Eigen stop' : (p && (p.name || KIND[p.kind])) || 'Tussenstop');
+  }
   byId('poiclose').addEventListener('click', closeCard);
   byId('poistop').addEventListener('click', function () {
     var p = cardFor;
@@ -567,18 +655,27 @@
     var i = stopIndex(p);
     if (i >= 0) { stops.splice(i, 1); stopsChanged(); return; }
     if (stops.length >= MAX_STOPS) return;
-    var name = p.kind === 'own' ? (byId('poinameinput').value.trim() || 'Tussenstop') : (p.name || KIND[p.kind]);
-    var s = { lat: p.lat, lon: p.lon, name: name.slice(0, 60), kind: p.kind };
+    var s = { lat: p.lat, lon: p.lon, name: cardName(), kind: p.kind };
     if (p.id) s.id = p.id;
     stops.push(s);
     stopsChanged();
   });
-  // An own stop that is already chosen: renaming it is enough, no extra button.
-  byId('poinameinput').addEventListener('change', function () {
+  var nameInput = byId('poiname');
+  // One tap selects the whole name, so typing replaces it at once.
+  nameInput.addEventListener('focus', function () { var el = this; setTimeout(function () { el.select(); }, 0); });
+  nameInput.addEventListener('input', function () { this.dataset.typed = '1'; });
+  // A stop that is already chosen: renaming it is enough, no extra button.
+  nameInput.addEventListener('change', function () {
     var i = cardFor ? stopIndex(cardFor) : -1;
-    if (i >= 0) { stops[i].name = this.value.trim().slice(0, 60) || 'Tussenstop'; drawStops(); autoPlan(); }
+    if (i >= 0) { stops[i].name = cardName(); drawStops(); autoPlan(); }
   });
-  byId('poinameinput').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); byId('poistop').click(); } });
+  nameInput.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    var i = cardFor ? stopIndex(cardFor) : -1;
+    if (i >= 0) { stops[i].name = cardName(); this.value = stops[i].name; drawStops(); autoPlan(); this.blur(); }
+    else byId('poistop').click();
+  });
   // In "Doel": a place can be the target itself.
   byId('poitarget').addEventListener('click', function () {
     var p = cardFor;

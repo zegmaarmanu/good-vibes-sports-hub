@@ -167,6 +167,37 @@ test('address search: viewbox, mapping, cache, short query', async () => {
   await assert.rejects(searchAddress({ q: 'ab' }, f), PlanError);
 });
 
+test('address suggestions (Photon): label, bias, dedupe, cache, failure is empty', async () => {
+  const { suggestAddress, photonLabel } = await import('../src/planner.js');
+  let calls = 0, url = '';
+  const feat = (props, x, y) => ({ properties: props, geometry: { coordinates: [x, y] } });
+  const f = async (u) => { calls++; url = u; return { ok: true, json: async () => ({ features: [
+    feat({ street: 'Kerkstraat', housenumber: '1', city: 'Gent', countrycode: 'BE' }, 3.75, 51.04),
+    feat({ street: 'Kerkstraat', housenumber: '1', city: 'Gent', countrycode: 'BE' }, 3.76, 51.05),
+    feat({ name: 'De Frietdroom', street: 'Kerkstraat', housenumber: '1', city: 'Deinze', countrycode: 'BE' }, 3.57, 51.05),
+    feat({ name: 'x' }, 'nan', 1),
+  ] }) }; };
+  const a = await suggestAddress({ q: 'Kerkstraat 1', lat: 51.05, lon: 3.72, zoom: 13 }, f);
+  assert.deepEqual(a.map((r) => r.name), ['Kerkstraat 1, Gent', 'De Frietdroom, Kerkstraat 1, Deinze']);
+  assert.match(url, /\/api\/\?q=Kerkstraat\+1&limit=10&lat=51\.0500&lon=3\.7200&zoom=13/);
+  await suggestAddress({ q: 'kerkstraat 1 ', lat: 51.05, lon: 3.72 }, f);
+  assert.equal(calls, 1);
+  assert.deepEqual(await suggestAddress({ q: 'ke' }, f), []);
+  assert.deepEqual(await suggestAddress({ q: 'stuk' }, async () => { throw new Error('down'); }), []);
+  assert.equal(photonLabel({ name: 'Gent', city: 'Gent', state: 'Oost-Vlaanderen', countrycode: 'BE' }), 'Gent');
+  assert.equal(photonLabel({ street: 'Markt', city: 'Sluis', country: 'Nederland', countrycode: 'NL' }), 'Markt, Sluis, Nederland');
+});
+
+test('name of a tapped spot (Photon reverse): street and town, empty on failure', async () => {
+  const { nameAt } = await import('../src/planner.js');
+  let url = '';
+  const f = async (u) => { url = u; return { ok: true, json: async () => ({ features: [{ properties: { street: 'Graslei', housenumber: '15', city: 'Gent', countrycode: 'BE' } }] }) }; };
+  assert.equal(await nameAt({ lat: 51.0543, lon: 3.721 }, f), 'Graslei 15, Gent');
+  assert.match(url, /\/reverse\?lat=51\.05430&lon=3\.72100/);
+  assert.equal(await nameAt({ lat: 50.1, lon: 4.1 }, async () => ({ ok: false })), '');
+  assert.equal(await nameAt({ lat: 'x', lon: 4 }, f), '');
+});
+
 test('profileFor: sport and surface pick the openrouteservice profile', async () => {
   const { profileFor, sportLabel } = await import('../src/planner.js');
   assert.equal(profileFor('bike', 'offroad'), 'cycling-mountain');

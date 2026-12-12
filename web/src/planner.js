@@ -8,6 +8,7 @@ const ORS_URL = (process.env.ORS_URL || 'https://api.heigit.org/openrouteservice
 const OVERPASS_URL = process.env.OVERPASS_URL || 'https://overpass-api.de/api/interpreter';
 const UA = 'GoodVibesSportsHUB/1.0 (route planner)';
 const NOMINATIM_URL = (process.env.NOMINATIM_URL || 'https://nominatim.openstreetmap.org').replace(/\/$/, '');
+const PHOTON_URL = (process.env.PHOTON_URL || 'https://photon.komoot.io').replace(/\/$/, '');
 const geoCache = new Map();   // query -> { at, list }
 let lastGeo = 0;
 
@@ -304,6 +305,85 @@ export async function searchAddress({ q, south, west, north, east }, fetchImpl =
   if (geoCache.size > 500) geoCache.clear();
   geoCache.set(key, { at: Date.now(), list });
   return list;
+}
+
+/**
+ * Suggestions while typing (Photon by Komoot, OpenStreetMap data; Nominatim does not allow
+ * search-as-you-type): [{ name, lat, lon }], at most 6, leaning towards the map centre.
+ * Cached 24 h. A failing Photon gives an empty list: the "Zoek" button still uses Nominatim.
+ */
+export async function suggestAddress({ q, lat, lon, zoom }, fetchImpl = fetch) {
+  const text = String(q || '').trim().slice(0, 120);
+  if (text.length < 3) return [];
+  const at = [Number(lat), Number(lon)];
+  const near = at.every(Number.isFinite) && Math.abs(at[0]) <= 90 && Math.abs(at[1]) <= 180;
+  const key = 's|' + text.toLowerCase() + '|' + (near ? at.map((v) => v.toFixed(1)).join(',') : '');
+  const hit = geoCache.get(key);
+  if (hit && Date.now() - hit.at < DAY) return hit.list;
+  const qs = new URLSearchParams({ q: text, limit: '10' });
+  if (near) {
+    qs.set('lat', at[0].toFixed(4)); qs.set('lon', at[1].toFixed(4));
+    const z = Math.round(Number(zoom));
+    if (z >= 1 && z <= 18) qs.set('zoom', String(z));
+  }
+  let list = [];
+  try {
+    const res = await fetchImpl(`${PHOTON_URL}/api/?${qs}`, { headers: { 'user-agent': UA, accept: 'application/json' }, signal: AbortSignal.timeout(4000) });
+    if (!res.ok) return [];
+    const body = await res.json();
+    const seen = new Set();
+    for (const f of body.features || []) {
+      const [x, y] = (f.geometry && f.geometry.coordinates) || [];
+      const name = photonLabel(f.properties || {});
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !name || seen.has(name)) continue;
+      seen.add(name);
+      list.push({ name, lat: y, lon: x });
+    }
+    // Photon only leans towards the map: what lies within 75 km comes first, in Photon's order.
+    if (near) {
+      const far = (r) => Math.hypot(r.lat - at[0], (r.lon - at[1]) * Math.cos(at[0] * Math.PI / 180)) * 111 > 75;
+      list = [...list.filter((r) => !far(r)), ...list.filter(far)];
+    }
+    list = list.slice(0, 6);
+  } catch { return []; }
+  if (geoCache.size > 500) geoCache.clear();
+  geoCache.set(key, { at: Date.now(), list });
+  return list;
+}
+
+/**
+ * A short name for a tapped spot (Photon reverse search): "Kerkstraat 12, Gentbrugge", or the
+ * name of what is there. '' when nothing is known or Photon fails. Cached 24 h per ~10 m.
+ */
+export async function nameAt({ lat, lon }, fetchImpl = fetch) {
+  const at = [Number(lat), Number(lon)];
+  if (!at.every(Number.isFinite) || Math.abs(at[0]) > 90 || Math.abs(at[1]) > 180) return '';
+  const key = 'r|' + at.map((v) => v.toFixed(4)).join(',');
+  const hit = geoCache.get(key);
+  if (hit && Date.now() - hit.at < DAY) return hit.list;
+  let name = '';
+  try {
+    const qs = new URLSearchParams({ lat: at[0].toFixed(5), lon: at[1].toFixed(5), limit: '1', radius: '0.15' });
+    const res = await fetchImpl(`${PHOTON_URL}/reverse?${qs}`, { headers: { 'user-agent': UA, accept: 'application/json' }, signal: AbortSignal.timeout(4000) });
+    if (!res.ok) return '';
+    const f = ((await res.json()).features || [])[0];
+    if (f) name = photonLabel(f.properties || {}).split(', ').slice(0, 2).join(', ').slice(0, 60);
+  } catch { return ''; }
+  if (geoCache.size > 500) geoCache.clear();
+  geoCache.set(key, { at: Date.now(), list: name });
+  return name;
+}
+
+// "Sint-Petruskerk, Kerkstraat 1, Dikkelvenne": the place's name, street and number, town.
+export function photonLabel(p) {
+  const street = p.street ? [p.street, p.housenumber].filter(Boolean).join(' ') : '';
+  const town = p.city || p.district || p.county || p.state || '';
+  const parts = [];
+  for (const v of [p.name, street, town, p.countrycode && p.countrycode !== 'BE' ? p.country : '']) {
+    const t = String(v || '').trim();
+    if (t && !parts.some((x) => x.toLowerCase() === t.toLowerCase())) parts.push(t);
+  }
+  return parts.join(', ').slice(0, 160);
 }
 
 // A route name that starts with its junction numbers ("12-34-56 fietsen") lists them the other way

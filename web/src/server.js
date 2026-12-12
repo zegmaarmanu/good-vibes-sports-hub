@@ -16,7 +16,7 @@ import { POI_KINDS, PoiError, poisIn, replacePois } from './pois.js';
 import { cleanStops, insertStops, stopsAlong, sortAlong } from './stops.js';
 import { storeLinks, commitLinks, linesInBox } from './network.js';
 import { planOnNetwork, planNetworkLoop } from './netplan.js';
-import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, planRoute, planNodeLoop, planDirectedLoop, planLoopVia, networkNodes, plannerConfigured, searchAddress, reverseRefName } from './planner.js';
+import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, planRoute, planNodeLoop, planDirectedLoop, planLoopVia, networkNodes, plannerConfigured, searchAddress, suggestAddress, nameAt, reverseRefName } from './planner.js';
 
 export const app = new Hono();
 const SPORT_KEYS = ['cycling', 'running', 'walking'];
@@ -356,6 +356,16 @@ web.get('/plannen/netwerk', async (c) => {
   if (!NETWORKS[q.net] || !box.every(Number.isFinite) || box[2] - box[0] > 0.6 || box[3] - box[1] > 1) return c.json({ lines: [] });
   const lines = await linesInBox({ net: q.net, south: box[0], west: box[1], north: box[2], east: box[3] });
   return c.json({ lines: lines || [] });
+});
+
+web.get('/plannen/suggesties', async (c) => {
+  const q = c.req.query();
+  return c.json(await suggestAddress({ q: q.q, lat: q.lat, lon: q.lon, zoom: q.z }));
+});
+
+web.get('/plannen/adres', async (c) => {
+  const q = c.req.query();
+  return c.json({ name: await nameAt({ lat: q.lat, lon: q.lon }) });
 });
 
 web.get('/plannen/zoek', async (c) => {
