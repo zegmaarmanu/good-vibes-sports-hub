@@ -5,8 +5,8 @@ import { sql } from './db.js';
 /** Map layers, in the order shown. */
 export const POI_KINDS = { cafe: 'Cafés', coffee: 'Koffie', food: 'Eten' };
 
-const MAX_LAT_SPAN = 0.25;   // about zoom 13 on a phone; further out there are too many
-const MAX_LON_SPAN = 0.4;
+const MAX_LAT_SPAN = 0.8;    // about zoom 11 on a wide screen; the grid thins it to what fits
+const MAX_LON_SPAN = 1.4;
 
 export class PoiError extends Error {}
 

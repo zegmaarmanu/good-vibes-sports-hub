@@ -425,7 +425,7 @@
     food: 'M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2.5 1.5-3.5 4-3.5 7v3H17',
     own: 'M5 21V4M5 4h12l-3 4 3 4H5',
   };
-  var MAX_STOPS = 5, POI_ZOOM = 14;
+  var MAX_STOPS = 5, POI_ZOOM = 11;   // from zoom 11: thinned to what fits, zooming in shows more
   var stops = [];             // [{ lat, lon, name, kind, id? }] in the order chosen; the server orders them
   var layers = {};            // kind -> on
   try { layers = JSON.parse(localStorage.getItem('gvs-layers') || '{}') || {}; } catch (e) { layers = {}; }
