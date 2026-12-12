@@ -2,6 +2,8 @@
 // gives the junctions of the walking and cycling node networks (knooppunten).
 // The API key stays on the server (ORS_API_KEY); the phone and browser never see it.
 
+import { orderAround, towardsStops } from './stops.js';
+
 const ORS_URL = (process.env.ORS_URL || 'https://api.heigit.org/openrouteservice').replace(/\/$/, '');
 const OVERPASS_URL = process.env.OVERPASS_URL || 'https://overpass-api.de/api/interpreter';
 const UA = 'GoodVibesSportsHUB/1.0 (route planner)';
@@ -241,6 +243,41 @@ export async function planDirectedLoop({ profile, start, km, heading, seed = 0 }
     radius *= target / Math.max(plan.distanceM, 1);
   }
   return best;
+}
+
+/**
+ * Round trip along ordinary roads that passes the chosen stops (cafés, own stops). Without a
+ * chosen direction the loop leans towards the stops. The stops are fixed; points on a circle
+ * fill the loop up to the wanted length. When the stops alone make a longer loop, that loop is
+ * the answer and minKm says so.
+ */
+export async function planLoopVia({ profile, start, km, heading = null, seed = 0, stops }, fetchImpl = fetch) {
+  if (!validLatLon(start)) throw new PlanError('Kies een vertrekpunt.');
+  const target = Math.min(Math.max(Number(km) || 0, 1), 200) * 1000;
+  const s0 = [+start[0], +start[1]];
+  const stopPts = stops.map((s) => [s.lat, s.lon]);
+  const free = heading === null || heading === undefined || heading === '' || !Number.isFinite(Number(heading));
+  const lean = towardsStops(s0, stops);
+  const dir = free && lean !== null ? lean + ((((seed % 5) + 5) % 5) - 2) * 0.2 : loopDir(heading, seed);
+  // The shortest loop past the stops first: if that is already long enough, it is the loop.
+  const center0 = [(s0[0] + stopPts.reduce((t, p) => t + p[0], 0)) / (stopPts.length + 1), (s0[1] + stopPts.reduce((t, p) => t + p[1], 0)) / (stopPts.length + 1)];
+  const bare = orderAround(center0, s0, stopPts, (p) => p);
+  const min = await planRoute({ profile, points: [s0, ...bare, s0] }, fetchImpl);
+  if (min.distanceM >= target * 0.9) return { ...min, minKm: Math.round(min.distanceM / 1000) };
+  let radius = target / (2 * Math.PI * 1.3), best = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const center = offset(s0, radius, dir);
+    // Fillers on the circle, but none right next to a stop (that would ride back and forth).
+    const fill = [1, 2, 3].map((i) => offset(center, radius, dir + Math.PI + (2 * Math.PI * i) / 4))
+      .filter((f) => stopPts.every((p) => distM(f, p) > radius * 0.5));
+    const via = orderAround(center, s0, [...stopPts, ...fill], (p) => p);
+    const plan = await planRoute({ profile, points: [s0, ...via, s0] }, fetchImpl);
+    if (!best || Math.abs(plan.distanceM - target) < Math.abs(best.distanceM - target)) best = plan;
+    const ratio = plan.distanceM / target;
+    if (ratio > 0.85 && ratio < 1.15) break;
+    radius *= target / Math.max(plan.distanceM, 1);
+  }
+  return Math.abs(min.distanceM - target) < Math.abs(best.distanceM - target) ? min : best;
 }
 
 /**

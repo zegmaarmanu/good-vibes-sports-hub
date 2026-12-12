@@ -215,6 +215,40 @@ html .leaflet-bar a, html .leaflet-touch .leaflet-bar a { width: 44px; height: 4
 .plansum { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .planner.busy #planresstats, .planner.busy .leaflet-overlay-pane { opacity: .55; transition: opacity .2s; }
 
+/* Places on the planner map: the layers button bottom right, its panel above it, markers in the
+   shape of what they are (cup, mug, fork and knife, flag), a card for the tapped place, and the
+   chosen stops as chips under the result. Chosen = lilac, like every other choice. */
+.maplayers { position: absolute; right: 12px; bottom: 26px; z-index: 1000; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.maplayers #layerbtn { background: var(--paper); box-shadow: 3px 3px 0 var(--ink); }
+.maplayers #layerbtn.on { background: var(--on); color: #000; }
+.layerpanel { display: flex; flex-direction: column; gap: 8px; padding: 8px 11px 11px 8px; background: var(--paper); border: 2px solid var(--ink); border-radius: var(--nb-r); box-shadow: 3px 3px 0 var(--ink); }
+.layerpanel[hidden] { display: none; }
+.layerpanel button { display: flex; align-items: center; gap: 8px; justify-content: flex-start; min-width: 150px; }
+.layerpanel button .ico { margin: 0; }
+.leaflet-marker-icon.poi { display: grid; place-items: center; background: #fff; color: #000; border: 2px solid #000; border-radius: 5px; box-shadow: 2px 2px 0 #000; }
+.leaflet-marker-icon.poi.cycling { border-width: 3px; }
+.leaflet-marker-icon.poi.chosen { background: var(--on); box-shadow: none; z-index: 900 !important; }
+.leaflet-marker-icon.poi:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.poicard { position: absolute; left: 12px; right: 66px; bottom: 26px; z-index: 1100; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 12px;
+  background: var(--paper); color: var(--ink); border: 2px solid var(--ink); border-radius: var(--nb-r); box-shadow: 3px 3px 0 var(--ink); max-width: 420px; }
+.poicard[hidden] { display: none; }
+.poihead { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
+.poikind { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.poihead .linkbtn { min-width: 44px; min-height: 44px; margin: -10px -12px -10px 0; font-size: 18px; }
+.poicard b { font-size: 18px; line-height: 1.2; }
+.poicard label { margin: 0; font-weight: 600; font-size: 14px; }
+.poicard input { margin-top: 4px; }
+.poiactions { display: flex; gap: 8px; margin-top: 6px; }
+.poiactions button { flex: 1; }
+ul.stopchips { list-style: none; margin: 0; padding: 0 3px 3px 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+ul.stopchips[hidden] { display: none; }
+.stopchips .chip { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; background: var(--on); color: #000; box-shadow: none; max-width: 70vw; }
+.stopchips .chip span:not(.x) { overflow: hidden; text-overflow: ellipsis; }
+.stopchips .chip .x { font-size: 13px; opacity: .7; }
+ol.stoplist { margin: 8px 0 16px; padding-left: 1.4em; }
+ol.stoplist li { padding: 4px 0; }
+.stopkind { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+
 @media (max-width: 719px) {
   .plan-crumb { display: none; }
   .plan-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

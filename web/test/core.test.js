@@ -5,6 +5,7 @@ import { parseActivityGpx, parseRouteGpx, activityToGpx, safeFileName } from '..
 import { lineChart } from '../src/charts.js';
 import { html, raw } from '../src/views.js';
 import { decodeLine, buildGraph, shortestPath } from '../src/network.js';
+import { cleanStops, insertStops, orderAround, stopsAlong, sortAlong, towardsStops } from '../src/stops.js';
 
 // 1 km north at 5 m/s with one point per second, then a 2 minute pause, then 500 m more.
 function ride() {
@@ -246,4 +247,56 @@ test('network: a wanted share of unpaved road steers the path, and the split is 
   assert.equal(viaGravel.lengthM, 1200);                       // real length, not the weighted cost
   assert.deepEqual(surfaceOfEdges(viaGravel.edges), { paved: 0, unpaved: 1200, unknown: 0 });
   assert.deepEqual(shortestPath(buildGraph(rows), 'A', 'B').edges.map((e) => e.id), ['1']);   // no wish: shortest
+});
+
+test('stops: checked, put in where the detour is smallest, ordered round a loop, found along the route', () => {
+  assert.deepEqual(cleanStops(undefined), []);
+  assert.throws(() => cleanStops(Array(6).fill({ lat: 51, lon: 4 })), /Hooguit 5/);
+  assert.throws(() => cleanStops([{ lat: 'x', lon: 4 }]), /Ongeldige/);
+  assert.deepEqual(cleanStops([{ lat: 51, lon: 4, name: '  De   Zwaan ', kind: 'cafe', id: 'n1' }, { lat: 51, lon: 4, kind: 'bier', id: 'x' }]),
+    [{ name: 'De Zwaan', kind: 'cafe', lat: 51, lon: 4, id: 'n1' }, { name: 'Tussenstop', kind: 'own', lat: 51, lon: 4 }]);
+  // A -> B -> C along a line north; a stop beside the second half goes between B and C.
+  const merged = insertStops([[51, 4], [51.01, 4], [51.02, 4]], [{ lat: 51.015, lon: 4.001, name: 'X' }]);
+  assert.deepEqual(merged.map((m) => m.stop ? 'X' : m.p[0]), [51, 51.01, 'X', 51.02]);
+  // Round a centre, starting after the start, clockwise: east, south, west.
+  const c = [51, 4], start = [51.01, 4];
+  const order = orderAround(c, start, [[50.99, 4], [51, 3.98], [51, 4.02]], (p) => p);
+  assert.deepEqual(order, [[51, 4.02], [50.99, 4], [51, 3.98]]);
+  assert.ok(Math.abs(towardsStops([51, 4], [{ lat: 51, lon: 4.01 }]) - Math.PI / 2) < 0.01, 'east');
+  // Along a 2 km line north: stops at ~500 m and ~1500 m, and in riding order.
+  const line = []; for (let i = 0; i <= 20; i++) line.push([51 + i * 0.0009, 4]);
+  const st = [{ name: 'late', lat: 51.0135, lon: 4.0003 }, { name: 'early', lat: 51.0045, lon: 3.9997 }];
+  const along = stopsAlong(line, sortAlong(line, st));
+  assert.deepEqual(along.map((s) => s.name), ['early', 'late']);
+  assert.ok(Math.abs(along[0].at - 500) < 60 && Math.abs(along[1].at - 1500) < 60, JSON.stringify(along));
+  assert.ok(along[0].off < 30);
+});
+
+test('planLoopVia: a road loop past the stops, filled up to the length, or the shortest loop when the stops are far', async () => {
+  const { planLoopVia } = await import('../src/planner.js');
+  const { distM } = await import('../src/stops.js');
+  const old = process.env.ORS_API_KEY; process.env.ORS_API_KEY = 'test';
+  const calls = [];
+  // Fake openrouteservice: a straight line through the points, 1.3 x longer than straight.
+  const fake = async (url, init) => {
+    const pts = JSON.parse(init.body).coordinates;
+    calls.push(pts.map(([lo, la]) => [la, lo]));
+    let d = 0; for (let i = 1; i < pts.length; i++) d += distM([pts[i - 1][1], pts[i - 1][0]], [pts[i][1], pts[i][0]]);
+    return { ok: true, json: async () => ({ features: [{ geometry: { coordinates: pts.map((p) => [...p, 0]) }, properties: { summary: { distance: d * 1.3 } } }] }) };
+  };
+  try {
+    const start = [51, 4];
+    const cafe = { lat: 51.02, lon: 4.01, name: 'De Zwaan', kind: 'cafe' };
+    const r = await planLoopVia({ profile: 'cycling-regular', start, km: 30, stops: [cafe] }, fake);
+    const via = calls[calls.length - 1];
+    assert.ok(via.some((p) => p[0] === cafe.lat && p[1] === cafe.lon), 'the loop passes the café');
+    assert.deepEqual(via[0], start); assert.deepEqual(via[via.length - 1], start);
+    assert.ok(Math.abs(r.distanceM - 30000) < 30000 * 0.25, `about 30 km, got ${Math.round(r.distanceM)}`);
+    assert.equal(r.minKm, undefined);
+    // Two cafés 15 km away: even the shortest loop is longer than 10 km; that loop it is.
+    calls.length = 0;
+    const far = await planLoopVia({ profile: 'cycling-regular', start, km: 10, stops: [{ ...cafe, lat: 51.13 }, { ...cafe, lat: 51.12, lon: 4.08 }] }, fake);
+    assert.equal(calls.length, 1);
+    assert.ok(far.minKm >= 30, `minKm ${far.minKm}`);
+  } finally { if (old === undefined) delete process.env.ORS_API_KEY; else process.env.ORS_API_KEY = old; }
 });

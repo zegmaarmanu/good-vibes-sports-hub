@@ -1,8 +1,10 @@
 // Planning over the official node network: chosen junctions, and round trips.
 import { PlanError, planRoute, plannerConfigured, NETWORKS } from './planner.js';
+import { orderAround } from './stops.js';
 import { loadGraph, nearestVertex, shortestPath, pathPoints, refsOnPath, junctionsIn, distM, surfaceOfEdges, surfaceMismatch } from './network.js';
 
 const SNAP_M = 60;   // a stop further than this from the network gets a link along ordinary roads
+const SPUR_M = 1500; // a café further than this from a junction cannot be reached via the network
 
 function boxAround(points, minMargin = 0.03) {
   let s = 90, w = 180, n = -90, e = -180;
@@ -30,6 +32,13 @@ function join(out, pts) {
 
 const lengthOf = (pts) => pts.reduce((t, p, i) => (i ? t + distM(pts[i - 1], p) : 0), 0);
 
+// Out and back from a junction to a stop (café, own stop) along ordinary roads.
+async function spur(out, from, stop, profile) {
+  const there = await connector(from, [stop.lat, stop.lon], profile);
+  join(out, there);
+  join(out, [...there].reverse());
+}
+
 // Surface of a network route: the links' own split, and whatever is not on a link (stretches
 // along ordinary roads to and from the network) as unknown.
 function routeSurface(edges, totalM) {
@@ -42,17 +51,22 @@ function routeSurface(edges, totalM) {
  * Route through chosen junctions (stops: [[lat, lon], ...], the first may be "my location")
  * over the official links. Returns { points, distanceM, refs, offNetwork } or null when there
  * is no network copy for this area (the caller then plans along ordinary roads).
+ * via: index -> stop (café or own stop) for points that are not junctions: the route rides
+ * over the network to the junction nearest to it, out to the stop and back.
  */
-export async function planOnNetwork({ net, stops, profile, unpaved = null }) {
+export async function planOnNetwork({ net, stops, profile, unpaved = null, via = new Map() }) {
   if (!NETWORKS[net]) throw new PlanError('Onbekend netwerk.');
   if (!Array.isArray(stops) || stops.length < 2) throw new PlanError('Kies minstens twee knooppunten (of één, vanaf je locatie).');
   const box = boxAround(stops);
   const g = await loadGraph(net, box, unpaved);
   if (!g || !g.pos.size) return null;
   const junc = await junctionsIn(net, box);
-  const snaps = stops.map((p) => nearestVertex(g, p, junc));
+  const snaps = stops.map((p, i) => nearestVertex(g, p, junc, via.has(i) ? SPUR_M : 40));
+  for (const [i, stop] of via) {
+    if (snaps[i].d > SPUR_M) throw new PlanError(`${stop.name} ligt te ver van het knooppuntennetwerk. Kies "Naar punt" om er langs gewone wegen te rijden.`);
+  }
   // The chosen junctions are not on the mapped links here: plan along ordinary roads.
-  if (snaps.slice(1).some((s) => s.d > 300)) return null;
+  if (snaps.slice(1).some((s, i) => !via.has(i + 1) && s.d > 300)) return null;
   const out = [], verts = [], offNetwork = [], ridden = [];
   const used = new Map();
 
@@ -70,9 +84,10 @@ export async function planOnNetwork({ net, stops, profile, unpaved = null }) {
       verts.push(a, b);
       join(out, await connector(g.pos.get(a), g.pos.get(b), profile));
     }
+    if (via.has(i + 1)) await spur(out, g.pos.get(b), via.get(i + 1), profile);
   }
   const last = snaps.length - 1;
-  if (snaps[last].d > SNAP_M) join(out, await connector(g.pos.get(snaps[last].v), stops[last], profile));
+  if (!via.has(last) && snaps[last].d > SNAP_M) join(out, await connector(g.pos.get(snaps[last].v), stops[last], profile));
   if (out.length < 2) throw new PlanError('Kies twee verschillende knooppunten.');
   const points = out.map(([la, lo]) => [la, lo, 0]);
   const distanceM = lengthOf(out);
@@ -100,7 +115,7 @@ function offset([lat, lon], d, bearing) {
  * circle through the start (direction from seed), joins them over the network while avoiding
  * links already ridden, and corrects the circle when the length is off. Null without a copy.
  */
-export async function planNetworkLoop({ net, start, km, seed = 0, heading = null, profile, unpaved = null }) {
+export async function planNetworkLoop({ net, start, km, seed = 0, heading = null, profile, unpaved = null, via = [] }) {
   if (!NETWORKS[net]) throw new PlanError('Onbekend netwerk.');
   const s0 = [+start?.[0], +start?.[1]];
   if (!Number.isFinite(s0[0]) || !Number.isFinite(s0[1])) throw new PlanError('Kies een vertrekpunt.');
@@ -126,37 +141,59 @@ export async function planNetworkLoop({ net, start, km, seed = 0, heading = null
     return [v, 1 + 1.5 * m];
   }));
   if (jlist.length < 4) return null;
+  // Stops (cafés, own stops): the nearest reachable junction becomes a fixed loop point, with an
+  // out-and-back to the stop. The loop around them is shorter by those detours.
+  const fixed = new Map();   // vertex -> [stops]
+  let spurM = 0;
+  for (const stop of via) {
+    let near = null, nd = SPUR_M;
+    for (const v of junc) {
+      if (!reach.has(v)) continue;
+      const d = distM([stop.lat, stop.lon], g.pos.get(v));
+      if (d < nd) { nd = d; near = v; }
+    }
+    if (!near) throw new PlanError(`${stop.name} ligt te ver van het knooppuntennetwerk. Kies "Gewone wegen" om er langs te rijden.`);
+    if (!fixed.has(near)) fixed.set(near, []);
+    fixed.get(near).push(stop);
+    spurM += 2 * 1.3 * nd;
+  }
+  const loopTarget = Math.max(target - spurM, target * 0.3);
 
   const tryLoop = (dir) => {
   let radius = radius0;
   let best = null;
   for (let attempt = 0; attempt < 4; attempt++) {
     const center = offset(s0, radius, dir);
-    const n = Math.min(Math.max(Math.round(target / 4000), 3), 12);
+    const n = Math.min(Math.max(Math.round(loopTarget / 4000), 3), 12);
     const back = dir + Math.PI;
-    const picks = [home.v];
+    let picks = [];
     for (let i = 1; i < n; i++) {
       const p = offset(center, radius, back + (2 * Math.PI * i) / n);
+      // No loop point right next to a stop's junction: the loop would ride there twice.
+      if ([...fixed.keys()].some((v) => distM(p, g.pos.get(v)) < radius * 0.35)) continue;
       let near = null, nd = radius * 0.5;
       for (const [v, q] of jlist) { const d = distM(p, q) * fit.get(v); if (d < nd) { nd = d; near = v; } }
-      if (near && !picks.includes(near)) picks.push(near);
+      if (near && near !== home.v && !picks.includes(near)) picks.push(near);
     }
-    picks.push(home.v);
+    for (const v of fixed.keys()) if (v !== home.v && !picks.includes(v)) picks.push(v);
+    if (fixed.size) picks = orderAround(center, g.pos.get(home.v), picks, (v) => g.pos.get(v));
+    picks = [home.v, ...picks, home.v];
     if (picks.length < 4) { radius *= 1.4; continue; }
-    const used = new Map(), verts = [], edges = [];
+    const used = new Map(), verts = [], edges = [], legs = [];
     let ok = true;
     for (let i = 0; i + 1 < picks.length; i++) {
       const path = shortestPath(g, picks[i], picks[i + 1], used);
       if (!path) { ok = false; break; }
       for (const e of path.edges) { used.set(e.id, (used.get(e.id) || 0) + 1); verts.push(e.from); edges.push(e); }
+      legs.push({ edges: path.edges, to: picks[i + 1], last: i + 2 === picks.length });
     }
     verts.push(home.v);
     if (!ok || !edges.length) { radius *= 0.8; continue; }
-    const lengthM = edges.reduce((t, e) => t + e.len, 0);
-    if (!best || Math.abs(lengthM - target) < Math.abs(best.lengthM - target)) best = { lengthM, edges, verts };
+    const lengthM = edges.reduce((t, e) => t + e.len, 0) + spurM;
+    if (!best || Math.abs(lengthM - target) < Math.abs(best.lengthM - target)) best = { lengthM, edges, verts, legs };
     const ratio = lengthM / target;
     if (ratio > 0.88 && ratio < 1.12) break;
-    radius = Math.min(radius * Math.sqrt(target / lengthM), maxR);
+    radius = Math.min(radius * Math.sqrt(loopTarget / Math.max(lengthM - spurM, 1)), maxR);
   }
   return best;
   };
@@ -178,7 +215,12 @@ export async function planNetworkLoop({ net, start, km, seed = 0, heading = null
   const out = [];
   const lead = home.d > SNAP_M ? await connector(s0, g.pos.get(home.v), profile) : null;
   if (lead) join(out, lead);
-  join(out, await pathPoints(best.edges));
+  // A stop at the start's own junction: its detour right at the start.
+  if (fixed.has(home.v)) for (const st of fixed.get(home.v)) await spur(out, g.pos.get(home.v), st, profile);
+  for (const leg of best.legs) {
+    join(out, leg.edges.length ? await pathPoints(leg.edges) : [g.pos.get(leg.to)]);
+    if (!leg.last && fixed.has(leg.to)) for (const st of fixed.get(leg.to)) await spur(out, g.pos.get(leg.to), st, profile);
+  }
   if (lead) join(out, [...lead].reverse());
   const distanceM = lengthOf(out);
   return { points: out.map(([la, lo]) => [la, lo, 0]), distanceM, refs: await refsOnPath(net, best.verts), offNetwork: [],

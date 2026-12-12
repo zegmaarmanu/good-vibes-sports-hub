@@ -152,6 +152,28 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   assert.ok(np.line.some((p) => Math.abs(p[1] - 4.0005) < 1e-6), 'follows the stored link geometry');
   assert.equal(np.name, '12-34-56 fietsen');
 
+  // A café 200 m beside junction 34: the route rides out to it and back, and knows where it is.
+  const cafe = { lat: 51.005, lon: 4.00285, name: 'De Zwaan', kind: 'cafe', id: 'n42' };
+  const sp = await (await req('/plannen', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf': npc }, body: JSON.stringify({ mode: 'nodes', net: 'rcn', points: [[51, 4], [51.01, 4]], stops: [cafe] }) })).json();
+  assert.equal(sp.stops.length, 1);
+  assert.equal(sp.stops[0].name, 'De Zwaan');
+  assert.ok(sp.stops[0].at > 500 && sp.stops[0].at < 800, `café at ${sp.stops[0].at} m`);
+  assert.ok(sp.line.some((p) => Math.abs(p[0] - cafe.lat) < 1e-6 && Math.abs(p[1] - cafe.lon) < 1e-6), 'reaches the café');
+  assert.ok(sp.distanceM > np.distanceM + 300, 'out and back adds the detour');
+  const far = await (await req('/plannen', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf': npc }, body: JSON.stringify({ mode: 'nodes', net: 'rcn', points: [[51, 4], [51.01, 4]], stops: [{ ...cafe, lon: 4.1, name: 'Ver Weg' }] }) })).json();
+  assert.match(far.error, /Ver Weg ligt te ver/);
+  const tooMany = await req('/plannen', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf': npc }, body: JSON.stringify({ mode: 'nodes', net: 'rcn', points: [[51, 4], [51.01, 4]], stops: Array(6).fill(cafe) }) });
+  assert.equal(tooMany.status, 400);
+  const savedStop = await (await req("/plannen/bewaar", { method: "POST", headers: { "content-type": "application/json", "x-csrf": npc }, body: JSON.stringify({ preview: sp.preview }) })).json();
+  const ar = await (await req(`/api/routes/${savedStop.id}`, { headers: auth })).json();
+  assert.deepEqual(ar.stops, [['De Zwaan', 51.005, 4.00285, sp.stops[0].at, 'cafe']]);
+  assert.match(await (await req(`/routes/${savedStop.id}`)).text(), /Café<\/span> <b>De Zwaan<\/b>/);
+  // Reversed, the café is as far from the new start as it was from the old end.
+  await req(`/routes/${savedStop.id}/omdraaien`, form({ csrf: await csrfFrom(`/routes/${savedStop.id}`) }));
+  const rev = await (await req(`/api/routes/${savedStop.id}`, { headers: auth })).json();
+  const total = rev.points.reduce((t, p, i) => (i ? t + Math.hypot((p[0] - rev.points[i - 1][0]) * 111195, (p[1] - rev.points[i - 1][1]) * 69960) : 0), 0);
+  assert.ok(Math.abs(rev.stops[0][3] - (total - sp.stops[0].at)) < 260, `reversed at ${rev.stops[0][3]} of ${Math.round(total)}`);
+
   // Revoked token stops working.
   const tok = (await sql`SELECT id FROM api_tokens`)[0].id;
   await req(`/instellingen/tokens/${tok}/intrekken`, form({ csrf: await csrfFrom('/instellingen') }));

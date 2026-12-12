@@ -102,6 +102,9 @@ const MIGRATIONS = [
      PRIMARY KEY (kind, osm_id)
    );
    CREATE INDEX pois_area ON pois (kind, lat, lon);`,
+  // Stops on a route (tussenstops): [{ name, kind, lat, lon, at }], at = metres along the route.
+  // The watch shows the next one and the phone pauses the ride there.
+  `ALTER TABLE routes ADD COLUMN stops jsonb NOT NULL DEFAULT '[]';`,
 ];
 
 export async function migrate() {

@@ -173,6 +173,7 @@
       if (c) map.setView([c.lat, c.lon], 13); else map.setZoom(13);
     }
     if (currentNet()) loadNodes(); else { nodeLayer.clearLayers(); netLayer.clearLayers(); netKey = ''; nodes = []; }
+    if (typeof drawStops === 'function') { closeCard(); drawStops(); }
     redraw();
     showActions();
     autoPlan();
@@ -310,6 +311,8 @@
 
   map.on('click', function (e) {
     var m = mode();
+    if (takeOwnTap(e)) return;                      // "Eigen stop": this tap marks the stop
+    if (!byId('poicard').hidden) { closeCard(); return; }   // a tap beside an open card only closes it
     if (m === 'nodes') return;                      // junctions are picked by tapping them
     var p = { lat: e.latlng.lat, lon: e.latlng.lng };
     byId('plansearch').q.value = '';                 // a tapped point replaces a searched one
@@ -410,6 +413,182 @@
     });
   });
 
+  // --- places on the map (cafés, coffee, food) and stops (tussenstops) ---
+  // Layers are switched on in the panel behind the layers button; the choice is remembered on
+  // this device. A tapped place opens a card; "Tussenstop" makes the route pass it. "Eigen stop":
+  // tap any spot and give it a name. Chosen stops stay on the map (lilac) with the layer off.
+  var KIND = { cafe: 'Café', coffee: 'Koffie', food: 'Eten', own: 'Eigen stop' };
+  var TYPE = { pub: 'café', bar: 'bar', biergarten: 'biertuin', cafe: 'koffiebar of tearoom', restaurant: 'restaurant', fast_food: 'frituur of snack', ice_cream: 'ijs' };
+  var SHAPE = {
+    cafe: 'M5 6h10v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM15 9h2.5a2.5 2.5 0 0 1 0 5H15M5 9.5h10',
+    coffee: 'M4 10h12v4a6 6 0 0 1-6 6 6 6 0 0 1-6-6zM16 11h1.5a2.5 2.5 0 0 1 0 5H16M8 3.5c-1 1.4 1 2.6 0 4M12 3.5c-1 1.4 1 2.6 0 4',
+    food: 'M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2.5 1.5-3.5 4-3.5 7v3H17',
+    own: 'M5 21V4M5 4h12l-3 4 3 4H5',
+  };
+  var MAX_STOPS = 5, POI_ZOOM = 14;
+  var stops = [];             // [{ lat, lon, name, kind, id? }] in the order chosen; the server orders them
+  var layers = {};            // kind -> on
+  try { layers = JSON.parse(localStorage.getItem('gvs-layers') || '{}') || {}; } catch (e) { layers = {}; }
+  var poiLayer = L.layerGroup().addTo(map), stopLayer = L.layerGroup().addTo(map);
+  var pois = [], poiReq = 0, poiTimer = null, ownPending = false, cardFor = null;
+
+  function anyLayer() { return Object.keys(KIND).some(function (k) { return layers[k]; }); }
+  function stopIndex(p) {
+    for (var i = 0; i < stops.length; i++) {
+      if ((p.id && stops[i].id === p.id) || (Math.abs(stops[i].lat - p.lat) < 1e-6 && Math.abs(stops[i].lon - p.lon) < 1e-6)) return i;
+    }
+    return -1;
+  }
+  function icon(kind, chosen, cycling) {
+    return L.divIcon({
+      className: 'poi' + (chosen ? ' chosen' : '') + (cycling ? ' cycling' : ''), iconSize: [30, 30], iconAnchor: [15, 15],
+      html: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="' + SHAPE[kind] + '"/></svg>',
+    });
+  }
+  function placeMarker(p, chosen) {
+    return L.marker([p.lat, p.lon], { icon: icon(p.kind, chosen, p.cycling), keyboard: true, title: p.name || KIND[p.kind], riseOnHover: true })
+      .on('click', function () { openCard(p); });
+  }
+  // Only markers that do not cover another one (34 px apart on screen); cyclists' cafés and
+  // named places first. Redrawn on zoom, so zooming in shows the ones that were hidden.
+  function drawPois() {
+    poiLayer.clearLayers();
+    var kept = [], list = pois.filter(function (p) { return layers[p.kind] && stopIndex(p) < 0; });
+    list.sort(function (a, b) { return (b.cycling - a.cycling) || (!!b.name - !!a.name); });
+    list.forEach(function (p) {
+      var pt = map.latLngToContainerPoint([p.lat, p.lon]);
+      for (var i = 0; i < kept.length; i++) if (Math.abs(kept[i].x - pt.x) < 34 && Math.abs(kept[i].y - pt.y) < 34) return;
+      kept.push(pt);
+      placeMarker(p, false).addTo(poiLayer);
+    });
+  }
+  map.on('zoomend', function () { if (pois.length) drawPois(); });
+  function drawStops() {
+    stopLayer.clearLayers();
+    stops.forEach(function (s) { placeMarker(s, true).addTo(stopLayer); });
+    var list = byId('planstops');
+    list.innerHTML = '';
+    list.hidden = !stops.length || mode() === 'target';
+    stops.forEach(function (s, i) {
+      var li = document.createElement('li'), b = document.createElement('button');
+      b.type = 'button'; b.className = 'small chip';
+      b.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="' + SHAPE[s.kind] + '"/></svg>';
+      var t = document.createElement('span'); t.textContent = s.name; b.appendChild(t);
+      var x = document.createElement('span'); x.className = 'x'; x.setAttribute('aria-hidden', 'true'); x.textContent = '✕'; b.appendChild(x);
+      b.setAttribute('aria-label', s.name + ' als tussenstop weghalen');
+      b.addEventListener('click', function () { stops.splice(i, 1); stopsChanged(); });
+      li.appendChild(b); list.appendChild(li);
+    });
+  }
+  function stopsChanged() {
+    closeCard(); drawStops(); drawPois(); autoPlan();
+  }
+  function loadPois() {
+    clearTimeout(poiTimer);
+    poiTimer = setTimeout(function () {
+      if (!anyLayer()) { pois = []; drawPois(); return; }
+      if (map.getZoom() < POI_ZOOM) { pois = []; drawPois(); if (!preview) hint('Zoom verder in om de plekken te zien.'); return; }
+      var b = map.getBounds().pad(0.15), my = ++poiReq;
+      var kinds = Object.keys(KIND).filter(function (k) { return layers[k]; }).join(',');
+      // About one place per 44 px square of the (padded) view, so the markers do not overlap.
+      var size = map.getSize(), fit = Math.round((size.x * 1.3 / 44) * (size.y * 1.3 / 44));
+      var q = new URLSearchParams({ kinds: kinds, s: b.getSouth(), w: b.getWest(), n: b.getNorth(), e: b.getEast(), limit: fit });
+      fetch('/plannen/plekken?' + q, { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (res) {
+        if (my !== poiReq) return;
+        if (res.error) { hint(res.error); return; }
+        pois = res.pois || [];
+        if (byId('planhint').textContent === 'Zoom verder in om de plekken te zien.') hint(HINTS[mode()]);
+        drawPois();
+      }).catch(function () { if (my === poiReq) hint('Plekken ophalen lukte niet.'); });
+    }, 300);
+  }
+  map.on('moveend', loadPois);
+
+  function setLayer(kind, on) {
+    layers[kind] = on;
+    try { localStorage.setItem('gvs-layers', JSON.stringify(layers)); } catch (e) { /* private mode: not remembered */ }
+    root.querySelectorAll('[data-layer]').forEach(function (b) { b.setAttribute('aria-pressed', layers[b.dataset.layer] ? 'true' : 'false'); });
+    byId('layerbtn').classList.toggle('on', anyLayer());
+    if (on && map.getZoom() < POI_ZOOM) map.setZoom(POI_ZOOM); else loadPois();
+  }
+  byId('layerbtn').addEventListener('click', function () {
+    var p = byId('layerpanel'), open = p.hidden;
+    p.hidden = !open; this.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  root.querySelectorAll('[data-layer]').forEach(function (b) {
+    b.addEventListener('click', function () { setLayer(b.dataset.layer, !layers[b.dataset.layer]); });
+  });
+  byId('ownstop').addEventListener('click', function () {
+    ownPending = !ownPending;
+    this.setAttribute('aria-pressed', ownPending ? 'true' : 'false');
+    byId('layerpanel').hidden = true; byId('layerbtn').setAttribute('aria-expanded', 'false');
+    hint(ownPending ? 'Tik de plek van je stop aan.' : HINTS[mode()]);
+  });
+  // A tap while "Eigen stop" is on marks the spot instead of doing what the mode does.
+  function takeOwnTap(e) {
+    if (!ownPending) return false;
+    ownPending = false;
+    byId('ownstop').setAttribute('aria-pressed', 'false');
+    hint(HINTS[mode()]);
+    openCard({ lat: e.latlng.lat, lon: e.latlng.lng, kind: 'own', name: '', fresh: true });
+    return true;
+  }
+
+  function openCard(p) {
+    cardFor = p;
+    var i = stopIndex(p), own = p.kind === 'own', fresh = !!p.fresh;
+    byId('poikind').textContent = own ? 'Eigen stop' : (TYPE[p.type] || KIND[p.kind]);
+    byId('poiname').textContent = own ? '' : (p.name || 'Zonder naam');
+    byId('poiname').hidden = own;
+    byId('poinamefield').hidden = !own;
+    byId('poinameinput').value = own ? (p.name || '') : '';
+    var info = [];
+    if (p.cycling) info.push('Fietscafé');
+    if (p.plain) info.push('Gewoon café, geen keten');
+    if (p.food) info.push('Ook eten');
+    if (p.hours) info.push('Open: ' + p.hours);
+    if (!own) info.push('Volgens OpenStreetMap');
+    byId('poiinfo').textContent = info.join(' · ');
+    var btn = byId('poistop'), target = mode() === 'target';
+    btn.hidden = target;
+    btn.setAttribute('aria-pressed', i >= 0 ? 'true' : 'false');
+    btn.textContent = i >= 0 ? 'Geen tussenstop' : fresh ? 'Stop toevoegen' : 'Tussenstop';
+    btn.disabled = i < 0 && stops.length >= MAX_STOPS;
+    if (btn.disabled) byId('poiinfo').textContent = 'Hooguit ' + MAX_STOPS + ' tussenstops.';
+    byId('poitarget').hidden = !target;
+    byId('poicard').hidden = false;
+    if (own && fresh) byId('poinameinput').focus();
+  }
+  function closeCard() { cardFor = null; byId('poicard').hidden = true; }
+  byId('poiclose').addEventListener('click', closeCard);
+  byId('poistop').addEventListener('click', function () {
+    var p = cardFor;
+    if (!p) return;
+    var i = stopIndex(p);
+    if (i >= 0) { stops.splice(i, 1); stopsChanged(); return; }
+    if (stops.length >= MAX_STOPS) return;
+    var name = p.kind === 'own' ? (byId('poinameinput').value.trim() || 'Tussenstop') : (p.name || KIND[p.kind]);
+    var s = { lat: p.lat, lon: p.lon, name: name.slice(0, 60), kind: p.kind };
+    if (p.id) s.id = p.id;
+    stops.push(s);
+    stopsChanged();
+  });
+  // An own stop that is already chosen: renaming it is enough, no extra button.
+  byId('poinameinput').addEventListener('change', function () {
+    var i = cardFor ? stopIndex(cardFor) : -1;
+    if (i >= 0) { stops[i].name = this.value.trim().slice(0, 60) || 'Tussenstop'; drawStops(); autoPlan(); }
+  });
+  byId('poinameinput').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); byId('poistop').click(); } });
+  // In "Doel": a place can be the target itself.
+  byId('poitarget').addEventListener('click', function () {
+    var p = cardFor;
+    if (!p) return;
+    picked = [{ lat: p.lat, lon: p.lon }];
+    if (!$('input[name=name]').value && p.name) $('input[name=name]').value = p.name;
+    closeCard(); redraw(); autoPlan();
+  });
+  setLayer('cafe', !!layers.cafe);   // draw the buttons as remembered
+
   // --- planning ---
   var seed = 0, autoTimer = null, reqNo = 0, reversed = false;
 
@@ -451,6 +630,7 @@
         km: Number(km.value), seed: seed, reverse: reversed, heading: m === 'loop' && val('dir') !== '' ? Number(val('dir')) : null,
         name: $('input[name=name]').value, net: currentNet() || undefined,
         refs: picked.map(function (p) { return p.ref; }).filter(Boolean),
+        stops: m === 'target' ? [] : stops.map(function (s) { return { lat: s.lat, lon: s.lon, name: s.name, kind: s.kind, id: s.id }; }),
       }),
     }).then(function (r) { return r.json(); }).then(function (res) {
       if (my !== reqNo) return;                     // a newer plan is on its way
@@ -478,6 +658,8 @@
         // The unpaved share on the small line under it, before any network remark.
         var sft = surfaceText(res.surface);
         if (sft) note.textContent = sft + (note.textContent ? ' · ' + note.textContent : '');
+        // The stops alone make a longer loop than asked: say so instead of a surprise.
+        if (res.minKm) note.textContent = 'Minstens ' + res.minKm + ' km met deze tussenstops' + (note.textContent ? ' · ' + note.textContent : '');
         note.hidden = !note.textContent;
         showActions();
         return;

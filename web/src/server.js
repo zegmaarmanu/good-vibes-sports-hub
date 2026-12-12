@@ -13,9 +13,10 @@ import { parseActivityGpx, parseRouteGpx, activityToGpx, routeToGpx, safeFileNam
 import { lineChart, barChart } from './charts.js';
 import { localNodes, replaceNodes, routeNodes } from './nodes.js';
 import { POI_KINDS, PoiError, poisIn, replacePois } from './pois.js';
+import { cleanStops, insertStops, stopsAlong, sortAlong } from './stops.js';
 import { storeLinks, commitLinks, linesInBox } from './network.js';
 import { planOnNetwork, planNetworkLoop } from './netplan.js';
-import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, planRoute, planNodeLoop, planDirectedLoop, networkNodes, plannerConfigured, searchAddress, reverseRefName } from './planner.js';
+import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, planRoute, planNodeLoop, planDirectedLoop, planLoopVia, networkNodes, plannerConfigured, searchAddress, reverseRefName } from './planner.js';
 
 export const app = new Hono();
 const SPORT_KEYS = ['cycling', 'running', 'walking'];
@@ -110,11 +111,13 @@ api.get('/routes', async (c) => c.json(
     .map((r) => ({ id: String(r.id), name: r.name, distanceM: r.distance_m, updatedAt: r.updated_at })),
 ));
 api.get('/routes/:id{[0-9]+}', async (c) => {
-  const [r] = await sql`SELECT id, name, points FROM routes WHERE id = ${c.req.param('id')}`;
+  const [r] = await sql`SELECT id, name, points, stops FROM routes WHERE id = ${c.req.param('id')}`;
   if (!r) return c.json({ error: 'not found' }, 404);
   // Junctions the route passes, for the watch's "next junction" box.
   const { net, nodes } = await routeNodes(r.points).catch(() => ({ net: null, nodes: [] }));
-  return c.json({ id: String(r.id), name: r.name, points: r.points, net, nodes });
+  // Stops (tussenstops): [[name, lat, lon, at, kind], ...], in riding order.
+  const stops = (r.stops || []).map((s) => [s.name, s.lat, s.lon, s.at, s.kind]);
+  return c.json({ id: String(r.id), name: r.name, points: r.points, net, nodes, stops });
 });
 // Own copy of the junctions, sent by scripts/import-nodes.py: { net, nodes: [[osmId, ref, lat, lon], ...] }.
 // Own copy of places to stop (map layers), sent by scripts/import-pois.py: { kind, pois: [[osmId, amenity, name, lat, lon, hours, brand, cuisine, cycling, food], ...] }.
@@ -337,7 +340,9 @@ web.get('/plannen/knooppunten', async (c) => {
 web.get('/plannen/plekken', async (c) => {
   const q = c.req.query();
   try {
-    return c.json(await poisIn({ kinds: q.kinds, south: q.s, west: q.w, north: q.n, east: q.e }));
+    // The phone says how many fit on its screen without overlapping (limit), within 20-400.
+    const limit = Math.min(Math.max(Number(q.limit) || 250, 20), 400);
+    return c.json(await poisIn({ kinds: q.kinds, south: q.s, west: q.w, north: q.n, east: q.e, limit }));
   } catch (e) {
     if (e instanceof PoiError) return c.json({ error: e.message }, 400);
     console.error('plekken', e);
@@ -411,15 +416,28 @@ web.post('/plannen', async (c) => {
     // Junction routes follow the official links when the own copy covers the area.
     // Departure direction of a round trip in degrees (0 = north), or null to let the seed choose.
     const heading = b.heading === null || b.heading === undefined || b.heading === '' ? null : Number(b.heading);
+    // Stops (cafés, food, own stops): the route must pass them. In "Naar punt" and between chosen
+    // junctions each goes where it makes the smallest detour; a loop goes round past them.
+    const stops = cleanStops(b.stops);
+    let viaIndex = new Map();
+    if (stops.length && (mode === 'point' || mode === 'nodes')) {
+      if (!Array.isArray(b.points) || b.points.length < 2) throw new PlanError(mode === 'nodes' ? 'Kies minstens twee knooppunten (of één, vanaf je locatie).' : 'Kies minstens een vertrek- en eindpunt.');
+      const merged = insertStops(b.points, stops);
+      b.points = merged.map((x) => x.p);
+      merged.forEach((x, i) => { if (x.stop) viaIndex.set(i, x.stop); });
+    }
     let plan = null;
-    if (mode === 'nodes') plan = await planOnNetwork({ net, stops: b.points, profile: netProfile, unpaved: want });
-    else if (nodeLoop) plan = await planNetworkLoop({ net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, heading, profile: netProfile, unpaved: want });
+    if (mode === 'nodes') plan = await planOnNetwork({ net, stops: b.points, profile: netProfile, unpaved: want, via: viaIndex });
+    else if (nodeLoop) plan = await planNetworkLoop({ net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, heading, profile: netProfile, unpaved: want, via: stops });
     const wanted = mode === 'nodes' || nodeLoop;
     if (!plan) {
       if (!plannerConfigured()) throw new PlanError('De routeplanner is nog niet ingesteld (ORS_API_KEY ontbreekt).');
       // openrouteservice cannot aim at a share of unpaved road: plan with the profile that fits
       // the slider and its neighbour, and keep the one closest to what was asked.
-      const viaOrs = (surf) => nodeLoop
+      const loopStart = Array.isArray(b.points) ? b.points[0] : null;
+      const viaOrs = (surf) => mode === 'loop' && stops.length
+        ? planLoopVia({ profile: profileFor(nodeLoop ? (b.net === 'rwn' ? 'walk' : 'bike') : b.sport, surf), start: loopStart, km: b.km, heading, seed: Number(b.seed) || 0, stops })
+        : nodeLoop
         ? planNodeLoop({ net: b.net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, heading, surface: surf })
         : mode === 'loop' && Number.isFinite(heading)
           ? planDirectedLoop({ profile: profileFor(b.sport, surf), start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, heading, seed: Number(b.seed) || 0 })
@@ -439,6 +457,8 @@ web.post('/plannen', async (c) => {
     let rawRefs = plan.refs || (Array.isArray(b.refs) ? b.refs.map((r) => String(r).slice(0, 8)).slice(0, 50) : []);
     // "Omdraaien": the same route ridden the other way round.
     if (b.reverse === true) { plan = { ...plan, points: [...plan.points].reverse() }; rawRefs = [...rawRefs].reverse(); }
+    // Where the route passes each stop, in riding order (a loop may have reordered them).
+    const along = stopsAlong(plan.points, sortAlong(plan.points, stops)).map(({ off, ...st }) => st);
     const refs = rawRefs.filter((r, i) => r !== rawRefs[i - 1]);   // 04-04 when two junctions share a number
     const lengthM = routeLength(plan.points);
     const kmText = `${Math.round(lengthM / 1000)} km`;
@@ -451,10 +471,10 @@ web.post('/plannen', async (c) => {
     // Not saved yet: the planner shows it first, "Bewaren" stores it (POST /plannen/bewaar).
     const token = crypto.randomUUID();
     for (const [k, v] of previews) if (Date.now() - v.at > 3600_000 || previews.size > 50) previews.delete(k);
-    previews.set(token, { at: Date.now(), name, points: plan.points, source: 'plan-' + mode });
+    previews.set(token, { at: Date.now(), name, points: plan.points, source: 'plan-' + mode, stops: along });
     return c.json({ preview: token, name, distanceM: lengthM, ascentM: ascentOf(plan.points.map((p) => p[2])),
       line: plan.points.map((p) => [p[0], p[1]]), refs, network: !!plan.offNetwork, offNetwork: plan.offNetwork?.length || 0,
-      noLinks: wanted && !plan.offNetwork, surface: plan.surface || null });
+      noLinks: wanted && !plan.offNetwork, surface: plan.surface || null, stops: along, minKm: plan.minKm || null });
   } catch (e) {
     if (!(e instanceof PlanError)) console.error('plan failed', e);
     return c.json({ error: e instanceof PlanError ? e.message : 'Plannen lukte niet. Probeer het zo opnieuw.' }, e instanceof PlanError ? 400 : 502);
@@ -468,8 +488,8 @@ web.post('/plannen/bewaar', async (c) => {
   if (!p) return c.json({ error: 'Deze route is verlopen. Plan ze opnieuw.' }, 400);
   previews.delete(String(b.preview));
   const name = String(b.name || '').trim().slice(0, 120) || p.name;
-  const [r] = await sql`INSERT INTO routes (name, distance_m, ascent_m, points, source)
-    VALUES (${name}, ${routeLength(p.points)}, ${ascentOf(p.points.map((q) => q[2]))}, ${sql.json(p.points)}, ${p.source}) RETURNING id`;
+  const [r] = await sql`INSERT INTO routes (name, distance_m, ascent_m, points, source, stops)
+    VALUES (${name}, ${routeLength(p.points)}, ${ascentOf(p.points.map((q) => q[2]))}, ${sql.json(p.points)}, ${p.source}, ${sql.json(p.stops || [])}) RETURNING id`;
   return c.json({ id: String(r.id) });
 });
 
@@ -500,13 +520,15 @@ web.post(`/routes${idParam}/naam`, async (c) => {
 // Ride a saved route the other way round: the same points in reverse order. Climbing changes
 // (what went down now goes up); a name that starts with junction numbers gets them reversed too.
 web.post(`/routes${idParam}/omdraaien`, async (c) => {
-  const [r] = await sql`SELECT name, points FROM routes WHERE id = ${c.req.param('id')}`;
+  const [r] = await sql`SELECT name, points, stops FROM routes WHERE id = ${c.req.param('id')}`;
   if (!r) return c.html(V.notFoundPage(true), 404);
   if (r.points.length > 1) {
     const points = [...r.points].reverse();
     const name = reverseRefName(r.name);
+    // Stops come in the other order, each as far from the new start as it was from the old end.
+    const stops = stopsAlong(points, [...(r.stops || [])].reverse().map(({ at, ...st }) => st)).map(({ off, ...st }) => st);
     await sql`UPDATE routes SET points = ${sql.json(points)}, name = ${name}, ascent_m = ${ascentOf(points.map((q) => q[2]))},
-      updated_at = now() WHERE id = ${c.req.param('id')}`;
+      stops = ${sql.json(stops)}, updated_at = now() WHERE id = ${c.req.param('id')}`;
   }
   return c.redirect(`/routes/${c.req.param('id')}?omgedraaid=1`);
 });

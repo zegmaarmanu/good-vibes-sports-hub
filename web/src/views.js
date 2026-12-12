@@ -39,11 +39,23 @@ export const tempo = (sport, ms) => (sport === 'cycling' ? speed(ms) : pace(ms))
 
 // === Layout ===
 
+// What a stop (tussenstop) is, in words: the map layers plus your own stops.
+const STOP_KINDS = { cafe: 'Café', coffee: 'Koffie', food: 'Eten', own: 'Eigen stop' };
+// The same shapes as the markers on the planner map (plan.js), so a button looks like what it shows.
+const POI_ICONS = {
+  cafe: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5 6h10v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM15 9h2.5a2.5 2.5 0 0 1 0 5H15M5 9.5h10"/></svg>',
+  coffee: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 10h12v4a6 6 0 0 1-6 6 6 6 0 0 1-6-6zM16 11h1.5a2.5 2.5 0 0 1 0 5H16M8 3.5c-1 1.4 1 2.6 0 4M12 3.5c-1 1.4 1 2.6 0 4"/></svg>',
+  food: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2.5 1.5-3.5 4-3.5 7v3H17"/></svg>',
+  own: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5 21V4M5 4h12l-3 4 3 4H5"/></svg>',
+};
+
 const ICONS = {
   home: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/>',
   rides: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M2 13h4l3-7 5 13 3-6h5"/>',
   routes: '<circle cx="6" cy="18" r="2.6" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="18" cy="6" r="2.6" fill="none" stroke="currentColor" stroke-width="2.2"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M8.6 18H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.4"/>',
   gear: '<path fill="currentColor" d="M19.14 12.94a7.07 7.07 0 0 0 .06-.94 7.07 7.07 0 0 0-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.71 8.87a.48.48 0 0 0 .12.61l2.03 1.58a7.4 7.4 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.3.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/>',
+  // Stacked sheets: places on the map (layers). A complete svg, for use inside buttons.
+  layers: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M12 3 2 8l10 5 10-5zM2 13l10 5 10-5M2 17.5l10 5 10-5"/></svg>',
   // Two opposite arrows: the route the other way round. A complete svg, for use inside buttons.
   swap: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 8h14m-4-4 4 4-4 4M20 16H6m4-4-4 4 4 4"/></svg>',
 };
@@ -221,6 +233,8 @@ export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready =
       : html`<div class="stats big">${stat(km(r.distance_m), 'afstand')}${stat(`${Math.round(r.ascent_m)} m`, 'stijgen')}</div>`}
     ${nodes.length ? html`<p class="noderow"><span class="muted small">${net === 'rwn' ? 'Wandelknooppunten' : 'Fietsknooppunten'}</span>
       ${nodes.map((n, i) => html`${i ? html`<span class="muted" aria-hidden="true">›</span>` : ''}<b class="node">${n.ref}</b>`)}</p>` : ''}
+    ${(r.stops || []).length ? html`<ol class="stoplist" aria-label="Tussenstops">
+      ${r.stops.map((s) => html`<li><span class="stopkind">${STOP_KINDS[s.kind] || 'Stop'}</span> <b>${s.name}</b> <span class="muted">${km(s.at)}</span></li>`)}</ol>` : ''}
     ${raw(chart)}
     <div class="actions">
       ${(requestCtx.getStore() || {}).app ? '' : html`<p class="muted small">Op de watch volgen: open deze route in de Sports HUB-app en tik op <b>Start op de watch</b>.</p>`}
@@ -266,6 +280,22 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
           <ul class="results" id="planresults" hidden></ul>
           <p class="maphint" id="planhint" aria-live="polite"></p>
         </div>
+        <!-- Map layers (cafés, coffee, food) and your own stops: bottom right, under the thumb. -->
+        <div class="maplayers">
+          <div class="layerpanel" id="layerpanel" hidden role="group" aria-label="Plekken op de kaart">
+            ${Object.entries(STOP_KINDS).filter(([k]) => k !== 'own').map(([k, v]) => html`<button type="button" class="small" data-layer="${k}" aria-pressed="false">${raw(POI_ICONS[k])}<span>${v}</span></button>`)}
+            <button type="button" class="small" id="ownstop">${raw(POI_ICONS.own)}<span>Eigen stop</span></button>
+          </div>
+          <button type="button" class="small icon" id="layerbtn" aria-expanded="false" aria-controls="layerpanel" aria-label="Plekken op de kaart" title="Plekken op de kaart">${raw(ICONS.layers)}</button>
+        </div>
+        <!-- A tapped place: what it is, and make it a stop. -->
+        <div class="poicard" id="poicard" hidden role="dialog" aria-label="Plek">
+          <div class="poihead"><span class="poikind" id="poikind"></span><button type="button" class="linkbtn" id="poiclose" aria-label="Sluiten">✕</button></div>
+          <b id="poiname"></b>
+          <label id="poinamefield" hidden>Naam van je stop<input id="poinameinput" maxlength="60" placeholder="bv. Picknick aan de brug" enterkeyhint="done"></label>
+          <span class="small muted" id="poiinfo"></span>
+          <div class="poiactions"><button type="button" class="small" id="poistop" aria-pressed="false">Tussenstop</button><button type="button" class="small" id="poitarget" hidden>Als doel</button></div>
+        </div>
       </div>
 
       <!-- Under the thumb: what you change all the time, the result and the two buttons. -->
@@ -299,6 +329,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf }) {
           <button type="button" class="small icon" id="planrev" hidden aria-pressed="false" aria-label="Route omdraaien" title="Route omdraaien">${raw(ICONS.swap)}</button>
           <button type="button" class="small" id="planopts" aria-expanded="false" aria-controls="planoptions">Opties</button>
         </div>
+        <ul class="stopchips" id="planstops" hidden aria-label="Tussenstops"></ul>
         <p class="alarm" id="planerror" role="alert" hidden></p>
         <div class="plan-actions">
           <button type="button" id="plango">Plan route</button>
