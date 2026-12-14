@@ -8,6 +8,7 @@
 #define CMD_RESUME  3
 #define CMD_STATUS  4  // watch -> phone: "what's the current workout status?"
 #define CMD_CANCEL  5  // watch -> phone: discard in-progress workout, no GPX
+#define CMD_ROUTE   6  // watch -> phone: follow another route (ROUTE_PICK) during a ride
 
 // STATUS_STATE values (phone -> watch, response to CMD_STATUS)
 #define STATUS_NONE   0
@@ -217,6 +218,7 @@ static Layer *s_sel_alert;   // sport screen: red icons when something does not 
 static void prv_sel_busy_update(Layer *layer, GContext *ctx);
 static Layer *s_sel_busy;   // main screen during a ride: covers the sport choice
 static void prv_toggle_light(void);
+static bool prv_riding(void);
 
 // === AppMessage ===
 
@@ -396,6 +398,8 @@ static void prv_send_cmd(int action) {
     dict_write_int8(iter, MESSAGE_KEY_SETTINGS_GPS_ACCURACY,(int8_t)s_gps_accuracy);
     dict_write_int8(iter, MESSAGE_KEY_SETTINGS_UNITS,       s_imperial ? 1 : 0);
     if (s_route_picked) dict_write_cstring(iter, MESSAGE_KEY_ROUTE_PICK, s_route_active);
+  } else if (action == CMD_ROUTE) {
+    dict_write_cstring(iter, MESSAGE_KEY_ROUTE_PICK, s_route_active);
   }
   app_message_outbox_send();
 }
@@ -679,7 +683,7 @@ static int16_t prv_route_header_h(MenuLayer *m, uint16_t section, void *ctx) { r
 static void prv_route_header(GContext *ctx, const Layer *cell, uint16_t section, void *data) {
   GRect b = layer_get_bounds(cell);
   graphics_context_set_text_color(ctx, C_DIM);
-  graphics_draw_text(ctx, "ROUTE", fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+  graphics_draw_text(ctx, prv_riding() ? "SWITCH ROUTE" : "ROUTE", fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
                      GRect(0, 2, b.size.w, 24), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, NULL);
 }
@@ -689,7 +693,7 @@ static int16_t prv_route_row_h(MenuLayer *m, MenuIndex *idx, void *ctx) { return
 static void prv_route_row(GContext *ctx, const Layer *cell, MenuIndex *idx, void *data) {
   static char sub[24];
   if (idx->row == 0) {
-    menu_cell_basic_draw(ctx, cell, "No route", "Record only", NULL);
+    menu_cell_basic_draw(ctx, cell, "No route", prv_riding() ? "Keep recording" : "Record only", NULL);
     return;
   }
   RouteItem *r = &s_routes[idx->row - 1];
@@ -707,6 +711,19 @@ static void prv_route_pick(MenuLayer *m, MenuIndex *idx, void *ctx) {
   s_route_picked = true;
   prv_update_route_label();
   window_stack_remove(s_route_win, false);
+  if (prv_riding()) {
+    // During a ride: only the route changes, the recording goes on. The old guidance goes
+    // away at once; the phone sends the new route with the next GPS fix.
+    prv_send_cmd(CMD_ROUTE);
+    s_nav_state = NAV_NONE;
+    s_nav_path_n = 0;
+    s_nav_name[0] = 0;
+    s_node_known = false; s_node_ref[0] = 0; s_node_next[0] = 0;
+    s_stop_known = false; s_stop_name[0] = 0;
+    vibes_short_pulse();
+    window_stack_push(s_workout_win, true);
+    return;
+  }
   action_start();
 }
 
@@ -777,8 +794,16 @@ static void prv_sel_up(ClickRecognizerRef r, void *ctx) {
   prv_update_sport_label();
 }
 
+static bool prv_can_switch_route(void) { return prv_riding() && s_routes_known && s_route_n > 0; }
+
 static void prv_sel_down(ClickRecognizerRef r, void *ctx) {
-  if (prv_riding()) { prv_toggle_light(); return; }   // nothing else to do here during a ride
+  if (prv_riding()) {
+    // During a ride: another route (recording goes on); light/dark stays on long DOWN.
+    if (s_up_armed) return;
+    if (prv_can_switch_route()) window_stack_push(s_route_win, true);
+    else prv_toggle_light();
+    return;
+  }
   if (s_state != STATE_SELECT) return;
   s_sport = (s_sport == SPORT_WALKING) ? 0 : s_sport + 1;
   prv_update_sport_label();
@@ -1893,7 +1918,8 @@ static void prv_stop_apply(DictionaryIterator *iter) {
 // === Main screen during a ride ===
 // A band in the "on" colour (white, black in light) says a ride is running: ACTIVE or
 // PAUSED, the sport, time, distance and the route. SELECT opens the ride, UP twice stops
-// it, DOWN switches light/dark. BACK leaves the app; the ride keeps running.
+// it, DOWN opens the route list to follow another route (light/dark when there are no
+// routes; long DOWN always). BACK leaves the app; the ride keeps running.
 
 static void prv_sel_busy_refresh(void) {
   if (!s_sel_busy) return;
@@ -1979,11 +2005,17 @@ static void prv_sel_busy_update(Layer *layer, GContext *ctx) {
     graphics_draw_text(ctx, "Press UP again to stop", f18b, GRect(8, band_h + 6, w - 16, 46),
                        GTextOverflowModeWordWrap, GTextAlignmentLeft, NULL);
   } else if (s_state == STATE_ACTIVE || s_state == STATE_PAUSED) {
-    // Labels next to the buttons: open (SELECT is in the band), light/dark at DOWN.
+    // Labels next to the buttons: open (SELECT is in the band), at DOWN another route,
+    // or light/dark when there are no routes.
     graphics_context_set_text_color(ctx, C_FG);
-    graphics_draw_text(ctx, s_light ? "DARK" : "LIGHT", f18b, GRect(8, 158, w - 54, 22),
-                       GTextOverflowModeFill, GTextAlignmentRight, NULL);
-    prv_draw_contrast(ctx, GPoint(w - 34, 171), 7, C_FG, C_BG);
+    if (prv_can_switch_route()) {
+      graphics_draw_text(ctx, "OTHER ROUTE", f18b, GRect(8, 158, w - 34, 22),
+                         GTextOverflowModeFill, GTextAlignmentRight, NULL);
+    } else {
+      graphics_draw_text(ctx, s_light ? "DARK" : "LIGHT", f18b, GRect(8, 158, w - 54, 22),
+                         GTextOverflowModeFill, GTextAlignmentRight, NULL);
+      prv_draw_contrast(ctx, GPoint(w - 34, 171), 7, C_FG, C_BG);
+    }
     graphics_context_set_text_color(ctx, C_DIM);
     graphics_draw_text(ctx, "\xe2\x96\xbc", s_icon_font_14, GRect(w - 20, 161, 20, 24),
                        GTextOverflowModeFill, GTextAlignmentCenter, NULL);

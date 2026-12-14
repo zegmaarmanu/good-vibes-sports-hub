@@ -8,7 +8,8 @@ package re.clet.pebblestrava
  *
  * The active route comes first, then the newest. Names are cut to NAME_MAX characters and
  * the whole text stays under MAX_BYTES so it fits in one AppMessage with the status answer.
- * The watch sends the chosen id back with CMD_START (ROUTE_PICK, "" = no route).
+ * The watch sends the chosen id back with CMD_START (ROUTE_PICK, "" = no route), or with
+ * CMD_ROUTE when the rider switches route during a ride.
  */
 object WatchRoutes {
     const val MAX_ROUTES = 10

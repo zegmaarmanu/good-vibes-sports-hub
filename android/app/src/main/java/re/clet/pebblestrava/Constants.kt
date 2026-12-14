@@ -61,6 +61,7 @@ object Constants {
     const val CMD_RESUME = 3
     const val CMD_STATUS = 4   // watch -> phone: "what's the current workout status?"
     const val CMD_CANCEL = 5   // watch -> phone: discard in-progress workout, no GPX
+    const val CMD_ROUTE  = 6   // watch -> phone: follow another route (ROUTE_PICK) during a ride; recording goes on
 
     // STATUS_STATE values (phone -> watch, response to CMD_STATUS)
     const val STATUS_NONE   = 0   // no workout in progress

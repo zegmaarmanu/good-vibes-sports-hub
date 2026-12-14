@@ -207,7 +207,7 @@ class GpsService : Service() {
                 val unitsVal = intent.getIntExtra(EXTRA_UNITS, -1)
                 if (unitsVal == 0 || unitsVal == 1) imperial = (unitsVal == 1)
                 // Route chosen in the watch's route menu ("" = ride without a route).
-                if (cmdAction == Constants.CMD_START) intent.getStringExtra(EXTRA_ROUTE_PICK)?.let { pick ->
+                if (cmdAction == Constants.CMD_START || cmdAction == Constants.CMD_ROUTE) intent.getStringExtra(EXTRA_ROUTE_PICK)?.let { pick ->
                     val id = if (pick.isNotEmpty() && RouteStore(this).load(pick) != null) pick else ""
                     prefs().edit().putString(Constants.PREF_ACTIVE_ROUTE, id).apply()
                 }
@@ -448,6 +448,14 @@ class GpsService : Service() {
                 clearNav()
                 setGpsRate(false)
                 updateNotification("Cancelled")
+            }
+            Constants.CMD_ROUTE -> {
+                // Another route chosen on the watch during a ride: only the guidance changes,
+                // the recording (track, time, distance) goes on as it was.
+                if (workoutState == Constants.STATUS_NONE) return
+                clearNav()
+                loadActiveRoute()
+                Log.d(TAG, "Route switched during the ride to '${if (navigator != null) routeName else "none"}'")
             }
             Constants.CMD_STATUS -> {
                 messenger.sendStatus(
