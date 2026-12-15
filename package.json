@@ -1,7 +1,7 @@
 {
   "name": "good-vibes-sports-hub",
   "author": "clet",
-  "version": "2.12.0",
+  "version": "2.13.0",
   "keywords": ["pebble-app"],
   "private": true,
   "dependencies": {},
