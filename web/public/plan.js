@@ -25,7 +25,7 @@
   var map = L.map(el, { zoomControl: false, preferCanvas: true }).setView([50.85, 4.35], 8);
   L.control.zoom({ position: 'bottomleft' }).addTo(map);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · knooppunten Vlaanderen: <a href="https://toerismevlaanderen.be/nl/cijfers/open-data">Toerisme Vlaanderen</a>',
   }).addTo(map);
 
   var here = null, hereMarker = null;

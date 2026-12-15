@@ -15,7 +15,7 @@ for c in belgium netherlands; do
   curl -sSfL --retry 3 -z "$c.osm.pbf" -o "$c.osm.pbf.part" "https://download.geofabrik.de/europe/$c-latest.osm.pbf" \
     && [ -s "$c.osm.pbf.part" ] && mv "$c.osm.pbf.part" "$c.osm.pbf" || rm -f "$c.osm.pbf.part"
 done
-.venv/bin/python "$HERE/import-nodes.py" --pbf belgium.osm.pbf --pbf netherlands.osm.pbf \
+.venv/bin/python "$HERE/import-nodes.py" --pbf belgium.osm.pbf --pbf netherlands.osm.pbf --tv \
   --url "$URL" --token-file "$TOKEN_FILE"
 .venv/bin/python "$HERE/import-pois.py" --pbf belgium.osm.pbf --pbf netherlands.osm.pbf \
   --url "$URL" --token-file "$TOKEN_FILE"

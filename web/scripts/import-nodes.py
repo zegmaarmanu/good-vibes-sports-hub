@@ -8,11 +8,12 @@ OpenStreetMap extracts, sent to sport.zegmaarmanu.be:
   a graph of segments between junctions and crossings, table network_links. The planner
   routes over these, so a route follows the signposted network.
 
-    import-nodes.py --pbf belgium.osm.pbf --pbf netherlands.osm.pbf \
+    import-nodes.py --pbf belgium.osm.pbf --pbf netherlands.osm.pbf --tv \
         --url https://sport.zegmaarmanu.be --token-file ~/claude-code/.secrets/sports-hub/nodes-token.txt
 
 Needs pyosmium (pip install osmium). Downloads: https://download.geofabrik.de/europe/
 With --out the data is also written as JSON, without --url nothing is sent.
+--tv merges the official networks of Flanders (Toerisme Vlaanderen, open data), see tv_nodes.py.
 OpenStreetMap data, (c) OpenStreetMap contributors, ODbL.
 """
 import argparse
@@ -279,6 +280,7 @@ def main():
     ap.add_argument('--token-file')
     ap.add_argument('--out')
     ap.add_argument('--no-links', action='store_true', help='only the junctions')
+    ap.add_argument('--tv', action='store_true', help='merge the official Flemish networks of Toerisme Vlaanderen')
     a = ap.parse_args()
 
     ways, wnodes, coords, wsurf = {}, {}, {}, {}
@@ -296,6 +298,13 @@ def main():
         Nodes(needed, coords, junctions).apply_file(f)
         log(f'{f}: rcn {len(junctions["rcn"])}, rwn {len(junctions["rwn"])}')
     links = {} if a.no_links else {net: build_links(net, ways, wnodes, coords, junctions, wsurf) for net in NETS}
+    if a.tv:
+        import tv_nodes
+        for net in NETS:
+            tv_n, tv_s = tv_nodes.fetch(net)
+            tv_nodes.merge(net, junctions[net], links.setdefault(net, []), tv_n, [] if a.no_links else tv_s, simplify, encode)
+        if a.no_links:
+            links = {}
 
     if a.out:
         with open(a.out, 'w') as fh:
