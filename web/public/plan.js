@@ -259,6 +259,7 @@
     ico.className = 'lineico mk mk-' + kind;
     ico.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18">' + PIN[kind] + '</svg>';
     showSetup();
+    renderList();
   }
   function setStart(p) {
     startPt = { lat: p.lat, lon: p.lon, name: p.name || '', ref: p.ref };
@@ -290,6 +291,7 @@
     root.classList.toggle('noend', !!byId('endstatus').textContent && !e);
     var eh = byId('endhome');
     if (eh) eh.hidden = !(trip() === 'to' && !needStart() && !fromHome() && !(e && e.lat === home.lat && e.lon === home.lon));
+    renderList();                                  // the list shows start and end too (desktop: with Wijzig)
   }
 
   function showMode() {
@@ -1363,6 +1365,24 @@
       what.appendChild(t); if (sub.textContent) what.appendChild(sub);
       var side = document.createElement('span'); side.className = 'side';
       if (lastRes) { var tot = document.createElement('span'); tot.className = 'tot'; tot.textContent = 'km ' + km1(it.at); side.appendChild(tot); }
+      // Desktop: start and end are changed here, in the list (the lines above it step aside).
+      if (wideMq.matches && (it.type === 'start' || (it.type === 'end' && !it.loop))) {
+        var isStart = it.type === 'start';
+        if (isStart ? m !== 'target' && !needStart() : !!endPt()) {
+          var ch = document.createElement('button');
+          ch.type = 'button'; ch.className = 'linkbtn';
+          ch.textContent = 'Wijzig'; ch.setAttribute('aria-label', isStart ? 'Start wijzigen' : 'Einde wijzigen');
+          ch.addEventListener('click', function () { byId(isStart ? 'startchange' : 'endchange').click(); });
+          side.appendChild(ch);
+        }
+        var eh = !isStart && byId('endhome');
+        if (eh && trip() === 'to' && !needStart() && !fromHome() && !(endPt() && endPt().lat === home.lat && endPt().lon === home.lon)) {
+          var hb = document.createElement('button');
+          hb.type = 'button'; hb.className = 'small'; hb.textContent = 'Naar huis';
+          hb.addEventListener('click', function () { eh.click(); });
+          side.appendChild(hb);
+        }
+      }
       if (it.type === 'stop') {
         var si = stopIndex(it);
         if (drag) {

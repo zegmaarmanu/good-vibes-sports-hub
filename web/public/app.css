@@ -406,6 +406,9 @@ ol.stoplist li { padding: 4px 0; }
   .planner.listdock section.routelist { position: static; inset: auto; z-index: auto; padding: 2px 4px 4px 0; background: none;
     flex: 1 1 auto; min-height: 140px; overflow-y: auto; border-top: 2px solid var(--ink); padding-top: 12px; }
   .planner.listdock .plan-actions { margin-top: auto; }
+  /* Start and end once: in the list, with Wijzig there. Above it only while still to be chosen. */
+  .planner.listdock:not(.nostart) .startstep .startline { display: none; }
+  .planner.listdock:not(.noend) .endline { display: none; }
   /* Narrow column: a stop's km and buttons go under its name, so the name stays readable. */
   .planner.listdock .rlitems li.stop { grid-template-columns: 44px minmax(0, 1fr); }
   .planner.listdock .rlitems li.stop .side { grid-column: 2; padding: 4px 0 2px; }
