@@ -715,7 +715,7 @@
     fetch('/plannen/bewaar', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'x-csrf': csrf },
-      body: JSON.stringify({ preview: preview.token, name: byId('routename').value.trim() }),
+      body: JSON.stringify({ preview: preview.token, name: byId('routename').value.trim(), replace: edit && !saveNew ? edit.id : undefined }),
     }).then(function (r) { return r.json(); }).then(function (res) {
       if (res.id) { location.href = '/routes/' + res.id + (after || ''); return; }
       err.textContent = res.error || 'Bewaren lukte niet.'; err.hidden = false;
@@ -733,7 +733,7 @@
     var target = mode() === 'target';
     if (!preview && !(target && picked.length)) return;
     if (!rname.value.trim() && preview) rname.value = preview.name;
-    byId('savetitle').textContent = target ? 'Doel bewaren' : 'Route bewaren';
+    byId('savetitle').textContent = target ? 'Doel bewaren' : edit ? 'Route aanpassen' : 'Route bewaren';
     byId('saveerror').hidden = true;
     sbox.showModal();
   }
@@ -746,6 +746,7 @@
   sbox.addEventListener('click', function (e) { if (e.target === sbox) sbox.close(); });   // tap beside it
   byId('savewatch').addEventListener('click', function () { saveAs(this, inApp ? '?watch=1' : ''); });
   byId('saveonly').addEventListener('click', function () { saveAs(this, inApp ? '' : '?gpx=1'); });
+  byId('savenew').addEventListener('click', function () { saveNew = true; save(this, ''); saveNew = false; });
   // Your answers to the first questions in one row under the search (phone); tap it to change them.
   function checkedText(name) {
     var i = document.querySelector('input[name="' + name + '"]:checked');
@@ -1064,7 +1065,7 @@
   // Replan by itself as soon as there is enough to plan with.
   function autoPlan() {
     clearTimeout(autoTimer);
-    if (wzOpen) return;                              // first the questions
+    if (wzOpen || holdPlan) return;                  // first the questions; an opened route shows as saved
     var m = mode(), n = points().length;
     if (m === 'target' || (!configured && needsOrs()) || (m === 'loop' ? n < 1 : n < 2)) { if (preview) dropPreview(); return; }
     autoTimer = setTimeout(function () { plan(); }, 350);
@@ -1105,7 +1106,19 @@
       if (my !== reqNo) return;                     // a newer plan is on its way
       root.classList.remove('busy');
       if (res.id) { location.href = '/routes/' + res.id + saveAfter; return; }
-      if (res.preview) {
+      if (res.preview) { showPlan(res, m); return; }
+      err.textContent = res.error || 'Plannen lukte niet.'; err.hidden = false;
+      showActions();
+    }).catch(function () {
+      if (my !== reqNo) return;
+      root.classList.remove('busy');
+      err.textContent = 'Geen verbinding met de server.'; err.hidden = false;
+      showActions();
+    });
+  }
+
+  // A planned route on the map, with its length, notes and list (also a saved route opened to change it).
+  function showPlan(res, m) {
         preview = { token: res.preview, name: res.name };
         if (!typedName()) byId('routename').value = res.name;
         resultLayer.clearLayers();
@@ -1140,16 +1153,6 @@
         showSetup();
         renderList();
         showActions();
-        return;
-      }
-      err.textContent = res.error || 'Plannen lukte niet.'; err.hidden = false;
-      showActions();
-    }).catch(function () {
-      if (my !== reqNo) return;
-      root.classList.remove('busy');
-      err.textContent = 'Geen verbinding met de server.'; err.hidden = false;
-      showActions();
-    });
   }
 
   // Share of unpaved road, when the planner knows it (routes over ordinary roads).
@@ -1231,6 +1234,7 @@
   // be dragged (or moved with the arrow keys) into another order, removed, or added by search or
   // on the map. From here the route is saved and printed as a junction strip.
   var lastRes = null, stopsOrdered = false, listOpen = false;
+  var edit = root.dataset.edit ? JSON.parse(root.dataset.edit) : null, holdPlan = false, saveNew = false;
   var rlist = byId('rlitems');
   function km1(m) { return (Math.round(m / 100) / 10).toFixed(1).replace('.', ','); }
   function svgOf(kind) {
@@ -1434,8 +1438,37 @@
     if (!ownPending) byId('ownstop').click();
   });
 
-  showMode();
-  wzShow(0);
+  // A saved route opened to change it ("Aanpassen in de planner"): no questions, the answers
+  // come from the route, and it shows as it was saved until something is changed. Saving then
+  // replaces it ("Als nieuwe route bewaren" keeps it).
+  if (edit) {
+    wzFirst = false; wzOpen = false; root.classList.remove('wz'); wz.hidden = true;
+    setVal('trip', edit.trip); setVal('sport', edit.sport); setVal('via', edit.via); setVal('from', 'pick');
+    startPt = { lat: edit.start.lat, lon: edit.start.lon, name: edit.start.name || '', ref: edit.start.ref };
+    picked = edit.picked.map(function (p) { return { lat: p.lat, lon: p.lon, ref: p.ref, end: p.end, name: p.name }; });
+    stops = edit.stops.slice();
+    if (edit.trip === 'loop') km.value = edit.km;
+    // An own name stays; a name the planner made (numbers, "Rondje 31 km", "Fiets 9,6 km") follows the changes.
+    var madeName = /^(\d{1,3}-)+\d{1,3} (rondje \d+ km|fietsen|wandelen)$|^Rondje \d+ km\b|^(Fiets|E-bike|Wandelen)( offroad| verhard)? \d+(,\d)? km$/.test(edit.name);
+    rname.value = edit.name; rname.dataset.typed = madeName ? '' : '1';
+    syncRefs();
+    holdPlan = true;
+    showMode();
+    holdPlan = false;
+    drawStops();
+    redraw();
+    toKey = JSON.stringify([points(), stops.length, val('sport'), val('surface')]);
+    showPlan(edit.res, mode());
+    setTimeout(function () { map.invalidateSize(); map.fitBounds(L.polyline(edit.res.line).getBounds(), { padding: [20, 20] }); }, 0);
+    showStart(); showEnd();
+    byId('savenew').hidden = false;
+    if (inApp) byId('saveonly').textContent = 'Bewaren';
+    if (!startPt.ref) nameStart(startPt);
+    if (picked.length && picked[picked.length - 1].end) nameEnd(picked[picked.length - 1]);
+  } else {
+    showMode();
+    wzShow(0);
+  }
   // The map's box is only final once the page is laid out (sticky header, phone bars).
   window.addEventListener('load', function () { map.invalidateSize(); });
   window.addEventListener('resize', function () { map.invalidateSize(); });

@@ -46,3 +46,17 @@ document.addEventListener('submit', function (e) {
     if (what === 'merge' && !window.confirm(n + ' ritten samenvoegen tot één nieuwe rit? De losse ritten blijven staan.')) e.preventDefault();
   });
 })();
+
+// Forms that save themselves: the title (on Enter or when leaving the field) and the sport menu.
+document.querySelectorAll('form[data-autosave]').forEach(function (f) {
+  f.querySelectorAll('input[name=name]').forEach(function (inp) {
+    var was = inp.value;
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Escape') { inp.value = was; inp.blur(); } });
+    inp.addEventListener('change', function () {
+      inp.value = inp.value.trim();
+      if (!inp.value) { inp.value = was; return; }
+      if (inp.value !== was) f.requestSubmit();
+    });
+  });
+  f.querySelectorAll('select').forEach(function (s) { s.addEventListener('change', function () { f.requestSubmit(); }); });
+});

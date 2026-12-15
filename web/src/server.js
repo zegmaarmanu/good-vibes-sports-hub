@@ -294,9 +294,10 @@ web.get('/ritten/:file{[0-9]+\\.gpx}', async (c) => {
 
 web.post(`/ritten${idParam}/naam`, async (c) => {
   const body = c.get('body');
-  const name = String(body.name || '').trim().slice(0, 120);
+  // The title form sends only the name, the sport menu only the sport.
+  const name = body.name === undefined ? null : String(body.name).trim().slice(0, 120);
   const sport = SPORT_KEYS.includes(body.sport) ? body.sport : null;
-  await sql`UPDATE activities SET name = ${name}, sport = coalesce(${sport}, sport), updated_at = now() WHERE id = ${c.req.param('id')}`;
+  await sql`UPDATE activities SET name = coalesce(${name}, name), sport = coalesce(${sport}, sport), updated_at = now() WHERE id = ${c.req.param('id')}`;
   return c.redirect(`/ritten/${c.req.param('id')}`);
 });
 
@@ -352,7 +353,41 @@ web.post('/routes/import', async (c) => {
 
 // === Route planner ===
 
-web.get('/plannen', async (c) => c.html(V.planPage({ configured: plannerConfigured(), sports: SPORTS, surfaces: SURFACES, networks: NETWORKS, csrf: csrf(c), home: await getSetting('home', null) })));
+web.get('/plannen', async (c) => {
+  const edit = /^[0-9]{1,18}$/.test(c.req.query('route') || '') ? await routeForEdit(c.req.query('route')) : null;
+  return c.html(V.planPage({ configured: plannerConfigured(), sports: SPORTS, surfaces: SURFACES, networks: NETWORKS, csrf: csrf(c), home: await getSetting('home', null), edit }));
+});
+
+/**
+ * A saved route back in the planner ("Aanpassen in de planner"): the planner's answers as far
+ * as the route tells them (how it was planned is in its source; sport and via points are not
+ * stored, so a junction route gives its junctions and a road route its start and end), plus
+ * the route itself as the shown plan, so it only changes once something is changed.
+ */
+async function routeForEdit(id) {
+  const [r] = await sql`SELECT id, name, points, source, stops, distance_m, ascent_m FROM routes WHERE id = ${id}`;
+  if (!r || r.points.length < 2) return null;
+  const pts = r.points, a = pts[0], z = pts[pts.length - 1];
+  const m = /^plan-(loop|point|nodes)(?:-(rcn|rwn))?$/.exec(r.source || '');
+  const kind = m ? m[1] : routeLength([a, z]) < 80 ? 'loop' : 'point';
+  const net = m && m[2] ? m[2] : kind === 'nodes' ? 'rcn' : null;
+  const walk = net === 'rwn' || /wandel|lopen/i.test(r.name);
+  let junctions = [];
+  if (kind === 'nodes') junctions = (await routeNodes(pts, [net]).catch(() => ({ nodes: [] }))).nodes.map((n) => ({ lat: n.lat, lon: n.lon, ref: n.ref }));
+  const token = crypto.randomUUID();
+  for (const [k, v] of previews) if (Date.now() - v.at > 3600_000 || previews.size > 50) previews.delete(k);
+  previews.set(token, { at: Date.now(), name: r.name, points: pts, source: r.source, stops: r.stops || [] });
+  const passed = net ? (await routeNodes(pts, [net]).catch(() => ({ nodes: [] }))).nodes.map((n) => ({ ref: n.ref, at: n.at })) : [];
+  return {
+    id: String(r.id), name: r.name, trip: kind === 'loop' ? 'loop' : 'to', via: net || 'road', sport: walk ? 'walk' : 'bike',
+    km: Math.max(1, Math.round(r.distance_m / 1000)),
+    start: junctions.length ? junctions[0] : { lat: a[0], lon: a[1] },
+    picked: kind === 'nodes' ? junctions.slice(1) : kind === 'point' ? [{ lat: z[0], lon: z[1], end: true }] : [],
+    stops: (r.stops || []).map((st) => ({ lat: st.lat, lon: st.lon, name: st.name, kind: st.kind, id: st.id })),
+    res: { preview: token, name: r.name, distanceM: r.distance_m, ascentM: r.ascent_m, line: pts.map((p) => [p[0], p[1]]),
+      stops: r.stops || [], nodes: passed },
+  };
+}
 
 web.get('/plannen/knooppunten', async (c) => {
   const q = c.req.query();
@@ -534,6 +569,12 @@ web.post('/plannen/bewaar', async (c) => {
   if (!p) return c.json({ error: 'Deze route is verlopen. Plan ze opnieuw.' }, 400);
   previews.delete(String(b.preview));
   const name = String(b.name || '').trim().slice(0, 120) || p.name;
+  // Changed in the planner ("Aanpassen in de planner"): the saved route gets the new version.
+  if (/^[0-9]{1,18}$/.test(String(b.replace || ''))) {
+    const [u] = await sql`UPDATE routes SET name = ${name}, distance_m = ${routeLength(p.points)}, ascent_m = ${ascentOf(p.points.map((q) => q[2]))},
+      points = ${sql.json(p.points)}, source = ${p.source}, stops = ${sql.json(p.stops || [])}, updated_at = now() WHERE id = ${String(b.replace)} RETURNING id`;
+    if (u) return c.json({ id: String(u.id) });
+  }
   const [r] = await sql`INSERT INTO routes (name, distance_m, ascent_m, points, source, stops)
     VALUES (${name}, ${routeLength(p.points)}, ${ascentOf(p.points.map((q) => q[2]))}, ${sql.json(p.points)}, ${p.source}, ${sql.json(p.stops || [])}) RETURNING id`;
   return c.json({ id: String(r.id) });

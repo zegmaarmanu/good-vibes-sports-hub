@@ -587,3 +587,11 @@ dialog.savebox .routename input { font-size: 22px; max-width: calc(100% - 26px);
 .selbar button { flex: 1; min-height: 56px; margin: 0; padding: 0 12px; }
 .selbar button.danger { margin: 0; }
 @media (min-width: 720px) { .selbar { margin: 0; } .selbar #selcount { flex-basis: auto; flex: 2; } }
+
+/* Name as the page title, editable in place (same field as the planner's save box). */
+.titleedit h1 { margin: 8px 0 6px; }
+.titleedit .routename input { font-size: 32px; line-height: 1.15; font-weight: 800; max-width: calc(100% - 30px); }
+@media (max-width: 719px) { .titleedit .routename input { font-size: 26px; } }
+.metaline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; }
+.metaline select { width: auto; min-height: 44px; margin: 0; padding: 0 10px; font: inherit; color: var(--ink); }
+dialog.savebox .savenew { display: block; margin: 14px auto 0; min-height: 44px; }

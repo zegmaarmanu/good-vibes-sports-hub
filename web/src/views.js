@@ -166,6 +166,14 @@ export function dashboardPage({ periods, weeks, recent }) {
     ${planBar}` });
 }
 
+// The name as the page title, changed right there (as in the planner's save box): tap, type,
+// Enter or tap elsewhere saves it.
+const PENCIL = '<svg class="pencil" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>';
+const titleEdit = (action, name, csrf, what) => html`<form method="post" action="${action}" class="titleedit" data-autosave>
+  <input type="hidden" name="csrf" value="${csrf}">
+  <h1><label class="routename" title="Tik om de naam aan te passen"><input name="name" value="${name}" maxlength="120" required aria-label="Naam van ${what} (tik om aan te passen)" enterkeyhint="done" autocomplete="off">${raw(PENCIL)}</label></h1>
+</form>`;
+
 function activityList(list, pickable = false) {
   if (!list.length) return html`<p class="empty">Nog geen ritten. Ze verschijnen hier zodra je telefoon gekoppeld is (<a href="/koppel">koppelen</a>) of als je een GPX importeert.</p>`;
   return html`<ul class="list">${list.map((a) => html`<li>${pickable ? html`<label class="pick"><input type="checkbox" name="ids" value="${a.id}"><span class="sr">${a.name || sportLabel(a.sport)} kiezen</span></label>` : ''}<a href="/ritten/${a.id}">
@@ -209,8 +217,12 @@ export function activityPage({ a, charts, zones, maxHr, geo, csrf }) {
   return layout({
     title: a.name || sportLabel(a.sport), active: 'ritten', body: html`
     <p class="crumb"><a href="/ritten">‹ Ritten</a></p>
-    <h1>${a.name || sportLabel(a.sport)}</h1>
-    <p class="muted">${sportLabel(a.sport)} · ${dateLong(a.started_at)}${a.interrupted ? ' · onderbroken opname' : ''}</p>
+    ${titleEdit(`/ritten/${a.id}/naam`, a.name || sportLabel(a.sport), csrf, 'de rit')}
+    <form method="post" action="/ritten/${a.id}/naam" class="metaline muted" data-autosave>
+      <input type="hidden" name="csrf" value="${csrf}">
+      <select name="sport" aria-label="Sport van deze rit">${Object.entries(SPORTS).map(([k, v]) => html`<option value="${k}" ${k === a.sport ? raw('selected') : ''}>${v}</option>`)}</select>
+      <span>· ${dateLong(a.started_at)}${a.interrupted ? ' · onderbroken opname' : ''}</span>
+    </form>
     <div id="map" class="map" data-geo="${JSON.stringify(geo)}"></div>
     <div class="stats big">
       ${stat(km(a.distance_m), 'afstand')}
@@ -226,18 +238,10 @@ export function activityPage({ a, charts, zones, maxHr, geo, csrf }) {
     </section>` : ''}
     <div class="actions">
       <a class="button" href="/ritten/${a.id}.gpx">GPX downloaden</a>
-      <details class="box"><summary>Naam wijzigen of verwijderen</summary>
-        <form method="post" action="/ritten/${a.id}/naam" class="stack">
-          <input type="hidden" name="csrf" value="${csrf}">
-          <label>Naam<input name="name" value="${a.name}" maxlength="120"></label>
-          <label>Sport<select name="sport">${Object.entries(SPORTS).map(([k, v]) => html`<option value="${k}" ${k === a.sport ? raw('selected') : ''}>${v}</option>`)}</select></label>
-          <button>Opslaan</button>
-        </form>
-        <form method="post" action="/ritten/${a.id}/verwijderen" data-confirm="Deze rit definitief verwijderen?">
-          <input type="hidden" name="csrf" value="${csrf}">
-          <button class="danger">Rit verwijderen</button>
-        </form>
-      </details>
+      <form method="post" action="/ritten/${a.id}/verwijderen" data-confirm="Deze rit definitief verwijderen?">
+        <input type="hidden" name="csrf" value="${csrf}">
+        <button class="danger">Rit verwijderen</button>
+      </form>
     </div>
     <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/arrows.js"></script><script src="/static/map.js"></script>` });
 }
@@ -298,7 +302,7 @@ export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready =
     title: r.name, active: 'routes', body: html`
     ${go ? html`<meta http-equiv="refresh" content="0;url=${go}"><p class="notice" role="status">Bewaard. ${then === 'gpx' ? 'Je GPX-bestand wordt gedownload.' : 'Op weg naar je watch.'}</p>` : ''}
     <p class="crumb"><a href="/routes">‹ Routes</a></p>
-    <h1>${r.name}</h1>
+    ${titleEdit(`/routes/${r.id}/naam`, r.name, csrf, 'de route')}
     ${flipped ? html`<p class="notice" role="status">Omgedraaid: je rijdt deze route nu in de andere richting. De pijlen op de kaart tonen de richting.</p>` : ''}
     ${ready ? html`<p class="notice" role="status">Staat klaar op je telefoon. Op de watch: kies je sport en druk SELECT, deze route staat bovenaan.</p>` : ''}
     <div id="map" class="map" data-geo="${JSON.stringify(geo)}" data-route="1"></div>
@@ -316,19 +320,13 @@ export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready =
         <input type="hidden" name="csrf" value="${csrf}">
         <button>${raw(ICONS.swap)} Route omdraaien</button>
       </form>` : ''}
-${nodes.length >= 2 || (r.stops || []).length ? html`<a class="button" href="/routes/${r.id}/strip${net ? `?net=${net}` : ''}">${nodes.length >= 2 ? 'Knooppuntenstrip afdrukken' : 'Routelijst afdrukken'}</a>` : ''}
+${r.points.length > 1 ? html`<a class="button" href="/plannen?route=${r.id}">Aanpassen in de planner</a>` : ''}
+      ${nodes.length >= 2 || (r.stops || []).length ? html`<a class="button" href="/routes/${r.id}/strip${net ? `?net=${net}` : ''}">${nodes.length >= 2 ? 'Knooppuntenstrip afdrukken' : 'Routelijst afdrukken'}</a>` : ''}
       <a class="button" href="/routes/${r.id}.gpx">GPX downloaden</a>
-      <details class="box"><summary>Naam wijzigen of verwijderen</summary>
-        <form method="post" action="/routes/${r.id}/naam" class="stack">
-          <input type="hidden" name="csrf" value="${csrf}">
-          <label>Naam<input name="name" value="${r.name}" maxlength="120" required></label>
-          <button>Opslaan</button>
-        </form>
-        <form method="post" action="/routes/${r.id}/verwijderen" data-confirm="Deze route verwijderen?">
-          <input type="hidden" name="csrf" value="${csrf}">
-          <button class="danger">Route verwijderen</button>
-        </form>
-      </details>
+      <form method="post" action="/routes/${r.id}/verwijderen" data-confirm="Deze route verwijderen?">
+        <input type="hidden" name="csrf" value="${csrf}">
+        <button class="danger">Route verwijderen</button>
+      </form>
     </div>
     ${(requestCtx.getStore() || {}).app ? html`<div class="actionbar"><a class="button primary" href="gvsports://follow?id=${r.id}&amp;start=1">Start op de watch</a></div>` : ''}
     <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/arrows.js"></script><script src="/static/map.js"></script>` });
@@ -405,7 +403,7 @@ export function stripPage({ r, net, items, print = false }) {
 </main>${print ? raw('<script>window.addEventListener("load", function () { setTimeout(function () { window.print(); }, 300); });</script>') : ''}</body></html>`;
 }
 
-export function planPage({ configured, sports, surfaces, networks, csrf, home }) {
+export function planPage({ configured, sports, surfaces, networks, csrf, home, edit = null }) {
   // A row of large tap targets instead of a dropdown: one choice, always visible.
   const seg = (name, label, options, checked) => html`<fieldset class="seg" id="${name}Field"><legend>${label}</legend>
     <div>${Object.entries(options).map(([k, v]) => html`<label><input type="radio" name="${name}" value="${k}"${k === checked ? ' checked' : ''}><span>${String(v).replace('knooppunten', '\u00ADknooppunten')}</span></label>`)}</div></fieldset>`;
@@ -414,7 +412,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
     title: 'Route plannen', active: 'routes', body: html`
     <p class="crumb plan-crumb"><a href="/routes">‹ Routes</a></p>
     <h1 class="plan-title">Route plannen</h1>
-    <div id="planner" class="planner wz${home ? ' hashome' : ''}" data-csrf="${csrf}" data-configured="${configured ? '1' : ''}" data-home="${home ? JSON.stringify({ name: home.name, lat: home.lat, lon: home.lon }) : ''}">
+    <div id="planner" class="planner wz${home ? ' hashome' : ''}" data-csrf="${csrf}" data-configured="${configured ? '1' : ''}" data-home="${home ? JSON.stringify({ name: home.name, lat: home.lat, lon: home.lon }) : ''}" data-edit="${edit ? JSON.stringify(edit) : ''}">
       <div class="plan-map">
         <div id="planmap" class="map" role="application" aria-label="Kaart: tik om punten of knooppunten te kiezen"></div>
         <!-- Over the top of the map: map or list, over the whole width; the next hint under it. -->
@@ -570,6 +568,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home })
           <button type="button" id="saveonly">Alleen bewaren</button>
           <button type="button" class="primary" id="savewatch">Naar de watch</button>
         </div>
+        <button type="button" class="linkbtn savenew" id="savenew" hidden>Als nieuwe route bewaren (de oude blijft)</button>
       </dialog>
     </div>
     <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/arrows.js"></script><script src="/static/plan.js"></script>` });

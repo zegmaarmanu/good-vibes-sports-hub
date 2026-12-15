@@ -154,6 +154,21 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   assert.equal(rn.net, 'rcn');
   assert.deepEqual(rn.nodes.map((n) => n.ref), ['12', '34', '56']);
   assert.match(await (await req(`/routes/${routes[0].id}`)).text(), /class="node">34</);
+
+  // A saved route back in the planner: the page carries it, and saving replaces it.
+  const rp = await (await req(`/routes/${routes[0].id}`)).text();
+  assert.match(rp, new RegExp(`href="/plannen\\?route=${routes[0].id}"`));
+  assert.match(rp, /class="titleedit"/); assert.doesNotMatch(rp, /Naam wijzigen of verwijderen/);
+  const ed = await (await req(`/plannen?route=${routes[0].id}`)).text();
+  const edit = JSON.parse(ed.match(/data-edit="([^"]+)"/)[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>'));
+  assert.equal(edit.trip, 'to'); assert.equal(edit.name, 'Rondje'); assert.equal(edit.res.line.length, 2);
+  const ec = await csrfFrom('/plannen');
+  const sv = await (await req('/plannen/bewaar', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf': ec },
+    body: JSON.stringify({ preview: edit.res.preview, name: 'Rondje aangepast', replace: edit.id }) })).json();
+  assert.equal(sv.id, String(routes[0].id));
+  assert.equal((await sql`SELECT name FROM routes WHERE id = ${routes[0].id}`)[0].name, 'Rondje aangepast');
+  assert.equal((await sql`SELECT count(*)::int AS n FROM routes`)[0].n, 1);
+  await sql`UPDATE routes SET name = 'Rondje' WHERE id = ${routes[0].id}`;
   const near = await (await req('/plannen/knooppunten?net=rcn&s=50.99&w=3.99&n=51.02&e=4.01')).json();
   assert.equal(near.length, 3);
 
