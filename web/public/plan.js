@@ -247,11 +247,17 @@
     var st = byId('startstatus'), s = start();
     root.classList.toggle('nostart', !hasStart());
     byId('startchange').hidden = mode() === 'target' || needStart();
-    st.textContent = mode() === 'target' ? ''
+    var t = mode() === 'target' ? ''
       : fromHome() ? 'Start: thuis'
       : fromHere() ? (here ? 'Start: jouw locatie' : 'Je locatie zoeken…')
         : s ? 'Start: ' + (s.name || (s.ref ? 'knooppunt ' + s.ref : 'gekozen punt'))
           : 'Tik je vertrekpunt aan op de kaart of zoek het hieronder.';
+    // The same picture as on the map stands for "Start:" (the word stays for screen readers).
+    var cap = function (x) { return x.charAt(0).toUpperCase() + x.slice(1); };
+    st.innerHTML = /^Start: /.test(t) ? '<span class="sr">Start: </span>' + esc(cap(t.slice(7))) : esc(t);
+    var ico = byId('startico'), kind = mode() === 'loop' ? 'loop' : 'start';
+    ico.className = 'lineico mk mk-' + kind;
+    ico.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18">' + PIN[kind] + '</svg>';
     showSetup();
   }
   function setStart(p) {
@@ -277,9 +283,10 @@
   function showEnd() {
     var e = endPt();
     byId('endchange').hidden = !e;
-    byId('endstatus').textContent = trip() !== 'to' || needStart() ? ''
-      : e ? 'Einde: ' + (e.name || (e.ref ? 'knooppunt ' + e.ref : 'gekozen punt'))
+    byId('endstatus').innerHTML = trip() !== 'to' || needStart() ? ''
+      : e ? '<span class="sr">Einde: </span>' + esc(e.name || (e.ref ? 'Knooppunt ' + e.ref : 'Gekozen punt'))
         : 'Waar ga je naartoe? Tik je eindpunt aan op de kaart of zoek het hieronder.';
+    byId('endico').innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18">' + PIN.end + '</svg>';
     root.classList.toggle('noend', !!byId('endstatus').textContent && !e);
     var eh = byId('endhome');
     if (eh) eh.hidden = !(trip() === 'to' && !needStart() && !fromHome() && !(e && e.lat === home.lat && e.lon === home.lon));
@@ -291,7 +298,7 @@
     reqNo++; root.classList.remove('busy'); reversed = false;
     byId('planerror').hidden = true;
     root.querySelectorAll('[data-for]').forEach(function (x) { var f = x.dataset.for; x.hidden = f === 'to' ? trip() !== 'to' : f === 'len' ? !lenShown() : f !== m; });
-    byId('dial').hidden = m !== 'loop';
+    byId('dial').hidden = m !== 'loop' && m !== 'point';   // somewhere else: which side the route bends to
     hint(curHint());
     if (m === 'target' && picked.length > 1) picked = picked.slice(-1);
     // Sport only matters where the profile is not set by the network.
@@ -756,7 +763,7 @@
     var b = byId('setupsum');
     b.hidden = wzOpen;
     var st = byId('startstatus').textContent.replace(/^Start: /, '');
-    byId('setupsumtext').textContent = [checkedText('trip'), checkedText('sport'), mode() === 'target' ? '' : st ? 'vanaf ' + st : '']
+    byId('setupsumtext').textContent = [checkedText('trip'), checkedText('sport'), mode() === 'target' ? '' : st ? 'vanaf ' + (/^(Jouw locatie|Thuis)$/.test(st) ? st.toLowerCase() : st) : '']
       .filter(Boolean).join(' · ');
     b.setAttribute('aria-label', byId('setupsumtext').textContent + '. Tik om te wijzigen.');
   }
@@ -854,14 +861,15 @@
     }
     return -1;
   }
-  function icon(kind, chosen, cycling) {
+  function icon(kind, chosen, cycling, num) {
     return L.divIcon({
       className: 'poi' + (chosen ? ' chosen' : '') + (cycling ? ' cycling' : ''), iconSize: [30, 30], iconAnchor: [15, 15],
-      html: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="' + SHAPE[kind] + '"/></svg>',
+      html: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="' + SHAPE[kind] + '"/></svg>'
+        + (num ? '<b class="num">' + num + '</b>' : ''),   // chosen stops: their place in the order
     });
   }
-  function placeMarker(p, chosen) {
-    return L.marker([p.lat, p.lon], { icon: icon(p.kind, chosen, p.cycling), keyboard: true, title: p.name || KIND[p.kind], riseOnHover: true })
+  function placeMarker(p, chosen, num) {
+    return L.marker([p.lat, p.lon], { icon: icon(p.kind, chosen, p.cycling, num), keyboard: true, title: (num ? num + '. ' : '') + (p.name || KIND[p.kind]), riseOnHover: true })
       .on('click', function () { openCard(p); });
   }
   // Only markers that do not cover another one (34 px apart on screen); cyclists' cafés and
@@ -880,7 +888,7 @@
   map.on('zoomend', function () { if (pois.length) drawPois(); });
   function drawStops() {
     stopLayer.clearLayers();
-    stops.forEach(function (s) { placeMarker(s, true).addTo(stopLayer); });
+    stops.forEach(function (s, i) { placeMarker(s, true, stops.length > 1 ? i + 1 : 0).addTo(stopLayer); });
     var list = byId('planstops');
     list.innerHTML = '';
     list.hidden = !stops.length || mode() === 'target';
@@ -1001,6 +1009,14 @@
     var sb = byId('poistart');
     sb.hidden = target; sb.setAttribute('aria-pressed', isStart ? 'true' : 'false');
     byId('poiend').innerHTML = actIcon('end'); byId('poiend').appendChild(document.createTextNode(target ? 'Als doel' : 'Eindpunt'));
+    // A chosen stop: its place in the order, one earlier or later (where the order is yours to choose).
+    var ord = byId('poiorder'), canOrder = i >= 0 && canDrag();
+    ord.hidden = !canOrder;
+    if (canOrder) {
+      byId('poiorderpos').textContent = 'Stop ' + (i + 1) + ' van ' + stops.length;
+      byId('poiup').disabled = i === 0;
+      byId('poidown').disabled = i === stops.length - 1;
+    }
     byId('poicard').hidden = false;
     // A tapped spot without a name: ask for the address and use it, unless you typed already.
     if (own && !input.value) {
@@ -1024,6 +1040,22 @@
     return v || (p && p.kind === 'own' ? 'Eigen stop' : (p && (p.name || KIND[p.kind])) || 'Tussenstop');
   }
   byId('poiclose').addEventListener('click', closeCard);
+  function moveStop(i, d) {
+    var to = i + d;
+    if (i < 0 || to < 0 || to >= stops.length) return;
+    stops.splice(to, 0, stops.splice(i, 1)[0]);
+    stopsOrdered = true;
+    stopsChanged();
+  }
+  ['poiup', 'poidown'].forEach(function (id, k) {
+    byId(id).addEventListener('click', function () {
+      var p = cardFor, i = p ? stopIndex(p) : -1;
+      if (i < 0) return;
+      p = stops[i];
+      moveStop(i, k ? 1 : -1);
+      openCard(p);                                    // stopsChanged closed it: show the new place
+    });
+  });
   byId('poistop').addEventListener('click', function () {
     var p = cardFor;
     if (!p) return;
@@ -1095,7 +1127,7 @@
       headers: { 'content-type': 'application/json', 'x-csrf': csrf },
       body: JSON.stringify({
         mode: m, sport: val('sport'), unpaved: Number(val('surface')), points: m === 'loop' ? pts.slice(0, 1) : pts,
-        km: m === 'point' ? toKm : Number(km.value), seed: seed, reverse: reversed, heading: m === 'loop' && val('dir') !== '' ? Number(val('dir')) : null,
+        km: m === 'point' ? toKm : Number(km.value), seed: seed, reverse: reversed, heading: (m === 'loop' || m === 'point') && val('dir') !== '' ? Number(val('dir')) : null,
         name: m === 'target' ? byId('routename').value.trim() : typedName(), net: currentNet() || undefined,
         refs: (m === 'nodes' && start() && start().ref ? [start()].concat(picked) : picked).map(function (p) { return p.ref; }).filter(Boolean),
         // Dragged into an order in the list: keep it (riding order; reversed it is sent the other way).
@@ -1298,7 +1330,21 @@
       var t = document.createElement('b'), sub = document.createElement('small');
       if (it.type === 'node') { t.textContent = 'Knooppunt ' + it.ref; sub.textContent = ''; }
       else if (it.type === 'via') { t.textContent = it.name; sub.textContent = 'Via-punt'; }
-      else if (it.type === 'stop') { t.textContent = it.name; sub.textContent = KIND[it.kind] || 'Tussenstop'; }
+      else if (it.type === 'stop') {
+        // The name of a stop: tap it and type (Enter or tapping elsewhere keeps it).
+        t = document.createElement('input');
+        t.className = 'rlname'; t.value = it.name; t.maxLength = 60; t.enterKeyHint = 'done'; t.autocomplete = 'off';
+        t.setAttribute('aria-label', 'Naam van de stop (tik om aan te passen)');
+        t.addEventListener('focus', function () { var el = this; setTimeout(function () { el.select(); }, 0); });
+        t.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); this.blur(); } });
+        t.addEventListener('change', function () {
+          var j = stopIndex(it), v = this.value.trim().slice(0, 60);
+          if (j < 0) return;
+          if (!v) { this.value = stops[j].name; return; }
+          stops[j].name = v; drawStops(); autoPlan();
+        });
+        sub.textContent = KIND[it.kind] || 'Tussenstop';
+      }
       else if (it.type === 'start') { t.textContent = 'Start'; sub.textContent = it.name || (it.ref ? 'Knooppunt ' + it.ref : !start() ? 'Nog te kiezen' : fromHere() ? 'Jouw locatie' : ''); }
       else { t.textContent = it.loop ? 'Terug aan de start' : 'Einde'; sub.textContent = it.loop ? '' : it.name || (it.ref ? 'Knooppunt ' + it.ref : endPt() ? '' : 'Nog te kiezen'); }
       what.appendChild(t); if (sub.textContent) what.appendChild(sub);
@@ -1323,6 +1369,16 @@
             var again = rlist.querySelectorAll('li.stop .grip')[to]; if (again) again.focus();
           });
           side.appendChild(grip);
+          // One place earlier or later with a tap, for who does not drag.
+          [['▲', -1, 'eerder'], ['▼', 1, 'later']].forEach(function (x) {
+            var b = document.createElement('button');
+            b.type = 'button'; b.className = 'mv small'; b.textContent = x[0];
+            b.setAttribute('aria-label', it.name + ' ' + x[2]);
+            var order0 = stops.indexOf(stops[si]);
+            b.disabled = x[1] < 0 ? order0 === 0 : order0 === stops.length - 1;
+            b.addEventListener('click', function () { moveStop(stopIndex(it), x[1]); });
+            side.appendChild(b);
+          });
         }
         var del = document.createElement('button');
         del.type = 'button'; del.className = 'del small'; del.textContent = '✕';

@@ -298,10 +298,13 @@ export async function planLoopVia({ profile, start, km, heading = null, seed = 0
  * bends out to one side over three points on an arc, wide enough for about km kilometres.
  * At or under the shortest way (+10 %) the shortest way is the answer. The side follows the seed.
  */
-export async function planLongerTo({ profile, points, km, seed = 0 }, fetchImpl = fetch) {
+export async function planLongerTo({ profile, points, km, seed = 0, heading = null }, fetchImpl = fetch) {
+  const dir = heading === null || heading === undefined || heading === '' || !Number.isFinite(Number(heading)) ? null : Number(heading);
   const pts = (points || []).map((p) => [+p[0], +p[1]]);
-  const target = Math.min(Math.max(Number(km) || 0, 1), 300) * 1000;
+  let target = Math.min(Math.max(Number(km) || 0, 1), 300) * 1000;
   const shortest = await planRoute({ profile, points: pts }, fetchImpl);
+  // A chosen direction at the shortest length: a third longer, so there is room to go that way.
+  if (dir !== null && target <= shortest.distanceM * 1.1) target = shortest.distanceM * 1.3;
   if (pts.length < 2 || target <= shortest.distanceM * 1.1) return shortest;
   // The leg that bends: the longest straight one.
   let leg = 0;
@@ -311,7 +314,8 @@ export async function planLongerTo({ profile, points, km, seed = 0 }, fetchImpl 
   const road = Math.max(shortest.distanceM / Math.max(distM(pts[0], pts[pts.length - 1]), 1), 1.1);
   const legRoad = d * Math.min(road, 1.6);
   const bearing = Math.atan2((b[1] - a[1]) * Math.cos(a[0] * Math.PI / 180), b[0] - a[0]);
-  const side = seed % 2 ? -1 : 1;
+  // The bend goes to the side of the chosen direction (0 = north, clockwise), else the seed picks.
+  const side = dir !== null ? (Math.cos(bearing + Math.PI / 2 - dir * Math.PI / 180) >= 0 ? 1 : -1) : seed % 2 ? -1 : 1;
   // Half an ellipse: half the extra length over the road factor gives the first guess of the bulge.
   let h = Math.sqrt(Math.max(((legRoad + extra) / (2 * Math.min(road, 1.6))) ** 2 - (d / 2) ** 2, (d / 4) ** 2));
   let best = shortest;

@@ -514,8 +514,8 @@ web.post('/plannen', async (c) => {
         ? planNodeLoop({ net: b.net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, heading, surface: surf })
         : mode === 'loop' && Number.isFinite(heading)
           ? planDirectedLoop({ profile: profileFor(b.sport, surf), start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, heading, seed: Number(b.seed) || 0 })
-          : mode === 'point' && Number(b.km) > 0
-            ? planLongerTo({ profile: profileFor(b.sport, surf), points: b.points, km: b.km, seed: Number(b.seed) || 0 })
+          : mode === 'point' && (Number(b.km) > 0 || Number.isFinite(heading))
+            ? planLongerTo({ profile: profileFor(b.sport, surf), points: b.points, km: b.km, seed: Number(b.seed) || 0, heading })
             : planRoute({ profile: profileFor(b.sport, surf), points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed: Number(b.seed) || 0 });
       const tries = surfaceCandidates(want, surface, nodeLoop ? (b.net === 'rwn' ? 'walk' : 'bike') : b.sport);
       const got = await Promise.allSettled(tries.map(viaOrs));

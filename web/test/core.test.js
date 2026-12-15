@@ -369,3 +369,30 @@ test('mergeRides: time order, overlap dropped, name and sport of the earliest', 
   assert.equal(mergeRides([{ ...b, name: 'Eerst (samengevoegd)' }, a]).name, 'Eerst (samengevoegd)');
   assert.equal(mergeRides([]), null);
 });
+
+test('planLongerTo: a chosen direction bends the route to that side, also at the shortest length', async () => {
+  const { planLongerTo } = await import('../src/planner.js');
+  process.env.ORS_API_KEY = 'k';
+  const asked = [];
+  const R = 6371000, rad = Math.PI / 180;
+  const fake = async (url, init) => {
+    const c = JSON.parse(init.body).coordinates;   // [lon, lat]; the "road" is the straight line
+    asked.push(c);
+    let d = 0;
+    for (let i = 1; i < c.length; i++) {
+      const x = (c[i][0] - c[i - 1][0]) * rad * Math.cos(c[i][1] * rad), y = (c[i][1] - c[i - 1][1]) * rad;
+      d += Math.hypot(x, y) * R;
+    }
+    return new Response(JSON.stringify({ features: [{ geometry: { coordinates: c.map((p) => [p[0], p[1], 0]) }, properties: { summary: { distance: d } } }] }));
+  };
+  for (const [heading, east] of [[90, true], [270, false]]) {
+    asked.length = 0;
+    await planLongerTo({ profile: 'cycling-regular', points: [[51, 4], [51.1, 4]], km: 0, heading }, fake);
+    assert.ok(asked.length >= 2, 'the route was bent');
+    const mids = asked[1].slice(1, -1);
+    assert.ok(mids.length && mids.every((p) => (p[0] > 4) === east), `bent to the ${east ? 'east' : 'west'}`);
+  }
+  asked.length = 0;
+  await planLongerTo({ profile: 'cycling-regular', points: [[51, 4], [51.1, 4]], km: 0 }, fake);
+  assert.equal(asked.length, 1);   // no direction, shortest: just the shortest way
+});

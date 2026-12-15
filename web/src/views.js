@@ -438,6 +438,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home, e
         <div class="poicard" id="poicard" hidden role="dialog" aria-label="Plek">
           <div class="poihead"><span class="poikind" id="poikind"></span><button type="button" class="linkbtn" id="poiclose" aria-label="Sluiten">✕</button></div>
           <label class="poinamewrap" title="Tik om de naam aan te passen"><input id="poiname" class="poiname" maxlength="60" aria-label="Naam van de stop (tik om aan te passen)" enterkeyhint="done" autocomplete="off"><svg class="pencil" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg></label>
+          <div class="poiorder" id="poiorder" hidden><span id="poiorderpos"></span><button type="button" class="small" id="poiup" aria-label="Eén stop eerder">▲ Eerder</button><button type="button" class="small" id="poidown" aria-label="Eén stop later">▼ Later</button></div>
           <span class="small muted" id="poiinfo"></span>
           <a class="small" id="poipage" href="#" target="_blank" rel="noopener" hidden>Meer op Kroeg &amp; Karaf</a>
           <div class="poiactions"><button type="button" class="small withico" id="poistart" aria-pressed="false">${raw(ACT_ICONS.start)}Start</button><button type="button" class="small withico" id="poiend">${raw(ACT_ICONS.end)}Eindpunt</button><button type="button" class="small withico" id="poistop" aria-pressed="false">${raw(ACT_ICONS.stop)}Tussenstop</button></div>
@@ -477,14 +478,14 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home, e
               ${home ? html`<label><input type="radio" name="from" value="home"><span>${raw(HOME_ICON)}Thuis</span></label>` : ''}
               <label><input type="radio" name="from" value="pick"><span>${home ? 'Ander punt' : 'Ander vertrekpunt'}</span></label></div>
           </fieldset>
-          <p class="startline"><span id="startstatus" aria-live="polite"></span> <button type="button" class="linkbtn" id="startchange" hidden>Wijzig</button></p>
+          <p class="startline"><span class="lineico mk mk-start" id="startico" aria-hidden="true"></span><span id="startstatus" aria-live="polite"></span> <button type="button" class="linkbtn" id="startchange" hidden>Wijzig</button></p>
         </div>
         <!-- Step 2: a round trip, or somewhere else; then over which roads. -->
         <fieldset class="modes trip">
           <legend class="sr">Wat wil je doen?</legend>
           ${tripOpt('loop', 'Rondrit', true)}${tripOpt('to', 'Ergens naartoe', false)}
         </fieldset>
-        <p class="startline endline" data-for="to"><span id="endstatus" aria-live="polite"></span> <button type="button" class="linkbtn" id="endchange" hidden>Wijzig</button>
+        <p class="startline endline" data-for="to"><span class="lineico mk mk-end" id="endico" aria-hidden="true"></span><span id="endstatus" aria-live="polite"></span> <button type="button" class="linkbtn" id="endchange" hidden>Wijzig</button>
           ${home ? html`<button type="button" class="small withico" id="endhome" hidden>${raw(HOME_ICON)}Naar huis</button>` : ''}</p>
         <div data-for="len" class="loopctl">
           <label class="slider"><span class="sliderhead">Lengte <output id="kmOut" for="km">30 km</output></span>
