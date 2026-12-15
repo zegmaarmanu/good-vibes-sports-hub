@@ -154,6 +154,13 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   assert.equal(rn.net, 'rcn');
   assert.deepEqual(rn.nodes.map((n) => n.ref), ['12', '34', '56']);
   assert.match(await (await req(`/routes/${routes[0].id}`)).text(), /class="node">34</);
+  // Planned over ordinary roads: no junctions, also where it passes them; over junctions: those.
+  const [road] = await sql`INSERT INTO routes (name, points, source) VALUES ('Weg', ${sql.json([[51, 4, 0], [51.01, 4, 0]])}, 'plan-point') RETURNING id`;
+  assert.doesNotMatch(await (await req(`/routes/${road.id}`)).text(), /class="node"/);
+  assert.deepEqual((await (await req(`/api/routes/${road.id}`, { headers: auth })).json()).nodes, []);
+  await sql`UPDATE routes SET source = 'plan-nodes-rcn' WHERE id = ${road.id}`;
+  assert.match(await (await req(`/routes/${road.id}`)).text(), /class="node">34</);
+  await sql`DELETE FROM routes WHERE id = ${road.id}`;
 
   // A saved route back in the planner: the page carries it, and saving replaces it.
   const rp = await (await req(`/routes/${routes[0].id}`)).text();

@@ -110,11 +110,22 @@ api.get('/routes', async (c) => c.json(
   (await sql`SELECT id, name, distance_m, updated_at FROM routes ORDER BY created_at DESC`)
     .map((r) => ({ id: String(r.id), name: r.name, distanceM: r.distance_m, updatedAt: r.updated_at })),
 ));
+/**
+ * Junctions of a saved route: only for a route planned over junctions (on that network). A route
+ * the planner made over ordinary roads has none, even where it happens to pass some; for an
+ * imported GPX it is unknown how it was made, so the network it follows best.
+ */
+function junctionsOf(r, want) {
+  const src = r.source || '';
+  const m = /^plan-(?:loop|nodes)-(rcn|rwn)$/.exec(src);
+  if (src.startsWith('plan-') && !m) return Promise.resolve({ net: null, nodes: [] });
+  return routeNodes(r.points, m ? [m[1]] : want).catch(() => ({ net: null, nodes: [] }));
+}
 api.get('/routes/:id{[0-9]+}', async (c) => {
-  const [r] = await sql`SELECT id, name, points, stops FROM routes WHERE id = ${c.req.param('id')}`;
+  const [r] = await sql`SELECT id, name, points, stops, source FROM routes WHERE id = ${c.req.param('id')}`;
   if (!r) return c.json({ error: 'not found' }, 404);
   // Junctions the route passes, for the watch's "next junction" box.
-  const { net, nodes } = await routeNodes(r.points).catch(() => ({ net: null, nodes: [] }));
+  const { net, nodes } = await junctionsOf(r);
   // Stops (tussenstops): [[name, lat, lon, at, kind], ...], in riding order.
   const stops = (r.stops || []).map((s) => [s.name, s.lat, s.lon, s.at, s.kind]);
   return c.json({ id: String(r.id), name: r.name, points: r.points, net, nodes, stops });
@@ -588,7 +599,7 @@ web.get(`/routes${idParam}`, async (c) => {
   // No elevation in the GPX (all the same): leave the chart out.
   const eles = r.points.map((p) => p[2]);
   const chart = !hasRelief(eles) ? '' : lineChart({ xs, ys: eles, title: 'Hoogte', unit: 'm', fmtX: (x) => `${Math.round(x * 10) / 10}`, fill: true });
-  const { net, nodes } = await routeNodes(r.points).catch(() => ({ net: null, nodes: [] }));
+  const { net, nodes } = await junctionsOf(r);
   return c.html(V.routePage({ r, chart: String(chart), geo: geoOf(r.points.map((p) => [p[0], p[1]])), csrf: csrf(c), nodes, net, ready: c.req.query('klaar') === '1', flipped: c.req.query('omgedraaid') === '1',
     then: c.req.query('gpx') === '1' ? 'gpx' : c.req.query('watch') === '1' ? 'watch' : '' }));
 });
@@ -596,11 +607,11 @@ web.get(`/routes${idParam}`, async (c) => {
 // The route as a junction strip to print (or save as PDF): every junction and stop in riding
 // order with the kilometres in between, like the paper strips, to follow it without a phone.
 web.get(`/routes${idParam}/strip`, async (c) => {
-  const [r] = await sql`SELECT id, name, distance_m, points, stops FROM routes WHERE id = ${c.req.param('id')}`;
+  const [r] = await sql`SELECT id, name, distance_m, points, stops, source FROM routes WHERE id = ${c.req.param('id')}`;
   if (!r) return c.html(V.notFoundPage(true), 404);
   // The network it was planned on (from the planner or the route page), else the best match.
   const want = NETWORKS[c.req.query('net')] ? [c.req.query('net')] : undefined;
-  const { net, nodes } = await routeNodes(r.points, want).catch(() => ({ net: null, nodes: [] }));
+  const { net, nodes } = await junctionsOf(r, want);
   const a = r.points[0], z = r.points[r.points.length - 1];
   const loop = r.points.length > 2 && routeLength([a, z]) < 80;
   const items = itinerary({ lengthM: r.distance_m, nodes, stops: r.stops || [], loop });
