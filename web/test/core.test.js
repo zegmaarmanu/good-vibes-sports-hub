@@ -329,6 +329,13 @@ test('planLoopVia: a road loop past the stops, filled up to the length, or the s
     const far = await planLoopVia({ profile: 'cycling-regular', start, km: 10, stops: [{ ...cafe, lat: 51.13 }, { ...cafe, lat: 51.12, lon: 4.08 }] }, fake);
     assert.equal(calls.length, 1);
     assert.ok(far.minKm >= 30, `minKm ${far.minKm}`);
+    // Put in an order by hand: the loop passes the stops in that order, both ways round.
+    const a = { ...cafe, lat: 51.13 }, b = { ...cafe, lat: 51.12, lon: 4.08 };
+    for (const order of [[a, b], [b, a]]) {
+      calls.length = 0;
+      await planLoopVia({ profile: 'cycling-regular', start, km: 10, stops: order, ordered: true }, fake);
+      assert.deepEqual(calls[0].slice(1, -1), order.map((x) => [x.lat, x.lon]));
+    }
   } finally { if (old === undefined) delete process.env.ORS_API_KEY; else process.env.ORS_API_KEY = old; }
 });
 

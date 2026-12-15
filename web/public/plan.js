@@ -1144,7 +1144,7 @@
         name: m === 'target' ? byId('routename').value.trim() : typedName(), net: currentNet() || undefined,
         refs: (m === 'nodes' && start() && start().ref ? [start()].concat(picked) : picked).map(function (p) { return p.ref; }).filter(Boolean),
         // Dragged into an order in the list: keep it (riding order; reversed it is sent the other way).
-        ordered: stopsOrdered && (m === 'point' || m === 'nodes'),
+        ordered: stopsOrdered && (m === 'point' || m === 'nodes' || m === 'loop'),
         stops: m === 'target' ? [] : (stopsOrdered && reversed ? stops.slice().reverse() : stops).map(function (s) { return { lat: s.lat, lon: s.lon, name: s.name, kind: s.kind, id: s.id }; }),
       }),
     }).then(function (r) { return r.json(); }).then(function (res) {
@@ -1278,7 +1278,7 @@
   // Start, the junctions and stops in riding order with the km in between, and the end. Stops can
   // be dragged (or moved with the arrow keys) into another order, removed, or added by search or
   // on the map. From here the route is saved and printed as a junction strip.
-  var lastRes = null, stopsOrdered = false, listOpen = false;
+  var lastRes = null, stopsOrdered = false, listOpen = false, wideMq = window.matchMedia('(min-width: 720px)');
   var edit = root.dataset.edit ? JSON.parse(root.dataset.edit) : null, holdPlan = false, saveNew = false;
   var rlist = byId('rlitems');
   function km1(m) { return (Math.round(m / 100) / 10).toFixed(1).replace('.', ','); }
@@ -1320,7 +1320,7 @@
     }
     return best;
   }
-  function canDrag() { var m = mode(); return (m === 'point' || m === 'nodes') && stops.length > 1; }
+  function canDrag() { var m = mode(); return (m === 'point' || m === 'nodes' || (m === 'loop' && loopType() === 'road')) && stops.length > 1; }
   function renderList() {
     if (!listOpen) return;
     var items = listItems(), m = mode(), drag = canDrag();
@@ -1412,8 +1412,7 @@
     });
     var note = byId('rlnote');
     note.textContent = !lastRes ? (stops.length ? 'Kilometers volgen zodra de route gepland is.' : 'Nog geen route.')
-      : m === 'loop' && stops.length > 1 ? 'In een rondrit volgen de stops de lus. Andere volgorde: draai de route om.'
-        : drag ? 'Sleep een stop aan ' + '≡' + ' naar een andere plek in de volgorde.' : '';
+      : drag ? 'Sleep een stop aan ' + '≡' + ' naar een andere plek in de volgorde.' : '';
     byId('rladdbtn').disabled = stops.length >= MAX_STOPS || mode() === 'target';
     byId('rladdbtn').textContent = stops.length >= MAX_STOPS ? 'Hooguit ' + MAX_STOPS + ' tussenstops' : '+ Tussenstop';
   }
@@ -1446,6 +1445,8 @@
     h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
   }
   function setListView(on) {
+    // Desktop: the list is always there, in the panel on the right. Closing it only closes the search.
+    if (wideMq.matches) { if (!on) addForm(false); return; }
     listOpen = on;
     root.classList.toggle('listview', on);
     byId('routelist').hidden = !on;
@@ -1456,6 +1457,23 @@
   }
   byId('vwlist').addEventListener('click', function () { setListView(true); });
   byId('vwmap').addEventListener('click', function () { setListView(false); });
+  // Desktop: the list sits in the panel on the right (in place of the stop chips), next to the map,
+  // so map and list are both in view. Phone: it takes the map's place behind the Kaart/Lijst switch.
+  function dockList() {
+    var rl = byId('routelist'), sheet = root.querySelector('.plan-sheet');
+    if (wideMq.matches) {
+      sheet.insertBefore(rl, sheet.querySelector('.plan-actions'));
+      root.classList.add('listdock'); root.classList.remove('listview');
+      listOpen = true; rl.hidden = false; renderList();
+    } else {
+      root.querySelector('.plan-map').appendChild(rl);
+      root.classList.remove('listdock');
+      listOpen = false; rl.hidden = true;
+      byId('vwlist').setAttribute('aria-pressed', 'false'); byId('vwmap').setAttribute('aria-pressed', 'true');
+    }
+  }
+  dockList();
+  if (wideMq.addEventListener) wideMq.addEventListener('change', dockList);
   // Add a stop from the list: search a place or address, or go to the map and tap it.
   var rls = byId('rlsearch'), rlr = byId('rlresults'), rlTimer = null, rlReq = 0;
   function addForm(open) {

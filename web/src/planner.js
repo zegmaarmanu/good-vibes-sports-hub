@@ -264,7 +264,7 @@ export async function planDirectedLoop({ profile, start, km, heading, seed = 0 }
  * fill the loop up to the wanted length. When the stops alone make a longer loop, that loop is
  * the answer and minKm says so.
  */
-export async function planLoopVia({ profile, start, km, heading = null, seed = 0, stops }, fetchImpl = fetch) {
+export async function planLoopVia({ profile, start, km, heading = null, seed = 0, stops, ordered = false }, fetchImpl = fetch) {
   if (!validLatLon(start)) throw new PlanError('Kies een vertrekpunt.');
   const target = Math.min(Math.max(Number(km) || 0, 1), 200) * 1000;
   const s0 = [+start[0], +start[1]];
@@ -274,7 +274,10 @@ export async function planLoopVia({ profile, start, km, heading = null, seed = 0
   const dir = free && lean !== null ? lean + ((((seed % 5) + 5) % 5) - 2) * 0.2 : loopDir(heading, seed);
   // The shortest loop past the stops first: if that is already long enough, it is the loop.
   const center0 = [(s0[0] + stopPts.reduce((t, p) => t + p[0], 0)) / (stopPts.length + 1), (s0[1] + stopPts.reduce((t, p) => t + p[1], 0)) / (stopPts.length + 1)];
-  const bare = orderAround(center0, s0, stopPts, (p) => p);
+  // Put in an order by hand (the route list): the stops keep it; the fill points around the loop
+  // keep their places between them.
+  const keep = (list) => { let k = 0; return list.map((p) => (stopPts.includes(p) ? stopPts[k++] : p)); };
+  const bare = ordered ? stopPts.slice() : orderAround(center0, s0, stopPts, (p) => p);
   const min = await planRoute({ profile, points: [s0, ...bare, s0] }, fetchImpl);
   if (min.distanceM >= target * 0.9) return { ...min, minKm: Math.round(min.distanceM / 1000) };
   let radius = target / (2 * Math.PI * 1.3), best = null;
@@ -283,7 +286,8 @@ export async function planLoopVia({ profile, start, km, heading = null, seed = 0
     // Fillers on the circle, but none right next to a stop (that would ride back and forth).
     const fill = [1, 2, 3].map((i) => offset(center, radius, dir + Math.PI + (2 * Math.PI * i) / 4))
       .filter((f) => stopPts.every((p) => distM(f, p) > radius * 0.5));
-    const via = orderAround(center, s0, [...stopPts, ...fill], (p) => p);
+    const around = orderAround(center, s0, [...stopPts, ...fill], (p) => p);
+    const via = ordered ? keep(around) : around;
     const plan = await tidyLoop(planRoute({ profile, points: [s0, ...via, s0] }, fetchImpl), stops);
     if (!best || Math.abs(plan.distanceM - target) < Math.abs(best.distanceM - target)) best = plan;
     const ratio = plan.distanceM / target;

@@ -397,6 +397,18 @@ ol.stoplist li { padding: 4px 0; }
   .plan-options { grid-column: 2; grid-row: 1 / span 2; }
   .planner:not(.opts-open) .plan-options { display: none; }
   .planner.opts-open .plan-sheet { display: none; }
+  /* The list next to the map, in the panel: start, stops (drag, order, rename, remove) and end,
+     in place of the stop chips. The panel is as high as the map; the list scrolls, the two buttons
+     stay at the bottom. */
+  .planner.listdock .viewswitch { display: none; }
+  .planner.listdock ul.stopchips { display: none; }
+  .planner.listdock .plan-sheet { position: sticky; top: 12px; height: calc(100vh - 190px); min-height: 480px; }
+  .planner.listdock section.routelist { position: static; inset: auto; z-index: auto; padding: 2px 4px 4px 0; background: none;
+    flex: 1 1 auto; min-height: 140px; overflow-y: auto; border-top: 2px solid var(--ink); padding-top: 12px; }
+  .planner.listdock .plan-actions { margin-top: auto; }
+  /* Narrow column: a stop's km and buttons go under its name, so the name stays readable. */
+  .planner.listdock .rlitems li.stop { grid-template-columns: 44px minmax(0, 1fr); }
+  .planner.listdock .rlitems li.stop .side { grid-column: 2; padding: 4px 0 2px; }
   /* Suggestions open downwards here: above the search there is no room. */
   .sheetsearch ul.results { top: calc(100% + 8px); bottom: auto; max-height: min(60vh, 520px); }
 }

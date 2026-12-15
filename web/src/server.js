@@ -520,7 +520,7 @@ web.post('/plannen', async (c) => {
       // the slider and its neighbour, and keep the one closest to what was asked.
       const loopStart = Array.isArray(b.points) ? b.points[0] : null;
       const viaOrs = (surf) => mode === 'loop' && stops.length
-        ? planLoopVia({ profile: profileFor(nodeLoop ? (b.net === 'rwn' ? 'walk' : 'bike') : b.sport, surf), start: loopStart, km: b.km, heading, seed: Number(b.seed) || 0, stops })
+        ? planLoopVia({ profile: profileFor(nodeLoop ? (b.net === 'rwn' ? 'walk' : 'bike') : b.sport, surf), start: loopStart, km: b.km, heading, seed: Number(b.seed) || 0, stops, ordered: b.ordered === true })
         : nodeLoop
         ? planNodeLoop({ net: b.net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, heading, surface: surf })
         : mode === 'loop' && Number.isFinite(heading)
