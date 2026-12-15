@@ -451,7 +451,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home, e
           <div class="poiorder" id="poiorder" hidden><span id="poiorderpos"></span><button type="button" class="small" id="poiup" aria-label="Eén stop eerder">▲ Eerder</button><button type="button" class="small" id="poidown" aria-label="Eén stop later">▼ Later</button></div>
           <span class="small muted" id="poiinfo"></span>
           <a class="small" id="poipage" href="#" target="_blank" rel="noopener" hidden>Meer op Kroeg &amp; Karaf</a>
-          <div class="poiactions"><button type="button" class="small withico" id="poistart" aria-pressed="false">${raw(ACT_ICONS.start)}Start</button><button type="button" class="small withico" id="poiend">${raw(ACT_ICONS.end)}Eindpunt</button><button type="button" class="small withico" id="poistop" aria-pressed="false">${raw(ACT_ICONS.stop)}Tussenstop</button></div>
+          <div class="poiactions"><button type="button" class="small withico" id="poistart" aria-pressed="false">${raw(ACT_ICONS.start)}Start</button><button type="button" class="small withico" id="poistop" aria-pressed="false">${raw(ACT_ICONS.stop)}Tussenstop</button><button type="button" class="small withico" id="poiend">${raw(ACT_ICONS.end)}Eindpunt</button></div>
         </div>
         <!-- The route as a list instead of the map: start, junctions, stops and end with the km in
              between. Stops can be dragged into another order, added, removed; then print it. -->
