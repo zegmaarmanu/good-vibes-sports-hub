@@ -400,7 +400,6 @@ ol.stoplist li { padding: 4px 0; }
   /* The list next to the map, in the panel: start, stops (drag, order, rename, remove) and end,
      in place of the stop chips. The panel is as high as the map; the list scrolls, the two buttons
      stay at the bottom. */
-  .planner.listdock .viewswitch { display: none; }
   .planner.listdock ul.stopchips { display: none; }
   .planner.listdock .plan-sheet { position: sticky; top: 12px; height: calc(100vh - 190px); min-height: 480px; }
   .planner.listdock section.routelist { position: static; inset: auto; z-index: auto; padding: 2px 4px 4px 0; background: none;
@@ -640,3 +639,8 @@ dialog.savebox .savenew { display: block; margin: 14px auto 0; min-height: 44px;
 .rideselect.selecting .rquick { display: none; }
 .rideselect.selecting ul.routelist li { flex-wrap: wrap; }
 body:has(.rideselect.selecting) .actionbar { display: none; }   /* the choice bar takes its place */
+
+/* "Eigen stop" is not a layer: a tap on the map makes one (the list keeps "duid aan op de kaart"). */
+.layerpanel #ownstop[hidden] { display: none; }
+#rlnodes[hidden] { display: none; }
+.rlitems li.junction .mk { font-size: 15px; }

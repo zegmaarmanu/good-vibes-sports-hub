@@ -25,7 +25,7 @@
   var map = L.map(el, { zoomControl: false, preferCanvas: true }).setView([50.85, 4.35], 8);
   L.control.zoom({ position: 'bottomleft' }).addTo(map);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · knooppunten Vlaanderen: <a href="https://toerismevlaanderen.be/nl/cijfers/open-data">Toerisme Vlaanderen</a>',
   }).addTo(map);
 
   var here = null, hereMarker = null;
@@ -676,12 +676,12 @@
     var n = e.target.name;
     if (n === 'trip' || n === 'compass') { showMode(); return; }
     if (n === 'via') {
-      if (via() !== 'road') setVal('sport', via() === 'rwn' ? 'walk' : 'bike');
+      if (via() !== 'road') { setVal('sport', via() === 'rwn' ? 'walk' : 'bike'); setNetLayer(via()); }
       showMode(); return;
     }
     if (n === 'sport') {
       // On foot over the walking junctions, by bike over the cycling ones (ordinary roads stay).
-      if (via() !== 'road') setVal('via', val('sport') === 'walk' ? 'rwn' : 'rcn');
+      if (via() !== 'road') { setVal('via', val('sport') === 'walk' ? 'rwn' : 'rcn'); setNetLayer(via()); }
       showMode(); return;
     }
     if (n === 'surface' || n === 'dir') { redraw(); autoPlan(); return; }
@@ -1098,7 +1098,7 @@
     else byId('poistop').click();
   });
   setLayer('cafe', false);   // draw the buttons: everything off
-  setNetLayer(netShown);
+  setNetLayer(netShown || (via() !== 'road' ? via() : ''));   // a junction route: its network on the map
 
   // --- planning ---
   var seed = 0, autoTimer = null, reqNo = 0, reversed = false;
@@ -1280,7 +1280,7 @@
   // Start, the junctions and stops in riding order with the km in between, and the end. Stops can
   // be dragged (or moved with the arrow keys) into another order, removed, or added by search or
   // on the map. From here the route is saved and printed as a junction strip.
-  var lastRes = null, stopsOrdered = false, listOpen = false, wideMq = window.matchMedia('(min-width: 720px)');
+  var lastRes = null, stopsOrdered = false, listOpen = false, nodesOpen = false, wideMq = window.matchMedia('(min-width: 720px)');
   var edit = root.dataset.edit ? JSON.parse(root.dataset.edit) : null, holdPlan = false, saveNew = false;
   var rlist = byId('rlitems');
   function km1(m) { return (Math.round(m / 100) / 10).toFixed(1).replace('.', ','); }
@@ -1325,7 +1325,14 @@
   function canDrag() { var m = mode(); return (m === 'point' || m === 'nodes' || m === 'loop') && stops.length > 1; }
   function renderList() {
     if (!listOpen) return;
-    var items = listItems(), m = mode(), drag = canDrag();
+    var all = listItems(), m = mode(), drag = canDrag();
+    // The junctions the route passes: folded away by default (start, stops and end stay), one tap shows them.
+    var nn = all.filter(function (it) { return it.type === 'node'; }).length;
+    var nb = byId('rlnodes');
+    nb.hidden = !nn;
+    nb.textContent = nodesOpen ? 'Knooppunten verbergen' : nn + ' knooppunten tonen';
+    nb.setAttribute('aria-expanded', nodesOpen ? 'true' : 'false');
+    var items = nodesOpen ? all : all.filter(function (it) { return it.type !== 'node'; });
     rlist.innerHTML = '';
     items.forEach(function (it, i) {
       var prev = items[i - 1];
@@ -1335,7 +1342,7 @@
         g.lastChild.textContent = km1(it.at - prev.at) + ' km';
         rlist.appendChild(g);
       }
-      var li = document.createElement('li'); li.className = it.type;
+      var li = document.createElement('li'); li.className = it.type === 'node' ? 'junction' : it.type;   // .node is the junction badge elsewhere
       var mk = document.createElement('span'); mk.className = 'mk';
       if (it.type === 'stop') mk.innerHTML = svgOf(it.kind);
       else if (it.type === 'via') mk.textContent = it.p.ref || String(picked.indexOf(it.p) + 1);
@@ -1465,8 +1472,14 @@
     h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
   }
   function setListView(on) {
-    // Desktop: the list is always there, in the panel on the right. Closing it only closes the search.
-    if (wideMq.matches) { if (!on) addForm(false); return; }
+    // Desktop: the list sits in the panel on the right; "Lijst" shows it big, in the map's place.
+    if (wideMq.matches) {
+      listBig = on;
+      if (!on) addForm(false);
+      dockList();
+      if (!on) setTimeout(function () { map.invalidateSize(); }, 0);
+      return;
+    }
     listOpen = on;
     root.classList.toggle('listview', on);
     byId('routelist').hidden = !on;
@@ -1475,17 +1488,21 @@
     if (on) { closeCard(); map.closePopup(); renderList(); byId('routelist').scrollTop = 0; }
     else { addForm(false); setTimeout(function () { map.invalidateSize(); }, 0); }
   }
+  byId('rlnodes').addEventListener('click', function () { nodesOpen = !nodesOpen; renderList(); });
   byId('vwlist').addEventListener('click', function () { setListView(true); });
   byId('vwmap').addEventListener('click', function () { setListView(false); });
   // Desktop: the list sits in the panel on the right (in place of the stop chips), next to the map,
   // so map and list are both in view. Phone: it takes the map's place behind the Kaart/Lijst switch.
+  var listBig = false;
   function dockList() {
     var rl = byId('routelist'), sheet = root.querySelector('.plan-sheet');
     if (wideMq.matches) {
-      sheet.insertBefore(rl, sheet.querySelector('.plan-actions'));
-      root.classList.add('listdock'); root.classList.remove('listview');
+      if (listBig) { root.querySelector('.plan-map').appendChild(rl); root.classList.remove('listdock'); root.classList.add('listview'); }
+      else { sheet.insertBefore(rl, sheet.querySelector('.plan-actions')); root.classList.add('listdock'); root.classList.remove('listview'); }
+      byId('vwlist').setAttribute('aria-pressed', listBig ? 'true' : 'false'); byId('vwmap').setAttribute('aria-pressed', listBig ? 'false' : 'true');
       listOpen = true; rl.hidden = false; renderList();
     } else {
+      listBig = false; root.classList.remove('listview');
       root.querySelector('.plan-map').appendChild(rl);
       root.classList.remove('listdock');
       listOpen = false; rl.hidden = true;

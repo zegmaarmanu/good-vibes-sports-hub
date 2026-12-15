@@ -437,7 +437,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home, e
         <div class="maplayers">
           <div class="layerpanel" id="layerpanel" hidden role="group" aria-label="Plekken op de kaart">
             ${Object.entries(STOP_KINDS).filter(([k]) => k !== 'own').map(([k, v]) => html`<button type="button" class="small" data-layer="${k}" aria-pressed="false">${raw(POI_ICONS[k])}<span>${v}</span></button>`)}
-            <button type="button" class="small" id="ownstop">${raw(POI_ICONS.own)}<span>Eigen stop</span></button>
+            <button type="button" class="small" id="ownstop" hidden>${raw(POI_ICONS.own)}<span>Eigen stop</span></button>
             <button type="button" class="small" data-net="rcn" aria-pressed="false">${raw(NET_ICON)}<span>Fietsknooppunten</span></button>
             <button type="button" class="small" data-net="rwn" aria-pressed="false">${raw(NET_ICON)}<span>Wandelknooppunten</span></button>
           </div>
@@ -456,7 +456,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home, e
         <!-- The route as a list instead of the map: start, junctions, stops and end with the km in
              between. Stops can be dragged into another order, added, removed; then print it. -->
         <section class="routelist" id="routelist" hidden aria-labelledby="rltitle">
-          <div class="rlhead"><b id="rltitle">Route als lijst</b></div>
+          <div class="rlhead"><b id="rltitle">Route als lijst</b><button type="button" class="small" id="rlnodes" hidden aria-expanded="false"></button></div>
           <p class="small muted" id="rlnote"></p>
           <ol class="rlitems" id="rlitems"></ol>
           <div class="rladd">
