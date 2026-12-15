@@ -644,3 +644,5 @@ body:has(.rideselect.selecting) .actionbar { display: none; }   /* the choice ba
 .layerpanel #ownstop[hidden] { display: none; }
 #rlnodes[hidden] { display: none; }
 .rlitems li.junction .mk { font-size: 15px; }
+/* The summary of the first answers is replaced by the Rondrit / Ergens naartoe buttons in Opties. */
+.plan-options .setupsum:not([hidden]) { display: none; }

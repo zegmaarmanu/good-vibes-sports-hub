@@ -490,11 +490,6 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home, e
           </fieldset>
           <p class="startline"><span class="lineico mk mk-start" id="startico" aria-hidden="true"></span><span id="startstatus" aria-live="polite"></span> <button type="button" class="linkbtn" id="startchange" hidden>Wijzig</button></p>
         </div>
-        <!-- Step 2: a round trip, or somewhere else; then over which roads. -->
-        <fieldset class="modes trip">
-          <legend class="sr">Wat wil je doen?</legend>
-          ${tripOpt('loop', 'Rondrit', true)}${tripOpt('to', 'Ergens naartoe', false)}
-        </fieldset>
         <p class="startline endline" data-for="to"><span class="lineico mk mk-end" id="endico" aria-hidden="true"></span><span id="endstatus" aria-live="polite"></span> <button type="button" class="linkbtn" id="endchange" hidden>Wijzig</button>
           ${home ? html`<button type="button" class="small withico" id="endhome" hidden>${raw(HOME_ICON)}Naar huis</button>` : ''}</p>
         <div data-for="len" class="loopctl">
@@ -528,7 +523,11 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home, e
       <!-- One tap away: everything you set once in a while. -->
       <div class="plan-options" id="planoptions" role="region" aria-label="Opties">
         <div class="optshead"><b>Opties</b><button type="button" class="small primary" id="planoptsdone">Klaar</button></div>
-        <!-- Your answers to the first questions in one row; tap it to answer them again. -->
+        <!-- A round trip or somewhere else: two buttons, switch any time. -->
+        <fieldset class="modes trip">
+          <legend class="sr">Wat wil je doen?</legend>
+          ${tripOpt('loop', 'Rondrit', true)}${tripOpt('to', 'Ergens naartoe', false)}
+        </fieldset>
         <button type="button" class="setupsum" id="setupsum" hidden><span id="setupsumtext"></span><span class="chev" aria-hidden="true">Wijzig</span></button>
         <button type="button" class="small" id="planundo" hidden>Laatste punt weghalen</button>
         ${configured ? '' : html`<p class="alarm" data-noplanner>Routes langs gewone wegen plannen kan nog niet: de sleutel van openrouteservice ontbreekt op de server. Een doel en routes over knooppunten werken wel.</p>`}
