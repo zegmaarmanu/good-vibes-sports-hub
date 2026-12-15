@@ -148,7 +148,7 @@
   function showActions() {
     var m = mode(), go = byId('plango');
     byId('plansave').disabled = false;
-    go.textContent = m === 'target' ? 'Doel bewaren' : preview ? (m === 'loop' ? 'Andere rondrit' : m === 'point' && toKm ? 'Andere route' : 'Opnieuw plannen') : 'Plan route';
+    go.textContent = m === 'target' ? 'Doel bewaren' : preview ? (m === 'loop' ? 'Andere rondrit' : (m === 'point' || m === 'nodes') && toKm ? 'Andere route' : 'Opnieuw plannen') : 'Plan route';
     go.className = preview ? '' : 'primary';
     go.disabled = (!configured && needsOrs()) || (m !== 'target' && (needStart() || needEnd()));
     byId('plansave').hidden = !preview;
@@ -300,7 +300,7 @@
     reqNo++; root.classList.remove('busy'); reversed = false;
     byId('planerror').hidden = true;
     root.querySelectorAll('[data-for]').forEach(function (x) { var f = x.dataset.for; x.hidden = f === 'to' ? trip() !== 'to' : f === 'len' ? !lenShown() : f !== m; });
-    byId('dial').hidden = m !== 'loop' && m !== 'point';   // somewhere else: which side the route bends to
+    byId('dial').hidden = m !== 'loop' && m !== 'point' && m !== 'nodes';   // somewhere else: which side the route bends to
     hint(curHint());
     if (m === 'target' && picked.length > 1) picked = picked.slice(-1);
     // Sport only matters where the profile is not set by the network.
@@ -332,9 +332,11 @@
   // "kortste") to about three times as long, for a nicer or longer ride; the planner bends the
   // route out to one side. Shown once the shortest way is known; a new start or end starts short.
   var km = byId('km'), loopKm = null, toKm = 0, toShortKm = 0, toKey = '';
-  function lenShown() { var m = mode(); return m === 'loop' || (m === 'point' && toShortKm > 0); }
+  // Somewhere else (over roads or junctions): a length from the shortest way up, and a direction.
+  function isTo() { var m = mode(); return m === 'point' || m === 'nodes'; }
+  function lenShown() { var m = mode(); return m === 'loop' || ((m === 'point' || m === 'nodes') && toShortKm > 0); }
   function kmRange() {
-    if (mode() === 'point') {
+    if (mode() === 'point' || mode() === 'nodes') {
       if (loopKm === null) loopKm = Number(km.value);
       km.min = toShortKm || 1;
       km.max = Math.min(Math.max(Math.round(toShortKm * 3), toShortKm + 10), 300);
@@ -348,12 +350,12 @@
     kmShow();
   }
   function kmShow() {
-    var shortest = mode() === 'point' && Number(km.value) <= Number(km.min);
+    var shortest = isTo() && Number(km.value) <= Number(km.min);
     byId('kmOut').textContent = shortest ? 'Kortste' : km.value + ' km';
     km.style.setProperty('--fill', ((km.value - km.min) / ((km.max - km.min) || 1) * 100) + '%');
   }
   km.addEventListener('input', function () {
-    if (mode() === 'point') toKm = Number(km.value) <= Number(km.min) ? 0 : Number(km.value);
+    if (isTo()) toKm = Number(km.value) <= Number(km.min) ? 0 : Number(km.value);
     kmShow(); redraw();
   });
   km.addEventListener('change', autoPlan);
@@ -1131,7 +1133,7 @@
     }
     // Somewhere else: another start, end, stop or sport starts again from the shortest way.
     var key = JSON.stringify([pts, stops.length, val('sport'), val('surface')]);
-    if (m === 'point' && key !== toKey) { toKey = key; toKm = 0; toShortKm = 0; }
+    if ((m === 'point' || m === 'nodes') && key !== toKey) { toKey = key; toKm = 0; toShortKm = 0; }
     var my = ++reqNo;
     root.classList.add('busy');
     go.disabled = true;
@@ -1142,7 +1144,7 @@
       headers: { 'content-type': 'application/json', 'x-csrf': csrf },
       body: JSON.stringify({
         mode: m, sport: val('sport'), unpaved: Number(val('surface')), points: m === 'loop' ? pts.slice(0, 1) : pts,
-        km: m === 'point' ? toKm : Number(km.value), seed: seed, reverse: reversed, heading: (m === 'loop' || m === 'point') && val('dir') !== '' ? Number(val('dir')) : null,
+        km: m === 'point' || m === 'nodes' ? toKm : Number(km.value), seed: seed, reverse: reversed, heading: (m === 'loop' || m === 'point' || m === 'nodes') && val('dir') !== '' ? Number(val('dir')) : null,
         name: m === 'target' ? byId('routename').value.trim() : typedName(), net: currentNet() || undefined,
         refs: (m === 'nodes' && start() && start().ref ? [start()].concat(picked) : picked).map(function (p) { return p.ref; }).filter(Boolean),
         // Dragged into an order in the list: keep it (riding order; reversed it is sent the other way).
@@ -1195,7 +1197,7 @@
         var along = (res.stops || []).map(function (x) { var i = stopIndex(x); return i >= 0 ? stops[i] : null; });
         if (along.length === stops.length && along.every(Boolean)) { stops = along; drawStops(); }
         lastRes = { distanceM: res.distanceM, nodes: res.nodes || [], stops: res.stops || [], loop: m === 'loop' };
-        if (m === 'point' && !toKm) { toShortKm = Math.max(1, Math.ceil(res.distanceM / 1000)); kmRange(); }
+        if ((m === 'point' || m === 'nodes') && !toKm) { toShortKm = Math.max(1, Math.ceil(res.distanceM / 1000)); kmRange(); }
         root.querySelectorAll('[data-for=len]').forEach(function (x) { x.hidden = !lenShown(); });
         showSetup();
         renderList();
@@ -1259,7 +1261,7 @@
 
   byId('plango').addEventListener('click', function () {
     if (mode() === 'target') { openSave(); return; }
-    if (preview && (mode() === 'loop' || (mode() === 'point' && toKm))) seed++;   // another loop, or bend to the other side
+    if (preview && (mode() === 'loop' || (isTo() && toKm))) seed++;   // another loop, or bend to the other side
     clearTimeout(autoTimer);
     plan();
   });

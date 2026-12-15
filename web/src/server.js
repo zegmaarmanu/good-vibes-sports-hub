@@ -15,7 +15,7 @@ import { localNodes, replaceNodes, routeNodes } from './nodes.js';
 import { POI_KINDS, PoiError, poisIn, replacePois } from './pois.js';
 import { cleanStops, insertStops, insertStopsOrdered, stopsAlong, sortAlong, itinerary, removeSpurs } from './stops.js';
 import { storeLinks, commitLinks, linesInBox } from './network.js';
-import { planOnNetwork, planNetworkLoop } from './netplan.js';
+import { planOnNetwork, planOnNetworkLonger, planNetworkLoop } from './netplan.js';
 import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, planRoute, planNodeLoop, planDirectedLoop, planLoopVia, planLongerTo, networkNodes, plannerConfigured, searchAddress, suggestAddress, nameAt, reverseRefName } from './planner.js';
 
 export const app = new Hono();
@@ -511,7 +511,7 @@ web.post('/plannen', async (c) => {
       merged.forEach((x, i) => { if (x.stop) viaIndex.set(i, x.stop); });
     }
     let plan = null;
-    if (mode === 'nodes') plan = await planOnNetwork({ net, stops: b.points, profile: netProfile, unpaved: want, via: viaIndex });
+    if (mode === 'nodes') plan = await planOnNetworkLonger({ net, stops: b.points, profile: netProfile, unpaved: want, via: viaIndex, km: b.km, heading, seed: Number(b.seed) || 0 });
     else if (nodeLoop) plan = await planNetworkLoop({ net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, heading, profile: netProfile, unpaved: want, via: stops, ordered: b.ordered === true });
     const wanted = mode === 'nodes' || nodeLoop;
     if (!plan) {

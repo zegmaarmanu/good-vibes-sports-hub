@@ -234,3 +234,53 @@ export async function planNetworkLoop({ net, start, km, seed = 0, heading = null
   return { points: out.map(([la, lo]) => [la, lo, 0]), distanceM, refs: await refsOnPath(net, best.verts), offNetwork: [],
     surface: routeSurface(best.edges, distanceM) };
 }
+
+/**
+ * Somewhere else over the junctions, but longer than the shortest way (a nicer or longer ride),
+ * like planLongerTo along ordinary roads: the longest leg bends out to one side over three
+ * junctions on an arc, wide enough for about km kilometres. The side follows the chosen direction
+ * (0 = north, clockwise), else the seed. At or under the shortest way (+10 %) the shortest way it is.
+ */
+export async function planOnNetworkLonger({ net, stops, profile, unpaved = null, via = new Map(), km = 0, heading = null, seed = 0 }) {
+  const shortest = await planOnNetwork({ net, stops, profile, unpaved, via });
+  if (!shortest) return null;
+  const dir = heading === null || heading === undefined || heading === '' || !Number.isFinite(Number(heading)) ? null : Number(heading);
+  let target = Math.min(Math.max(Number(km) || 0, 0), 300) * 1000;
+  if (dir !== null && target <= shortest.distanceM * 1.1) target = shortest.distanceM * 1.3;
+  if (stops.length < 2 || target <= shortest.distanceM * 1.1) return shortest;
+  const pts = stops.map((p) => [+p[0], +p[1]]);
+  let leg = 0;
+  for (let i = 1; i < pts.length - 1; i++) if (distM(pts[i], pts[i + 1]) > distM(pts[leg], pts[leg + 1])) leg = i;
+  const a = pts[leg], b = pts[leg + 1], d = Math.max(distM(a, b), 200);
+  const extra = target - shortest.distanceM;
+  const road = Math.max(shortest.distanceM / Math.max(distM(pts[0], pts[pts.length - 1]), 1), 1.1);
+  const bearing = Math.atan2((b[1] - a[1]) * Math.cos(a[0] * Math.PI / 180), b[0] - a[0]);
+  const side = dir !== null ? (Math.cos(bearing + Math.PI / 2 - dir * Math.PI / 180) >= 0 ? 1 : -1) : seed % 2 ? -1 : 1;
+  let h = Math.sqrt(Math.max(((d * Math.min(road, 1.6) + extra) / (2 * Math.min(road, 1.6))) ** 2 - (d / 2) ** 2, (d / 4) ** 2));
+  // Junctions to bend over: those in a box wide enough for the biggest bulge we may try.
+  const big = boxAround([...pts, ...[0.5].map((t) => offset([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], h * 3, bearing + side * Math.PI / 2))]);
+  const g = await loadGraph(net, big, unpaved);
+  if (!g) return shortest;
+  // Only real crossings (3+ links): a dead-end junction would be ridden to and back.
+  const junc = [...(await junctionsIn(net, big))].filter((v) => g.pos.has(v) && (g.adj.get(v) || []).length >= 3);
+  if (!junc.length) return shortest;
+  const nearestJunction = (p) => { let best = null, bd = Infinity; for (const v of junc) { const q = g.pos.get(v), dd = distM(p, q); if (dd < bd) { bd = dd; best = q; } } return best; };
+  // Out and back to a junction (12-34-12) is a poor ride: each one weighs as 1 km off the length.
+  const score = (p) => Math.abs(p.distanceM - target) + 1000 * (p.refs || []).filter((r, i, x) => i > 1 && x[i - 2] === r).length;
+  let best = shortest;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const at = (t) => nearestJunction(offset([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], h * Math.sin(Math.PI * t), bearing + side * Math.PI / 2));
+    // Three junctions on the arc, or only the middle one (fewer turns, fewer chances to ride back).
+    let plan = null;
+    for (const bend of [[0.25, 0.5, 0.75].map(at), [at(0.5)]]) {
+      const sh = new Map([...via].map(([i, st]) => [i > leg ? i + bend.length : i, st]));
+      const p = await planOnNetwork({ net, stops: [...stops.slice(0, leg + 1), ...bend, ...stops.slice(leg + 1)], profile, unpaved, via: sh }).catch(() => null);
+      if (p && (!plan || score(p) < score(plan))) plan = p;
+    }
+    if (plan && score(plan) < score(best)) best = plan;
+    const ratio = (plan ? plan.distanceM : shortest.distanceM) / target;
+    if (ratio > 0.9 && ratio < 1.1) break;
+    h *= Math.min(Math.max((target / Math.max(plan ? plan.distanceM : 1, 1)) ** 1.5, 0.4), 3);
+  }
+  return best;
+}
