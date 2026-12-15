@@ -8,7 +8,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { sql, migrate, getSetting, setSetting } from './db.js';
 import * as auth from './auth.js';
 import * as V from './views.js';
-import { activityStats, ascentOf, hrPerPoint, hrZones, routeLength, routeKind } from './stats.js';
+import { activityStats, ascentOf, hrPerPoint, hrZones, routeLength, routeKind, mergeRides } from './stats.js';
 import { parseActivityGpx, parseRouteGpx, activityToGpx, routeToGpx, safeFileName } from './gpx.js';
 import { lineChart, barChart } from './charts.js';
 import { localNodes, replaceNodes, routeNodes } from './nodes.js';
@@ -298,6 +298,27 @@ web.post(`/ritten${idParam}/naam`, async (c) => {
   const sport = SPORT_KEYS.includes(body.sport) ? body.sport : null;
   await sql`UPDATE activities SET name = ${name}, sport = coalesce(${sport}, sport), updated_at = now() WHERE id = ${c.req.param('id')}`;
   return c.redirect(`/ritten/${c.req.param('id')}`);
+});
+
+// Several rides chosen in the list: merge them into one new ride (the chosen rides stay),
+// or delete them all.
+web.post('/ritten/selectie', async (c) => {
+  const body = c.get('body');
+  const ids = [...new Set([].concat(body.ids || []).map(String).filter((x) => /^[0-9]{1,18}$/.test(x)))];
+  const back = SPORT_KEYS.includes(body.sport) ? `/ritten?sport=${body.sport}` : '/ritten';
+  if (body.do === 'delete' && ids.length) {
+    await sql`DELETE FROM activities WHERE id IN ${sql(ids)}`;
+    return c.redirect(back);
+  }
+  if (body.do === 'merge' && ids.length >= 2) {
+    const rows = await sql`SELECT name, sport, points, hr FROM activities WHERE id IN ${sql(ids)}`;
+    const m = rows.length >= 2 ? mergeRides(rows) : null;
+    if (m && m.points.length >= 2) {
+      const id = await saveActivity({ clientId: null, sport: m.sport, name: m.name, points: m.points, hr: m.hr, source: 'merge' });
+      return c.redirect(`/ritten/${id}`);
+    }
+  }
+  return c.redirect(back);
 });
 
 web.post(`/ritten${idParam}/verwijderen`, async (c) => {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { activityStats, ascentOf, hrZones, routeLength, routeKind } from '../src/stats.js';
+import { activityStats, ascentOf, hrZones, routeLength, routeKind, mergeRides } from '../src/stats.js';
 import { parseActivityGpx, parseRouteGpx, activityToGpx, safeFileName } from '../src/gpx.js';
 import { lineChart } from '../src/charts.js';
 import { html, raw } from '../src/views.js';
@@ -357,4 +357,15 @@ test('routeKind: round trip, somewhere else, target, junction network', () => {
   // A GPX file: a loop when it ends where it starts.
   assert.deepEqual(routeKind({ source: 'gpx', n: 80, a, b: near }), { trip: 'loop', net: null });
   assert.deepEqual(routeKind({ source: 'gpx', n: 80, a, b: far }), { trip: 'to', net: null });
+});
+
+test('mergeRides: time order, overlap dropped, name and sport of the earliest', () => {
+  const a = { name: 'Later', sport: 'walking', points: [[3000, 51, 4, 0], [4000, 51, 4, 0]], hr: [[3000, 100]] };
+  const b = { name: 'Eerst', sport: 'cycling', points: [[1000, 51, 4, 0], [3000, 51, 4, 0]], hr: [[1000, 90], [3000, 95]] };
+  const m = mergeRides([a, b]);
+  assert.deepEqual(m.points.map((p) => p[0]), [1000, 3000, 4000]);
+  assert.deepEqual(m.hr.map((h) => h[0]), [1000, 3000]);
+  assert.equal(m.name, 'Eerst (samengevoegd)'); assert.equal(m.sport, 'cycling');
+  assert.equal(mergeRides([{ ...b, name: 'Eerst (samengevoegd)' }, a]).name, 'Eerst (samengevoegd)');
+  assert.equal(mergeRides([]), null);
 });

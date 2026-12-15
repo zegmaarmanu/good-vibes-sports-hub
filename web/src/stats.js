@@ -141,3 +141,26 @@ export function routeKind({ source = '', n = 0, a = null, b = null }) {
   const closed = a && b && routeLength([a, b]) < 250;
   return { trip: closed && !(m && m[1] !== 'loop') ? 'loop' : 'to', net };
 }
+
+/**
+ * Several rides as one: all points and heart-rate samples in time order (a sample at the
+ * same moment as one already taken is dropped, for rides that overlap). Name and sport
+ * come from the earliest ride. list: [{ name, sport, points, hr }].
+ */
+export function mergeRides(list) {
+  const rides = list.filter((r) => r.points && r.points.length)
+    .sort((a, b) => a.points[0][0] - b.points[0][0]);
+  if (!rides.length) return null;
+  const byTime = (arrs) => {
+    const all = arrs.flat().sort((a, b) => a[0] - b[0]);
+    return all.filter((p, i) => i === 0 || p[0] !== all[i - 1][0]);
+  };
+  const first = rides[0];
+  const base = String(first.name || '').replace(/ \(samengevoegd\)$/, '');
+  return {
+    sport: first.sport,
+    name: base ? `${base} (samengevoegd)`.slice(0, 120) : '',
+    points: byTime(rides.map((r) => r.points)),
+    hr: byTime(rides.map((r) => r.hr || [])),
+  };
+}

@@ -3,3 +3,46 @@ document.addEventListener('submit', function (e) {
   var msg = e.target.getAttribute('data-confirm');
   if (msg && !window.confirm(msg)) e.preventDefault();
 });
+
+// Rides list: "Selecteren" switches check boxes on; the bar merges or deletes the chosen rides.
+(function () {
+  var form = document.getElementById('rideselect');
+  if (!form) return;
+  var start = document.getElementById('selstart'), bar = document.getElementById('selbar');
+  var count = document.getElementById('selcount'), merge = document.getElementById('selmerge'), del = document.getElementById('seldelete');
+  function boxes() { return Array.prototype.slice.call(form.querySelectorAll('input[name=ids]')); }
+  function chosen() { return boxes().filter(function (b) { return b.checked; }).length; }
+  function update() {
+    var n = chosen();
+    count.textContent = n === 0 ? 'Niets gekozen' : n === 1 ? '1 rit gekozen' : n + ' ritten gekozen';
+    merge.disabled = n < 2;
+    del.disabled = n < 1;
+    del.textContent = n > 1 ? n + ' verwijderen' : 'Verwijderen';
+  }
+  function setMode(on) {
+    form.classList.toggle('selecting', on);
+    bar.hidden = !on;
+    start.setAttribute('aria-pressed', on ? 'true' : 'false');
+    start.textContent = on ? 'Stoppen met selecteren' : 'Selecteren';
+    if (!on) boxes().forEach(function (b) { b.checked = false; });
+    update();
+  }
+  start.addEventListener('click', function () { setMode(!form.classList.contains('selecting')); });
+  document.getElementById('seldone').addEventListener('click', function () { setMode(false); });
+  form.addEventListener('change', update);
+  // While selecting, tapping a ride chooses it instead of opening it.
+  form.addEventListener('click', function (e) {
+    if (!form.classList.contains('selecting')) return;
+    var a = e.target.closest('ul.list a');
+    if (!a) return;
+    e.preventDefault();
+    var box = a.parentNode.querySelector('input[name=ids]');
+    box.checked = !box.checked;
+    update();
+  });
+  form.addEventListener('submit', function (e) {
+    var n = chosen(), what = e.submitter && e.submitter.value;
+    if (what === 'delete' && !window.confirm(n === 1 ? 'Deze rit definitief verwijderen?' : 'Deze ' + n + ' ritten definitief verwijderen?')) e.preventDefault();
+    if (what === 'merge' && !window.confirm(n + ' ritten samenvoegen tot één nieuwe rit? De losse ritten blijven staan.')) e.preventDefault();
+  });
+})();

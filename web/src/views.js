@@ -166,9 +166,9 @@ export function dashboardPage({ periods, weeks, recent }) {
     ${planBar}` });
 }
 
-function activityList(list) {
+function activityList(list, pickable = false) {
   if (!list.length) return html`<p class="empty">Nog geen ritten. Ze verschijnen hier zodra je telefoon gekoppeld is (<a href="/koppel">koppelen</a>) of als je een GPX importeert.</p>`;
-  return html`<ul class="list">${list.map((a) => html`<li><a href="/ritten/${a.id}">
+  return html`<ul class="list">${list.map((a) => html`<li>${pickable ? html`<label class="pick"><input type="checkbox" name="ids" value="${a.id}"><span class="sr">${a.name || sportLabel(a.sport)} kiezen</span></label>` : ''}<a href="/ritten/${a.id}">
     <span class="main"><b>${a.name || sportLabel(a.sport)}</b><span class="muted small">${sportLabel(a.sport)} · ${dateLong(a.started_at)}</span></span>
     <span class="nums"><b>${km(a.distance_m)}</b><span class="muted small">${duration(a.duration_s)}${a.avg_hr ? ` · ♥ ${a.avg_hr}` : ''}</span></span>
   </a></li>`)}</ul>`;
@@ -180,7 +180,18 @@ export function activitiesPage({ list, sport, csrf }) {
     title: 'Ritten', active: 'ritten', body: html`
     <h1>Ritten</h1>
     <nav class="tabs">${tab('', 'Alles')}${tab('cycling', 'Fietsen')}${tab('running', 'Lopen')}${tab('walking', 'Wandelen')}</nav>
-    ${activityList(list)}
+    ${list.length > 1 ? html`<form method="post" action="/ritten/selectie" class="rideselect" id="rideselect">
+      <input type="hidden" name="csrf" value="${csrf}">
+      <input type="hidden" name="sport" value="${sport || ''}">
+      <div class="selhead"><button type="button" class="small" id="selstart" aria-pressed="false">Selecteren</button></div>
+      ${activityList(list, true)}
+      <div class="selbar" id="selbar" hidden>
+        <span id="selcount" aria-live="polite">Niets gekozen</span>
+        <button type="submit" name="do" value="merge" class="primary" id="selmerge" disabled>Samenvoegen</button>
+        <button type="submit" name="do" value="delete" class="danger" id="seldelete" disabled>Verwijderen</button>
+        <button type="button" id="seldone">Klaar</button>
+      </div>
+    </form>` : activityList(list)}
     <details class="box"><summary>GPX importeren</summary>
       <form method="post" action="/ritten/import" enctype="multipart/form-data" class="stack">
         <input type="hidden" name="csrf" value="${csrf}">

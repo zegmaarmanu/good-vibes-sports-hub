@@ -109,6 +109,28 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   const gpx = await (await req(`/ritten/${id}.gpx`)).text();
   assert.match(gpx, /<gpxtpx:hr>/);
 
+  // Choose several rides in the list: merge into a new ride (the chosen ones stay), then delete in bulk.
+  const t1 = t0 + 3600000;
+  const points2 = Array.from({ length: 60 }, (_, i) => [t1 + i * 1000, 51.01 + i * 5 / 111195, 4, 12]);
+  const up2 = await req('/api/activities', { method: 'POST', headers: auth, body: JSON.stringify({ clientId: 'android-2', sport: 'cycling', name: 'Tweede stuk', points: points2, hr: [] }) });
+  const id2 = (await up2.json()).id;
+  const list = await (await req('/ritten')).text();
+  assert.match(list, /name="ids" value="\d+"/);
+  assert.match(list, /value="merge"/);
+  const sc = await csrfFrom('/ritten');
+  const sel = (ids, what) => req('/ritten/selectie', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams([['csrf', sc], ['do', what], ...ids.map((x) => ['ids', String(x)])]) });
+  const one = await sel([id], 'merge');   // one ride: nothing to merge
+  assert.equal(one.headers.get('location'), '/ritten');
+  const mg = await sel([id, id2], 'merge');
+  const mid = mg.headers.get('location').split('/').pop();
+  const [m] = await sql`SELECT name, source, jsonb_array_length(points) AS n, jsonb_array_length(hr) AS nhr FROM activities WHERE id = ${mid}`;
+  assert.equal(m.name, 'Testrit (samengevoegd)'); assert.equal(m.source, 'merge');
+  assert.equal(m.n, 180); assert.equal(m.nhr, 120);
+  assert.equal((await sql`SELECT count(*)::int AS n FROM activities`)[0].n, 3);
+  await sel([mid, id2], 'delete');
+  assert.deepEqual((await sql`SELECT id FROM activities`).map((r) => String(r.id)), [String(id)]);
+
   // Route upload through the web form, then visible to the phone.
   const fd = new FormData();
   fd.append('csrf', await csrfFrom('/routes'));
