@@ -75,7 +75,7 @@
   var HINTS = {
     target: 'Tik op de kaart of zoek een adres. Geen route: op de watch wijst het kompas naar je doel.',
     point: 'Tik op de kaart waar je naartoe wilt. Tik meer punten om via die punten te gaan.',
-    loop: 'Tik op de kaart voor een ander vertrekpunt.',
+    loop: 'Tik op de kaart om er een tussenstop van te maken.',
     nodes: 'Tik de knooppunten aan in de volgorde van je tocht.',
   };
   function hint(t) { byId('planhint').textContent = t; }
@@ -495,7 +495,9 @@
     if (needStart()) { setStart(p); nameStart(p); return; }   // step 1: the tap is the start
     byId('plansearch').q.value = '';                 // a tapped point replaces a searched one
     byId('planresults').hidden = true;
-    if (m === 'loop') { setStart(p); nameStart(p); return; }
+    // A round trip: the first tap was the start (and end); every next tap is a stop on the way.
+    // The start moves only with "Wijzig" or a search.
+    if (m === 'loop') { tapStop(p); return; }
     if (needEnd() || m === 'target') { setEnd(p); nameEnd(p); }   // step 2: the tap is the end
     else addVia(p);                                 // then: go via this point
     redraw(); showActions(); autoPlan();
@@ -526,6 +528,16 @@
     openCard({ lat: r.lat, lon: r.lon, kind: 'place', name: p.name });
   }
   // What a found place or a card can be: the start, the end (or the target) or a stop.
+  function tapStop(p) {
+    if (stops.length >= MAX_STOPS) { hint('Hooguit ' + MAX_STOPS + ' tussenstops. Tik een stop aan om hem weg te halen.'); return; }
+    var st = { lat: p.lat, lon: p.lon, name: 'Eigen stop', kind: 'own' };
+    stops.push(st); stopsChanged();
+    // Its address as the name, unless it was renamed in the meantime.
+    fetch('/plannen/adres?' + new URLSearchParams({ lat: p.lat, lon: p.lon }), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); }).then(function (res) {
+        if (res && res.name && st.name === 'Eigen stop' && stops.indexOf(st) >= 0) { st.name = res.name.slice(0, 60); drawStops(); renderList(); autoPlan(); }
+      }).catch(function () {});
+  }
   function act(what, p) {
     var m = mode(), q = { lat: p.lat, lon: p.lon, name: p.name || '', ref: p.ref };
     closeCard(); results.hidden = true; sugList = []; sform.q.value = '';
