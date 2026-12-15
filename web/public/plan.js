@@ -74,7 +74,7 @@
 
   var HINTS = {
     target: 'Tik op de kaart of zoek een adres. Geen route: op de watch wijst het kompas naar je doel.',
-    point: 'Tik op de kaart waar je naartoe wilt. Tik meer punten om via die punten te gaan.',
+    point: 'Tik op de kaart om er een tussenstop van te maken.',
     loop: 'Tik op de kaart om er een tussenstop van te maken.',
     nodes: 'Tik de knooppunten aan in de volgorde van je tocht.',
   };
@@ -499,7 +499,8 @@
     // The start moves only with "Wijzig" or a search.
     if (m === 'loop') { tapStop(p); return; }
     if (needEnd() || m === 'target') { setEnd(p); nameEnd(p); }   // step 2: the tap is the end
-    else addVia(p);                                 // then: go via this point
+    else if (m === 'point') { tapStop(p); return; } // then, as in a round trip: a stop on the way
+    else addVia(p);                                 // junctions: go via this point
     redraw(); showActions(); autoPlan();
   });
 
