@@ -157,6 +157,7 @@ Een kort BACK na de vraag houdt de rit; na 5 s verdwijnt de vraag vanzelf.
 
 ## Planner op de telefoon
 
+- **Kaartlagen** (knooppunten, cafés en andere plekken) staan bij elk bezoek uit; je zet ze zelf aan via de lagenknop en ze worden niet onthouden. Rijd je over knooppunten, dan toont de kaart dat netwerk wel.
 - **Eerst drie vragen** (2026-12-12), elk een eigen scherm met grote keuzes onder de duim: *Wat wil je doen?* (een rondrit of ergens naartoe), *Hoe ga je?* (te voet of met de fiets), *Waar vertrek je?* (mijn locatie, thuis, ander punt). Daarna meteen de kaart met een voorgestelde route op de standaardinstellingen: gewone wegen (knooppunten via Opties), gemengde ondergrond, 30 km met de fiets of 8 km te voet. Ergens naartoe vraagt daarna het eindpunt (zoeken of tikken). De antwoorden staan in één rij onder het zoekveld; tik erop om de vragen opnieuw te doorlopen.
 - **Opbouw na de vragen:** bovenaan over de hele breedte de schakelaar Kaart | Lijst, de zoomknoppen linksonder. Onder de kaart het zoekveld (de voorstellen openen naar boven, over de kaart), de rij met je antwoorden, de lengte met het kompasje, het resultaat met ⇄ en Opties, en de knoppen. Ondergrond, "Over" (knooppunten of gewone wegen), sport en kompas-doel zitten achter Opties.
 - **Typen in het zoekveld (telefoon):** de onderbalk gaat weg, het zoekveld staat bovenaan over de kaart en de voorstellen eronder; het toetsenbord bedekt dan enkel de onderkant van de kaart. Een keuze of een tik ernaast zet alles terug.

@@ -56,8 +56,8 @@
   };
   var loopType = via;
   // Junction network shown on the map: in "Knooppunten", and in "Rondrit" over junctions.
+  // Every visit starts without map layers (no junctions, no places): they are switched on per visit.
   var netShown = '';        // junction network switched on as a map layer ('rcn', 'rwn' or '')
-  try { netShown = localStorage.getItem('gvs-netlayer') || ''; } catch (e) { netShown = ''; }
   var currentNet = function () {
     var m = mode();
     if (m === 'nodes') return via();
@@ -842,8 +842,7 @@
   };
   var MAX_STOPS = 5, POI_ZOOM = 11;   // from zoom 11: thinned to what fits, zooming in shows more
   var stops = [];             // [{ lat, lon, name, kind, id? }] in the order chosen; the server orders them
-  var layers = {};            // kind -> on
-  try { layers = JSON.parse(localStorage.getItem('gvs-layers') || '{}') || {}; } catch (e) { layers = {}; }
+  var layers = {};            // kind -> on; all off at the start of a visit
   var poiLayer = L.layerGroup().addTo(map), stopLayer = L.layerGroup().addTo(map);
   var pois = [], poiReq = 0, poiTimer = null, ownPending = false, cardFor = null;
 
@@ -922,7 +921,6 @@
 
   function setLayer(kind, on) {
     layers[kind] = on;
-    try { localStorage.setItem('gvs-layers', JSON.stringify(layers)); } catch (e) { /* private mode: not remembered */ }
     root.querySelectorAll('[data-layer]').forEach(function (b) { b.setAttribute('aria-pressed', layers[b.dataset.layer] ? 'true' : 'false'); });
     byId('layerbtn').classList.toggle('on', anyLayer() || !!netShown);
     if (on && map.getZoom() < POI_ZOOM) map.setZoom(POI_ZOOM); else loadPois();
@@ -937,7 +935,6 @@
   // Junction networks as a map layer, in every mode (one at a time). Tap a junction for its card.
   function setNetLayer(net, byUser) {
     netShown = net;
-    try { localStorage.setItem('gvs-netlayer', net); } catch (e) { /* not remembered */ }
     root.querySelectorAll('[data-net]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.net === netShown ? 'true' : 'false'); });
     byId('layerbtn').classList.toggle('on', anyLayer() || !!netShown);
     if (currentNet()) { if (byUser && map.getZoom() < 12) map.setZoom(12); else loadNodes(); }
@@ -1052,7 +1049,7 @@
     if (i >= 0) { stops[i].name = cardName(); this.value = stops[i].name; drawStops(); autoPlan(); this.blur(); }
     else byId('poistop').click();
   });
-  setLayer('cafe', !!layers.cafe);   // draw the buttons as remembered
+  setLayer('cafe', false);   // draw the buttons: everything off
   setNetLayer(netShown);
 
   // --- planning ---
