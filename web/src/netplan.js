@@ -116,7 +116,7 @@ function offset([lat, lon], d, bearing) {
  * circle through the start (direction from seed), joins them over the network while avoiding
  * links already ridden, and corrects the circle when the length is off. Null without a copy.
  */
-export async function planNetworkLoop({ net, start, km, seed = 0, heading = null, profile, unpaved = null, via = [] }) {
+export async function planNetworkLoop({ net, start, km, seed = 0, heading = null, profile, unpaved = null, via = [], ordered = false }) {
   if (!NETWORKS[net]) throw new PlanError('Onbekend netwerk.');
   const s0 = [+start?.[0], +start?.[1]];
   if (!Number.isFinite(s0[0]) || !Number.isFinite(s0[1])) throw new PlanError('Kies een vertrekpunt.');
@@ -178,6 +178,13 @@ export async function planNetworkLoop({ net, start, km, seed = 0, heading = null
     }
     for (const v of fixed.keys()) if (v !== home.v && !picks.includes(v)) picks.push(v);
     if (fixed.size) picks = orderAround(center, g.pos.get(home.v), picks, (v) => g.pos.get(v));
+    // Put in an order by hand (the route list): the stops' junctions keep it, the loop points
+    // around keep their places between them.
+    if (ordered && fixed.size > 1) {
+      const mine = [...fixed.keys()].filter((v) => v !== home.v);
+      let k = 0;
+      picks = picks.map((v) => (fixed.has(v) && v !== home.v ? mine[k++] : v));
+    }
     picks = [home.v, ...picks, home.v];
     if (picks.length < 4) { radius *= 1.4; continue; }
     const used = new Map(), verts = [], edges = [], legs = [];

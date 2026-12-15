@@ -1320,7 +1320,7 @@
     }
     return best;
   }
-  function canDrag() { var m = mode(); return (m === 'point' || m === 'nodes' || (m === 'loop' && loopType() === 'road')) && stops.length > 1; }
+  function canDrag() { var m = mode(); return (m === 'point' || m === 'nodes' || m === 'loop') && stops.length > 1; }
   function renderList() {
     if (!listOpen) return;
     var items = listItems(), m = mode(), drag = canDrag();

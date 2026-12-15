@@ -512,7 +512,7 @@ web.post('/plannen', async (c) => {
     }
     let plan = null;
     if (mode === 'nodes') plan = await planOnNetwork({ net, stops: b.points, profile: netProfile, unpaved: want, via: viaIndex });
-    else if (nodeLoop) plan = await planNetworkLoop({ net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, heading, profile: netProfile, unpaved: want, via: stops });
+    else if (nodeLoop) plan = await planNetworkLoop({ net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, heading, profile: netProfile, unpaved: want, via: stops, ordered: b.ordered === true });
     const wanted = mode === 'nodes' || nodeLoop;
     if (!plan) {
       if (!plannerConfigured()) throw new PlanError('De routeplanner is nog niet ingesteld (ORS_API_KEY ontbreekt).');
