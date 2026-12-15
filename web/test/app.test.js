@@ -161,6 +161,15 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   await sql`UPDATE routes SET source = 'plan-nodes-rcn' WHERE id = ${road.id}`;
   assert.match(await (await req(`/routes/${road.id}`)).text(), /class="node">34</);
   await sql`DELETE FROM routes WHERE id = ${road.id}`;
+  // Several routes chosen in the list: deleted together.
+  const two = await sql`INSERT INTO routes (name, points, source) VALUES ('A', ${sql.json([[51, 4, 0], [51.01, 4, 0]])}, 'gpx'), ('B', ${sql.json([[51, 4, 0], [51.01, 4, 0]])}, 'gpx') RETURNING id`;
+  const rl = await (await req('/routes')).text();
+  assert.match(rl, /id="routeselect"/); assert.match(rl, /name="ids" value="\d+"/);
+  const rc = await csrfFrom('/routes');
+  const del = await req('/routes/selectie', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams([['csrf', rc], ['do', 'delete'], ...two.map((x) => ['ids', String(x.id)])]) });
+  assert.equal(del.headers.get('location'), '/routes');
+  assert.equal((await sql`SELECT count(*)::int AS n FROM routes WHERE id IN ${sql(two.map((x) => x.id))}`)[0].n, 0);
 
   // A saved route back in the planner: the page carries it, and saving replaces it.
   const rp = await (await req(`/routes/${routes[0].id}`)).text();

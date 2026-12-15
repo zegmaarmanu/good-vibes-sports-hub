@@ -646,6 +646,14 @@ web.post(`/routes${idParam}/omdraaien`, async (c) => {
   return c.redirect(`/routes/${c.req.param('id')}?omgedraaid=1`);
 });
 
+// Several routes chosen in the list: delete them all.
+web.post('/routes/selectie', async (c) => {
+  const body = c.get('body');
+  const ids = [...new Set([].concat(body.ids || []).map(String).filter((x) => /^[0-9]{1,18}$/.test(x)))];
+  if (body.do === 'delete' && ids.length) await sql`DELETE FROM routes WHERE id IN ${sql(ids)}`;
+  return c.redirect('/routes');
+});
+
 web.post(`/routes${idParam}/verwijderen`, async (c) => {
   await sql`DELETE FROM routes WHERE id = ${c.req.param('id')}`;
   return c.redirect('/routes');

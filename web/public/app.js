@@ -4,18 +4,20 @@ document.addEventListener('submit', function (e) {
   if (msg && !window.confirm(msg)) e.preventDefault();
 });
 
-// Rides list: "Selecteren" switches check boxes on; the bar merges or deletes the chosen rides.
+// Rides and routes lists: "Selecteren" switches check boxes on; the bar merges (rides) or
+// deletes the chosen ones. data-one / data-many: "rit"/"ritten" or "route"/"routes".
 (function () {
-  var form = document.getElementById('rideselect');
+  var form = document.querySelector('form.rideselect');
   if (!form) return;
+  var one = form.dataset.one || 'rit', many = form.dataset.many || 'ritten';
   var start = document.getElementById('selstart'), bar = document.getElementById('selbar');
   var count = document.getElementById('selcount'), merge = document.getElementById('selmerge'), del = document.getElementById('seldelete');
   function boxes() { return Array.prototype.slice.call(form.querySelectorAll('input[name=ids]')); }
   function chosen() { return boxes().filter(function (b) { return b.checked; }).length; }
   function update() {
     var n = chosen();
-    count.textContent = n === 0 ? 'Niets gekozen' : n === 1 ? '1 rit gekozen' : n + ' ritten gekozen';
-    merge.disabled = n < 2;
+    count.textContent = n === 0 ? 'Niets gekozen' : n === 1 ? '1 ' + one + ' gekozen' : n + ' ' + many + ' gekozen';
+    if (merge) merge.disabled = n < 2;
     del.disabled = n < 1;
     del.textContent = n > 1 ? n + ' verwijderen' : 'Verwijderen';
   }
@@ -42,7 +44,7 @@ document.addEventListener('submit', function (e) {
   });
   form.addEventListener('submit', function (e) {
     var n = chosen(), what = e.submitter && e.submitter.value;
-    if (what === 'delete' && !window.confirm(n === 1 ? 'Deze rit definitief verwijderen?' : 'Deze ' + n + ' ritten definitief verwijderen?')) e.preventDefault();
+    if (what === 'delete' && !window.confirm(n === 1 ? 'Deze ' + one + ' definitief verwijderen?' : 'Deze ' + n + ' ' + many + ' definitief verwijderen?')) e.preventDefault();
     if (what === 'merge' && !window.confirm(n + ' ritten samenvoegen tot één nieuwe rit? De losse ritten blijven staan.')) e.preventDefault();
   });
 })();

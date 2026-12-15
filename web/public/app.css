@@ -621,3 +621,7 @@ dialog.savebox .savenew { display: block; margin: 14px auto 0; min-height: 44px;
 .rlitems input.rlname:hover { border-bottom-color: var(--line); }
 .rlitems input.rlname:focus { border-color: var(--ink); background: var(--paper); outline: none; }
 .rlitems .side button.mv { width: 36px; min-height: 36px; padding: 0; font-size: 13px; box-shadow: none; }
+/* Routes list while choosing: the quick buttons under each route step aside. */
+.rideselect.selecting .rquick { display: none; }
+.rideselect.selecting ul.routelist li { flex-wrap: wrap; }
+body:has(.rideselect.selecting) .actionbar { display: none; }   /* the choice bar takes its place */

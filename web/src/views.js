@@ -188,7 +188,7 @@ export function activitiesPage({ list, sport, csrf }) {
     title: 'Ritten', active: 'ritten', body: html`
     <h1>Ritten</h1>
     <nav class="tabs">${tab('', 'Alles')}${tab('cycling', 'Fietsen')}${tab('running', 'Lopen')}${tab('walking', 'Wandelen')}</nav>
-    ${list.length > 1 ? html`<form method="post" action="/ritten/selectie" class="rideselect" id="rideselect">
+    ${list.length > 1 ? html`<form method="post" action="/ritten/selectie" class="rideselect" id="rideselect" data-one="rit" data-many="ritten">
       <input type="hidden" name="csrf" value="${csrf}">
       <input type="hidden" name="sport" value="${sport || ''}">
       <div class="selhead"><button type="button" class="small" id="selstart" aria-pressed="false">Selecteren</button></div>
@@ -268,7 +268,10 @@ export function routesPage({ list, csrf, error }) {
     title: 'Routes', active: 'routes', body: html`
     <h1>Routes</h1>
     ${planCta('Kies lengte en richting, de route verschijnt meteen op de kaart')}
-    ${list.length ? html`<ul class="list routelist">${list.map((r) => html`<li><a href="/routes/${r.id}">
+    ${list.length > 1 ? html`<form method="post" action="/routes/selectie" class="rideselect" id="routeselect" data-one="route" data-many="routes">
+      <input type="hidden" name="csrf" value="${csrf}">
+      <div class="selhead"><button type="button" class="small" id="selstart" aria-pressed="false">Selecteren</button></div>` : ''}
+    ${list.length ? html`<ul class="list routelist">${list.map((r) => html`<li>${list.length > 1 ? html`<label class="pick"><input type="checkbox" name="ids" value="${r.id}"><span class="sr">${r.name} kiezen</span></label>` : ''}<a href="/routes/${r.id}">
       ${routeIcon(r)}
       <span class="main"><b>${r.name}</b><span class="muted small">toegevoegd ${dateShort(r.created_at)}</span></span>
       <span class="nums">${r.trip === 'target' ? html`<b>doel</b>` : html`<b>${km(r.distance_m)}</b><span class="muted small">↑ ${Math.round(r.ascent_m)} m</span>`}</span>
@@ -281,7 +284,14 @@ export function routesPage({ list, csrf, error }) {
         // numbers (12-34-56 …). The strip page finds the network itself.
         : r.trip !== 'target' && JUNCTION_NAME.test(r.name || '') ? html`<a class="button small" href="/routes/${r.id}/strip">Knooppuntenstrip / pdf</a>`
         : r.nstops > 0 ? html`<a class="button small" href="/routes/${r.id}/strip">Routelijst / pdf</a>` : ''}
-    </div></li>`)}</ul>` : html`<p class="empty">Nog geen routes. Plan er een; open ze daarna in de app en tik op <b>Start op de watch</b>.</p>`}
+    </div></li>`)}</ul>` : ''}
+    ${list.length > 1 ? html`<div class="selbar" id="selbar" hidden>
+        <span id="selcount" aria-live="polite">Niets gekozen</span>
+        <button type="submit" name="do" value="delete" class="danger" id="seldelete" disabled>Verwijderen</button>
+        <button type="button" id="seldone">Klaar</button>
+      </div>
+    </form>` : ''}
+    ${list.length ? '' : html`<p class="empty">Nog geen routes. Plan er een; open ze daarna in de app en tik op <b>Start op de watch</b>.</p>`}
     <details class="box"${error ? raw(' open') : ''}><summary>GPX-route importeren</summary>
       <form method="post" action="/routes/import" enctype="multipart/form-data" class="stack">
         <input type="hidden" name="csrf" value="${csrf}">
