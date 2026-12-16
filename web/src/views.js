@@ -92,12 +92,26 @@ const ICONS = {
   swap: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 8h14m-4-4 4 4-4 4M20 16H6m4-4-4 4 4 4"/></svg>',
 };
 
-// The one obvious next step on a screen: plan a ride. Wide screens: a large card at the top.
-// Phones: a button fixed at the bottom, where the thumb is (planBar, at the end of the page).
-const planBar = html`<div class="actionbar mobile-only"><a class="button primary" href="/plannen">Route plannen</a></div>`;
-const planCta = (sub) => html`<a class="cta desktop-only" href="/plannen"><span><b>Route plannen</b><span>${sub}</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="m9 5 7 7-7 7"/></svg></a>`;
+// The one obvious next step on every screen: plan a ride. On the site it sits in the header,
+// always in view. The app has no web header, so there it stays at the bottom, under the thumb.
+const PLUS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>';
+const planBar = () => ((requestCtx.getStore() || {}).app ? html`<div class="actionbar"><a class="button primary" href="/plannen">Route plannen</a></div>` : '');
 
-export function layout({ title, active = '', body, loggedIn = true, wide = false }) {
+// GPX import in one step: drop files on the box (or anywhere on the page), or tap it to choose
+// them. Rides: app.js reads each file's <type>; only when one has no sport does it ask which.
+const gpxDrop = ({ action, csrf, ask = false, error = '' }) => html`<form method="post" action="${action}" enctype="multipart/form-data" class="gpxdrop"${ask ? raw(' data-ask-sport') : ''}>
+  <input type="hidden" name="csrf" value="${csrf}">
+  <label class="drop"><input type="file" name="files" accept=".gpx,application/gpx+xml" multiple>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5M4 15v4h16v-4"/></svg>
+    <span><b>GPX importeren</b><span class="dropwhat"><span class="desktop-only">Sleep GPX-bestanden hierheen of klik om te kiezen</span><span class="mobile-only">Tik om GPX-bestanden te kiezen</span></span></span></label>
+  ${ask ? html`<div class="dropsport" hidden><p><b class="dropnames"></b> zegt niet welke sport. Kies:</p>
+    <div class="choices"><button name="sport" value="cycling">Fietsen</button><button name="sport" value="running">Lopen</button><button name="sport" value="walking">Wandelen</button><button type="button" class="link dropcancel">Annuleren</button></div></div>` : ''}
+  <p class="dropbusy muted small" hidden role="status">Bezig met importeren…</p>
+  ${error ? html`<p class="alarm">${error}</p>` : ''}
+  <noscript><button class="small">Importeren</button></noscript>
+</form>`;
+
+export function layout({ title, active = '', body, loggedIn = true, wide = false, planning = false }) {
   const rc = requestCtx.getStore() || {};
   const theme = THEMES[rc.theme] ? rc.theme : 'dark';
   // Quick switch in the menu: dark <-> light (the setting also offers "like the device").
@@ -114,6 +128,7 @@ export function layout({ title, active = '', body, loggedIn = true, wide = false
     <div class="tabbar">
       ${tab('/', 'home', 'Overzicht', ICONS.home)}${tab('/ritten', 'ritten', 'Ritten', ICONS.rides)}${tab('/routes', 'routes', 'Routes', ICONS.routes)}${tab('/instellingen', 'instellingen', 'Instellingen', ICONS.gear)}
     </div>
+    ${planning ? '' : html`<a class="button primary navcta" href="/plannen">${raw(PLUS)}<span>Route plannen</span></a>`}
     ${toggle}
   </nav>` : '';
   return `<!doctype html>${html`<html lang="nl" data-theme="${theme}"><head>
@@ -168,7 +183,6 @@ export function dashboardPage({ periods, weeks, recent }) {
   return layout({
     title: 'Overzicht', active: 'home', wide: true, body: html`
     <h1 class="sr-mobile">Overzicht</h1>
-    ${planCta('Rondrit, knooppunten of naar een punt, en volgen op de watch')}
     <div class="dash">
       <section class="dash-period" aria-label="Totalen">${panes('periode', periods.map((p, i) => ({ key: ['week', 'maand', 'jaar'][i], label: p.label, body: period(p) })))}</section>
       <section class="dash-recent"><h2>Laatste ritten</h2>
@@ -176,7 +190,7 @@ export function dashboardPage({ periods, weeks, recent }) {
         ${recent.length ? html`<p class="morewrap"><a href="/ritten" class="more">Alle ritten ›</a></p>` : ''}</section>
       <section class="dash-weeks">${raw(weeks)}</section>
     </div>
-    ${planBar}` });
+    ${planBar()}` });
 }
 
 // The name as the page title, changed right there (as in the planner's save box): tap, type,
@@ -198,9 +212,12 @@ function activityList(list, pickable = false) {
 export function activitiesPage({ list, sport, csrf }) {
   const tab = (key, label) => html`<a href="/ritten${key ? `?sport=${key}` : ''}" class="${(sport || '') === key ? 'on' : ''}">${label}</a>`;
   return layout({
-    title: 'Ritten', active: 'ritten', body: html`
+    title: 'Ritten', active: 'ritten', wide: true, body: html`
+    <div class="listpage"><div class="listside">
     <h1>Ritten</h1>
     <nav class="tabs">${tab('', 'Alles')}${tab('cycling', 'Fietsen')}${tab('running', 'Lopen')}${tab('walking', 'Wandelen')}</nav>
+    ${gpxDrop({ action: '/ritten/import', csrf, ask: true })}
+    </div><div class="listmain">
     ${list.length > 1 ? html`<form method="post" action="/ritten/selectie" class="rideselect" id="rideselect" data-one="rit" data-many="ritten">
       <input type="hidden" name="csrf" value="${csrf}">
       <input type="hidden" name="sport" value="${sport || ''}">
@@ -213,16 +230,7 @@ export function activitiesPage({ list, sport, csrf }) {
         <button type="button" id="seldone">Klaar</button>
       </div>
     </form>` : activityList(list)}
-    <details class="box"><summary>GPX importeren</summary>
-      <form method="post" action="/ritten/import" enctype="multipart/form-data" class="stack">
-        <input type="hidden" name="csrf" value="${csrf}">
-        <p class="muted small">Bv. oudere ritten uit de map Downloads van je telefoon, of een export uit Strava. Dubbele ritten (zelfde starttijd) worden overgeslagen.</p>
-        <label>GPX-bestanden<input type="file" name="files" accept=".gpx,application/gpx+xml" multiple required></label>
-        <label>Sport als het bestand het niet zegt
-          <select name="sport"><option value="cycling">Fietsen</option><option value="running">Lopen</option><option value="walking">Wandelen</option></select></label>
-        <button class="primary">Importeren</button>
-      </form>
-    </details>` });
+    </div></div>` });
 }
 
 export function activityPage({ a, charts, zones, maxHr, geo, csrf }) {
@@ -283,9 +291,11 @@ const routeIcon = (r) => {
 export function routesPage({ list, csrf, error }) {
   const inApp = !!(requestCtx.getStore() || {}).app;
   return layout({
-    title: 'Routes', active: 'routes', body: html`
+    title: 'Routes', active: 'routes', wide: true, body: html`
+    <div class="listpage"><div class="listside">
     <h1>Routes</h1>
-    ${planCta('Kies lengte en richting, de route verschijnt meteen op de kaart')}
+    ${gpxDrop({ action: '/routes/import', csrf, error })}
+    </div><div class="listmain">
     ${list.length > 1 ? html`<form method="post" action="/routes/selectie" class="rideselect" id="routeselect" data-one="route" data-many="routes">
       <input type="hidden" name="csrf" value="${csrf}">
       <div class="selhead"><button type="button" class="small" id="selstart" aria-pressed="false">Selecteren</button></div>` : ''}
@@ -303,16 +313,8 @@ export function routesPage({ list, csrf, error }) {
       </div>
     </form>` : ''}
     ${list.length ? '' : html`<p class="empty">Nog geen routes. Plan er een; open ze daarna in de app en tik op <b>Start op de watch</b>.</p>`}
-    <details class="box"${error ? raw(' open') : ''}><summary>GPX-route importeren</summary>
-      <form method="post" action="/routes/import" enctype="multipart/form-data" class="stack">
-        <input type="hidden" name="csrf" value="${csrf}">
-        <p class="muted small">Uit Komoot, Strava, RideWithGPS, een knooppuntenplanner…</p>
-        <label class="file">GPX-bestanden<input type="file" name="files" accept=".gpx,application/gpx+xml" multiple required></label>
-        ${error ? html`<p class="alarm">${error}</p>` : ''}
-        <button class="primary">Importeren</button>
-      </form>
-    </details>
-    ${planBar}` });
+    </div></div>
+    ${planBar()}` });
 }
 
 export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready = false, flipped = false, then = '' }) {
@@ -442,7 +444,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home, e
     <div>${Object.entries(options).map(([k, v]) => html`<label><input type="radio" name="${name}" value="${k}"${k === checked ? ' checked' : ''}><span>${String(v).replace('knooppunten', '\u00ADknooppunten')}</span></label>`)}</div></fieldset>`;
   const tripOpt = (value, title, on) => html`<label><input type="radio" name="trip" value="${value}"${on ? ' checked' : ''}><span>${title}</span></label>`;
   return layout({
-    title: 'Route plannen', active: 'routes', body: html`
+    title: 'Route plannen', active: 'routes', planning: true, body: html`
     <p class="crumb plan-crumb"><a href="/routes">‹ Routes</a></p>
     <h1 class="plan-title">Route plannen</h1>
     <div id="planner" class="planner wz${home ? ' hashome' : ''}" data-csrf="${csrf}" data-configured="${configured ? '1' : ''}" data-home="${home ? JSON.stringify({ name: home.name, lat: home.lat, lon: home.lon }) : ''}" data-edit="${edit ? JSON.stringify(edit) : ''}">

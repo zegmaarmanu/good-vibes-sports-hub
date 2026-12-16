@@ -712,3 +712,43 @@ a.button.small { min-height: 44px; font-size: 15px; padding: 0 12px; }
   .panes.wide .pane, .panes.wide .pane[hidden] { display: block !important; border: 2px solid var(--ink); border-radius: var(--nb-r); padding: 16px; box-shadow: var(--nb-s) var(--nb-s) 0 var(--ink); margin-right: var(--nb-s); }
   .panes.wide .pane::before { content: attr(data-label); display: block; font-weight: 800; font-size: 18px; margin-bottom: 10px; }
 }
+
+/* === Route plannen in the header, on every page (2026-12-16) === */
+nav.top .navcta { order: 7; min-height: 44px; padding: 0 14px; margin: 0 var(--nb-s) var(--nb-s) 10px; font-size: 15px; gap: 6px; white-space: nowrap;
+  box-shadow: 3px 3px 0 var(--ink); border-bottom-width: 2px; }
+nav.top .navcta svg { width: 18px; height: 18px; display: block; }
+nav.top .navcta:active { transform: translate(3px, 3px); box-shadow: none; }
+@media (max-width: 719px) {
+  nav.top .navcta { margin-left: auto; }
+  nav.top .brand { margin-right: 0; }
+}
+
+/* === GPX import: one box, drop or tap; the sport only when the file does not say it === */
+form.gpxdrop { margin: 12px var(--nb-s) 12px 0; }
+.gpxdrop .drop { position: relative; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 14px; border: 2px dashed var(--ink); border-radius: var(--nb-r); cursor: pointer; }
+.gpxdrop .drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.gpxdrop .drop svg { width: 26px; height: 26px; flex: none; }
+.gpxdrop .drop > span { display: flex; flex-direction: column; min-width: 0; }
+.gpxdrop .dropwhat { color: var(--muted); font-size: 14px; }
+.gpxdrop .drop:focus-within { outline: 3px solid var(--accent-ink); outline-offset: 2px; }
+@media (hover: hover) { .gpxdrop .drop:hover { border-style: solid; } }
+.gpxdrop .drop.over { border-style: solid; background: var(--accent); color: #000; }
+.gpxdrop .drop.over .dropwhat { color: #000; }
+.gpxdrop .dropsport { margin-top: 10px; }
+.gpxdrop .dropsport p { margin: 0 0 8px; }
+.gpxdrop .dropsport button.link { margin: 0; }
+.gpxdrop .dropbusy { margin: 8px 0 0; }
+.gpxdrop .alarm { margin: 8px 0 0; }
+.gpxdrop label.drop { flex-direction: row; align-items: center; justify-content: flex-start; text-align: left; font-weight: 400; margin: 0; }
+.gpxdrop label.drop > span { align-items: flex-start; }
+
+/* Rides and routes on wide screens: filters and import on the left, the list on the right. */
+@media (min-width: 960px) {
+  .listpage { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 0 40px; align-items: start; }
+  .listside { position: sticky; top: 12px; }
+  .listside nav.tabs { flex-wrap: wrap; }
+  .listside nav.tabs a { flex: 1 1 40%; }
+  .listside .gpxdrop .drop { min-height: 120px; flex-direction: column; justify-content: center; text-align: center; }
+  .listside .gpxdrop .drop > span { align-items: center; }
+  .listmain .selhead { margin-top: 8px; }
+}

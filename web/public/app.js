@@ -94,3 +94,52 @@ document.querySelectorAll('[data-panes]').forEach(function (box) {
   else { try { want = document.getElementById(sessionStorage.getItem('pane:' + name)); } catch (e) { /* private mode */ } }
   if (want && tabs.indexOf(want) >= 0) show(want);
 });
+
+// GPX import in one step (views.js gpxDrop): choosing or dropping files sends them at once.
+// For rides, each file's <type> says the sport (as gpxSport() on the server); only when a file
+// has none, the box asks which sport, and the tap on a sport sends them.
+(function () {
+  var form = document.querySelector('form.gpxdrop');
+  if (!form) return;
+  var input = form.querySelector('input[type=file]'), drop = form.querySelector('.drop');
+  var ask = form.querySelector('.dropsport'), busy = form.querySelector('.dropbusy');
+  function sportOf(text) {
+    var m = /<type>([^<]*)<\/type>/i.exec(text);
+    var t = m ? m[1].toLowerCase() : '';
+    return /run|lopen|walk|hik|wandel|cycl|bik|ride|fiets/.test(t);
+  }
+  function send() { busy.hidden = false; if (ask) ask.hidden = true; form.classList.add('busy'); form.submit(); }
+  function picked() {
+    var files = Array.prototype.slice.call(input.files || []);
+    if (!files.length) return;
+    if (!form.hasAttribute('data-ask-sport')) return send();
+    Promise.all(files.map(function (f) { return f.text().then(function (t) { return sportOf(t) ? null : f.name; }); })).then(function (missing) {
+      missing = missing.filter(Boolean);
+      if (!missing.length) return send();
+      form.querySelector('.dropnames').textContent = missing.length === 1 ? missing[0] : missing.length + ' bestanden';
+      ask.hidden = false;
+      ask.querySelector('button[name=sport]').focus();
+    });
+  }
+  input.addEventListener('change', picked);
+  if (ask) {
+    form.addEventListener('submit', function () { busy.hidden = false; ask.hidden = true; });
+    form.querySelector('.dropcancel').addEventListener('click', function () { input.value = ''; ask.hidden = true; });
+  }
+  // Drag files onto the box, or anywhere on the page: the box lights up.
+  var depth = 0;
+  function hasFiles(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0; }
+  document.addEventListener('dragenter', function (e) { if (!hasFiles(e)) return; depth++; drop.classList.add('over'); });
+  document.addEventListener('dragleave', function (e) { if (!hasFiles(e)) return; if (--depth <= 0) { depth = 0; drop.classList.remove('over'); } });
+  document.addEventListener('dragover', function (e) { if (hasFiles(e)) e.preventDefault(); });
+  document.addEventListener('drop', function (e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); depth = 0; drop.classList.remove('over');
+    var gpx = Array.prototype.filter.call(e.dataTransfer.files, function (f) { return /\.gpx$/i.test(f.name); });
+    if (!gpx.length) return;
+    var dt = new DataTransfer();
+    gpx.forEach(function (f) { dt.items.add(f); });
+    input.files = dt.files;
+    picked();
+  });
+})();
