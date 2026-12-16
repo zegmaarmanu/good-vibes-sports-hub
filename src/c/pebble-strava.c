@@ -944,12 +944,16 @@ static Layer *s_cell_layers[CELLS];
 static Layer *s_status_layer;            // bottom line: GPS/HRM, pause, messages, page dots
 static int    s_cell_count = 0;
 
-static GFont s_num_fonts[7];
-static const char *const NUM_FONT_KEYS[7] = {
-  FONT_KEY_ROBOTO_BOLD_SUBSET_49, FONT_KEY_LECO_42_NUMBERS, FONT_KEY_LECO_38_BOLD_NUMBERS,
-  FONT_KEY_LECO_36_BOLD_NUMBERS, FONT_KEY_LECO_32_BOLD_NUMBERS, FONT_KEY_LECO_28_LIGHT_NUMBERS,
-  FONT_KEY_LECO_20_BOLD_NUMBERS,
+// Every number on the watch in one face, Roboto Bold, largest first: the system's 49 and the
+// same font from resources (digits, ':', '.', '-') at smaller sizes. The decimals of a value
+// use the same face two sizes smaller, so 24.3 reads as one number (DESIGN.md).
+#define NUM_FONTS 6
+static GFont s_num_fonts[NUM_FONTS];
+static const uint32_t NUM_FONT_RES[NUM_FONTS - 1] = {
+  RESOURCE_ID_FONT_ROBOTO_NUM_42, RESOURCE_ID_FONT_ROBOTO_NUM_36, RESOURCE_ID_FONT_ROBOTO_NUM_30,
+  RESOURCE_ID_FONT_ROBOTO_NUM_25, RESOURCE_ID_FONT_ROBOTO_NUM_20,
 };
+static const int NUM_FONT_PX[NUM_FONTS] = { 49, 42, 36, 30, 25, 20 };
 
 static bool prv_field_needs_route(int f) { return f == F_TO_END || f == F_NEXT_TURN || f == F_MAP || f == F_NODE || f == F_STOP; }
 
@@ -1083,14 +1087,14 @@ static GFont prv_fit_font(const char *txt, int w, int h, GSize *out) {
     *out = graphics_text_layout_get_content_size(txt, g, GRect(0, 0, 400, 120), GTextOverflowModeWordWrap, GTextAlignmentLeft);
     return g;
   }
-  for (int i = 0; i < 7; i++) {
+  for (int i = 0; i < NUM_FONTS; i++) {
     GSize sz = graphics_text_layout_get_content_size(txt, s_num_fonts[i], GRect(0, 0, 400, 120),
                                                      GTextOverflowModeWordWrap, GTextAlignmentLeft);
     if (sz.w <= w && sz.h <= h) { *out = sz; return s_num_fonts[i]; }
   }
-  *out = graphics_text_layout_get_content_size(txt, s_num_fonts[6], GRect(0, 0, 400, 120),
+  *out = graphics_text_layout_get_content_size(txt, s_num_fonts[NUM_FONTS - 1], GRect(0, 0, 400, 120),
                                                GTextOverflowModeWordWrap, GTextAlignmentLeft);
-  return s_num_fonts[6];
+  return s_num_fonts[NUM_FONTS - 1];
 }
 
 static GSize prv_text_size(const char *t, GFont f) {
@@ -1122,15 +1126,15 @@ static void prv_draw_value(GContext *ctx, const char *txt, GRect area, bool righ
   int i = 0;
   GSize s1 = {0, 0}, s2 = {0, 0};
   int ds = 0, tot = 0;
-  for (; i < 7; i++) {
+  for (; i < NUM_FONTS; i++) {
     s1 = prv_text_size(ip, s_num_fonts[i]);
-    s2 = prv_text_size(fp, s_num_fonts[i + 2 < 7 ? i + 2 : 6]);
+    s2 = prv_text_size(fp, s_num_fonts[i + 2 < NUM_FONTS ? i + 2 : NUM_FONTS - 1]);
     ds = s1.h / 7; if (ds < 4) ds = 4;
     tot = s1.w + ds + 4 + s2.w;
     if (tot <= area.size.w && s1.h <= area.size.h) break;
   }
-  if (i == 7) i = 6;
-  GFont big = s_num_fonts[i], small = s_num_fonts[i + 2 < 7 ? i + 2 : 6];
+  if (i == NUM_FONTS) i = NUM_FONTS - 1;
+  GFont big = s_num_fonts[i], small = s_num_fonts[i + 2 < NUM_FONTS ? i + 2 : NUM_FONTS - 1];
   int x = right ? area.origin.x + area.size.w - tot : area.origin.x + (area.size.w - tot) / 2;
   int y = area.origin.y + (area.size.h - s1.h) / 2 - 2;
   graphics_draw_text(ctx, ip, big, GRect(x, y, s1.w + 2, s1.h + 4), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
@@ -1318,14 +1322,17 @@ static void prv_draw_node_sign(GContext *ctx, GPoint c, int r, const char *ref) 
   bool digits = ref[0] != 0;
   for (const char *p = ref; *p; p++) if (*p < '0' || *p > '9') digits = false;
   int len = strlen(ref);
-  const char *key; int fh;
-  if (!digits)              { key = FONT_KEY_GOTHIC_24_BOLD;        fh = 24; }
-  else if (r >= 60 && len <= 3) { key = FONT_KEY_ROBOTO_BOLD_SUBSET_49; fh = 49; }
-  else if (r >= 40 && len <= 2) { key = FONT_KEY_LECO_38_BOLD_NUMBERS; fh = 38; }
-  else if (r >= 30)         { key = FONT_KEY_LECO_28_LIGHT_NUMBERS; fh = 28; }
-  else                      { key = FONT_KEY_LECO_20_BOLD_NUMBERS;  fh = 20; }
+  // Junction numbers in the same Roboto as every other number.
+  int fi; GFont font; int fh;
+  if (!digits)                  { fi = -1; }
+  else if (r >= 60 && len <= 3) { fi = 0; }
+  else if (r >= 40 && len <= 2) { fi = 2; }
+  else if (r >= 30)             { fi = 3; }
+  else                          { fi = 5; }
+  if (fi < 0) { font = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD); fh = 24; }
+  else        { font = s_num_fonts[fi]; fh = NUM_FONT_PX[fi]; }
   graphics_context_set_text_color(ctx, GColorBlack);
-  graphics_draw_text(ctx, ref, fonts_get_system_font(key), GRect(c.x - r, c.y - fh / 2 - (digits ? 2 : 6), 2 * r, fh + 8),
+  graphics_draw_text(ctx, ref, font, GRect(c.x - r, c.y - fh / 2 - (digits ? 2 : 6), 2 * r, fh + 8),
                      GTextOverflowModeFill, GTextAlignmentCenter, NULL);
 }
 
@@ -2086,7 +2093,8 @@ static void prv_workout_unload(Window *win) {
 
 static void prv_init(void) {
   s_icon_font_14 = fonts_load_custom_font(resource_get_handle(RESOURCE_ID_FONT_ICONS_14));
-  for (int i = 0; i < 7; i++) s_num_fonts[i] = fonts_get_system_font(NUM_FONT_KEYS[i]);
+  s_num_fonts[0] = fonts_get_system_font(FONT_KEY_ROBOTO_BOLD_SUBSET_49);
+  for (int i = 1; i < NUM_FONTS; i++) s_num_fonts[i] = fonts_load_custom_font(resource_get_handle(NUM_FONT_RES[i - 1]));
   {
     uint8_t buf[3 + MAX_PAGES * (1 + CELLS)];
     int len = persist_get_size(PERSIST_KEY_SCREENS);
@@ -2176,6 +2184,7 @@ static void prv_deinit(void) {
   window_destroy(s_workout_win);
   prv_compass_stop();
   fonts_unload_custom_font(s_icon_font_14);
+  for (int i = 1; i < NUM_FONTS; i++) fonts_unload_custom_font(s_num_fonts[i]);
 }
 
 int main(void) {

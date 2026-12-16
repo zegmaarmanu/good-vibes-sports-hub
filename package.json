@@ -87,6 +87,36 @@
         },
         {
           "type": "font",
+          "name": "FONT_ROBOTO_NUM_42",
+          "file": "fonts/Roboto-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_ROBOTO_NUM_36",
+          "file": "fonts/Roboto-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_ROBOTO_NUM_30",
+          "file": "fonts/Roboto-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_ROBOTO_NUM_25",
+          "file": "fonts/Roboto-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_ROBOTO_NUM_20",
+          "file": "fonts/Roboto-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
           "name": "FONT_ICONS_14",
           "file": "fonts/icons.ttf",
           "characterRegex": "[\\u0020-\\u007E\\u25A0\\u25B2\\u25B6\\u25BC\\u25C0\\u2713]"
