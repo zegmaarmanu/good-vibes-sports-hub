@@ -126,7 +126,7 @@ export function layout({ title, active = '', body, loggedIn = true, wide = false
   const nav = loggedIn && !rc.app ? html`<nav class="top" aria-label="Hoofdmenu">
     <a href="/" class="brand"><img src="/static/logo.png" alt="Good Vibes" width="57" height="38"><span>Sports HUB</span></a>
     <div class="tabbar">
-      ${tab('/', 'home', 'Overzicht', ICONS.home)}${tab('/ritten', 'ritten', 'Ritten', ICONS.rides)}${tab('/routes', 'routes', 'Routes', ICONS.routes)}${tab('/instellingen', 'instellingen', 'Instellingen', ICONS.gear)}
+      ${tab('/', 'home', 'Overzicht', ICONS.home)}${tab('/activiteiten', 'ritten', 'Activiteiten', ICONS.rides)}${tab('/routes', 'routes', 'Routes', ICONS.routes)}${tab('/instellingen', 'instellingen', 'Instellingen', ICONS.gear)}
     </div>
     ${planning ? '' : html`<a class="button primary navcta" href="/plannen">${raw(PLUS)}<span>Route plannen</span></a>`}
     ${toggle}
@@ -166,7 +166,7 @@ export function loginPage({ error, next }) {
     <section class="narrow">
       <img class="logo-large" src="/static/logo-large.png" alt="Good Vibes" width="544" height="360">
       <h1>Sports HUB</h1>
-      <p class="muted">Je ritten, hartslag en routes.</p>
+      <p class="muted">Je activiteiten, hartslag en routes.</p>
       <form method="post" action="/login" class="stack">
         <input type="hidden" name="next" value="${next || '/'}">
         <label>Wachtwoord<input type="password" name="password" autocomplete="current-password" autofocus required></label>
@@ -185,9 +185,9 @@ export function dashboardPage({ periods, weeks, recent }) {
     <h1 class="sr-mobile">Overzicht</h1>
     <div class="dash">
       <section class="dash-period" aria-label="Totalen">${panes('periode', periods.map((p, i) => ({ key: ['week', 'maand', 'jaar'][i], label: p.label, body: period(p) })))}</section>
-      <section class="dash-recent"><h2>Laatste ritten</h2>
+      <section class="dash-recent"><h2>Laatste activiteiten</h2>
         ${activityList(recent.slice(0, 6))}
-        ${recent.length ? html`<p class="morewrap"><a href="/ritten" class="more">Alle ritten ›</a></p>` : ''}</section>
+        ${recent.length ? html`<p class="morewrap"><a href="/activiteiten" class="more">Alle activiteiten ›</a></p>` : ''}</section>
       <section class="dash-weeks">${raw(weeks)}</section>
     </div>
     ${planBar()}` });
@@ -202,23 +202,23 @@ const titleEdit = (action, name, csrf, what) => html`<form method="post" action=
 </form>`;
 
 function activityList(list, pickable = false) {
-  if (!list.length) return html`<p class="empty">Nog geen ritten. Ze verschijnen hier zodra je telefoon gekoppeld is (<a href="/koppel">koppelen</a>) of als je een GPX importeert.</p>`;
-  return html`<ul class="list">${list.map((a) => html`<li>${pickable ? html`<label class="pick"><input type="checkbox" name="ids" value="${a.id}"><span class="sr">${a.name || sportLabel(a.sport)} kiezen</span></label>` : ''}<a href="/ritten/${a.id}">
+  if (!list.length) return html`<p class="empty">Nog geen activiteiten. Ze verschijnen hier zodra je telefoon gekoppeld is (<a href="/koppel">koppelen</a>) of als je een GPX importeert.</p>`;
+  return html`<ul class="list">${list.map((a) => html`<li>${pickable ? html`<label class="pick"><input type="checkbox" name="ids" value="${a.id}"><span class="sr">${a.name || sportLabel(a.sport)} kiezen</span></label>` : ''}<a href="/activiteiten/${a.id}">
     <span class="main"><b>${a.name || sportLabel(a.sport)}</b><span class="muted small">${sportLabel(a.sport)} · ${dateLong(a.started_at)}</span></span>
     <span class="nums"><b>${km(a.distance_m)}</b><span class="muted small">${duration(a.duration_s)}${a.avg_hr ? ` · ♥ ${a.avg_hr}` : ''}</span></span>
   </a></li>`)}</ul>`;
 }
 
 export function activitiesPage({ list, sport, csrf }) {
-  const tab = (key, label) => html`<a href="/ritten${key ? `?sport=${key}` : ''}" class="${(sport || '') === key ? 'on' : ''}">${label}</a>`;
+  const tab = (key, label) => html`<a href="/activiteiten${key ? `?sport=${key}` : ''}" class="${(sport || '') === key ? 'on' : ''}">${label}</a>`;
   return layout({
-    title: 'Ritten', active: 'ritten', wide: true, body: html`
+    title: 'Activiteiten', active: 'ritten', wide: true, body: html`
     <div class="listpage"><div class="listside">
-    <h1>Ritten</h1>
+    <h1>Activiteiten</h1>
     <nav class="tabs">${tab('', 'Alles')}${tab('cycling', 'Fietsen')}${tab('running', 'Lopen')}${tab('walking', 'Wandelen')}</nav>
-    ${gpxDrop({ action: '/ritten/import', csrf, ask: true })}
+    ${gpxDrop({ action: '/activiteiten/import', csrf, ask: true })}
     </div><div class="listmain">
-    ${list.length > 1 ? html`<form method="post" action="/ritten/selectie" class="rideselect" id="rideselect" data-one="rit" data-many="ritten">
+    ${list.length > 1 ? html`<form method="post" action="/activiteiten/selectie" class="rideselect" id="rideselect" data-one="activiteit" data-many="activiteiten">
       <input type="hidden" name="csrf" value="${csrf}">
       <input type="hidden" name="sport" value="${sport || ''}">
       <div class="selhead"><button type="button" class="small" id="selstart" aria-pressed="false">Selecteren</button></div>
@@ -244,11 +244,11 @@ export function activityPage({ a, charts, zones, maxHr, geo, csrf }) {
     title: a.name || sportLabel(a.sport), active: 'ritten', wide: true, body: html`
     <div class="split">
     <div class="split-head">
-    <p class="crumb"><a href="/ritten">‹ Ritten</a></p>
-    ${titleEdit(`/ritten/${a.id}/naam`, a.name || sportLabel(a.sport), csrf, 'de rit')}
-    <form method="post" action="/ritten/${a.id}/naam" class="metaline muted" data-autosave>
+    <p class="crumb"><a href="/activiteiten">‹ Activiteiten</a></p>
+    ${titleEdit(`/activiteiten/${a.id}/naam`, a.name || sportLabel(a.sport), csrf, 'de activiteit')}
+    <form method="post" action="/activiteiten/${a.id}/naam" class="metaline muted" data-autosave>
       <input type="hidden" name="csrf" value="${csrf}">
-      <select name="sport" aria-label="Sport van deze rit">${Object.entries(SPORTS).map(([k, v]) => html`<option value="${k}" ${k === a.sport ? raw('selected') : ''}>${v}</option>`)}</select>
+      <select name="sport" aria-label="Sport van deze activiteit">${Object.entries(SPORTS).map(([k, v]) => html`<option value="${k}" ${k === a.sport ? raw('selected') : ''}>${v}</option>`)}</select>
       <span>· ${dateLong(a.started_at)}${a.interrupted ? ' · onderbroken opname' : ''}</span>
     </form>
     </div>
@@ -264,10 +264,10 @@ export function activityPage({ a, charts, zones, maxHr, geo, csrf }) {
     </div>
     ${panes('grafiek', [...charts.map((ch) => ({ key: ch.label.toLowerCase(), label: ch.label, body: ch.svg })), { key: 'zones', label: 'Zones', body: zoneBody }])}
     <div class="actions row">
-      <a class="button small" href="/ritten/${a.id}.gpx">GPX downloaden</a>
-      <form method="post" action="/ritten/${a.id}/verwijderen" data-confirm="Deze rit definitief verwijderen?">
+      <a class="button small" href="/activiteiten/${a.id}.gpx">GPX downloaden</a>
+      <form method="post" action="/activiteiten/${a.id}/verwijderen" data-confirm="Deze activiteit definitief verwijderen?">
         <input type="hidden" name="csrf" value="${csrf}">
-        <button class="danger small">Rit verwijderen</button>
+        <button class="danger small">Verwijderen</button>
       </form>
     </div>
     </div>
@@ -615,7 +615,7 @@ export function pairPage({ link, token, csrf }) {
     <section class="narrow">
       <h1>Telefoon koppelen</h1>
       ${link ? html`
-        <p>Open deze pagina <b>op je telefoon</b> en tik op de knop. De app slaat de sleutel op en zet je ritten vanaf nu automatisch online.</p>
+        <p>Open deze pagina <b>op je telefoon</b> en tik op de knop. De app slaat de sleutel op en zet je activiteiten vanaf nu automatisch online.</p>
         <a class="button primary" href="${link}">Open Sports HUB-app</a>
         <p class="muted small">Werkt de knop niet? Dan is de app nog niet geïnstalleerd, of open je deze pagina niet op de telefoon. De sleutel wordt maar één keer getoond:</p>
         <code class="token">${token}</code>` : html`
@@ -660,7 +660,7 @@ export function settingsPage({ maxHr, home, tokens, csrf, saved, homeMissed }) {
     title: 'Instellingen', active: 'instellingen', wide: true, body: html`
     <h1>Instellingen</h1>
     ${saved ? html`<p class="ok">Opgeslagen.</p>` : ''}
-    ${tokens.some((t) => !/import/i.test(t.name)) ? '' : html`<div class="box"><p><b>Koppel eerst je telefoon.</b> Dan komen je ritten vanzelf online en staan je routes klaar voor de watch.</p>
+    ${tokens.some((t) => !/import/i.test(t.name)) ? '' : html`<div class="box"><p><b>Koppel eerst je telefoon.</b> Dan komen je activiteiten vanzelf online en staan je routes klaar voor de watch.</p>
       <a class="button primary" href="/koppel">Telefoon koppelen</a></div>`}
     ${panes('instellingen', [
       { key: 'weergave', label: 'Weergave', body: look },

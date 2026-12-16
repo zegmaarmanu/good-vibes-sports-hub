@@ -36,9 +36,9 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   // Wrong then right password.
   const form = (o) => ({ method: 'POST', body: new URLSearchParams(o), headers: { 'content-type': 'application/x-www-form-urlencoded' } });
   assert.equal((await req('/login', form({ password: 'nee' }))).status, 401);
-  const ok = await req('/login', form({ password: 'geheim-wachtwoord', next: '/ritten' }));
+  const ok = await req('/login', form({ password: 'geheim-wachtwoord', next: '/activiteiten' }));
   assert.equal(ok.status, 302);
-  assert.equal(ok.headers.get('location'), '/ritten');
+  assert.equal(ok.headers.get('location'), '/activiteiten');
   cookie = ok.headers.get('set-cookie').split(';')[0];
 
   // CSRF is required on forms.
@@ -89,7 +89,10 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   await req('/api/activities', { method: 'POST', headers: auth, body });
   assert.equal((await sql`SELECT count(*)::int AS n FROM activities`)[0].n, 1);
 
-  const page = await (await req(`/ritten/${id}`)).text();
+  const page = await (await req(`/activiteiten/${id}`)).text();
+  // The old address (Ritten) still leads to the page.
+  const old = await req(`/ritten/${id}?x=1`);
+  assert.equal(old.status, 301); assert.equal(old.headers.get('location'), `/activiteiten/${id}?x=1`);
   assert.match(page, /Testrit/);
   assert.match(page, /0,6 km/);
   assert.match(page, /Hartslag/);
@@ -98,15 +101,15 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
 
   // Theme: dark by default, the switch sets a cookie and the page follows it.
   assert.match(home, /data-theme="dark"/);
-  const sw = await req('/weergave', form({ theme: 'light', next: '/ritten', csrf: await csrfFrom('/') }));
+  const sw = await req('/weergave', form({ theme: 'light', next: '/activiteiten', csrf: await csrfFrom('/') }));
   assert.equal(sw.status, 302);
-  assert.equal(sw.headers.get('location'), '/ritten');
+  assert.equal(sw.headers.get('location'), '/activiteiten');
   const themeCookie = sw.headers.get('set-cookie').split(';')[0];
   assert.equal(themeCookie, 'gvs_theme=light');
   const saved = cookie; cookie = `${cookie}; ${themeCookie}`;
   assert.match(await (await req('/')).text(), /data-theme="light"/);
   cookie = saved;
-  const gpx = await (await req(`/ritten/${id}.gpx`)).text();
+  const gpx = await (await req(`/activiteiten/${id}.gpx`)).text();
   assert.match(gpx, /<gpxtpx:hr>/);
 
   // Choose several rides in the list: merge into a new ride (the chosen ones stay), then delete in bulk.
@@ -114,14 +117,14 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   const points2 = Array.from({ length: 60 }, (_, i) => [t1 + i * 1000, 51.01 + i * 5 / 111195, 4, 12]);
   const up2 = await req('/api/activities', { method: 'POST', headers: auth, body: JSON.stringify({ clientId: 'android-2', sport: 'cycling', name: 'Tweede stuk', points: points2, hr: [] }) });
   const id2 = (await up2.json()).id;
-  const list = await (await req('/ritten')).text();
+  const list = await (await req('/activiteiten')).text();
   assert.match(list, /name="ids" value="\d+"/);
   assert.match(list, /value="merge"/);
-  const sc = await csrfFrom('/ritten');
-  const sel = (ids, what) => req('/ritten/selectie', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+  const sc = await csrfFrom('/activiteiten');
+  const sel = (ids, what) => req('/activiteiten/selectie', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams([['csrf', sc], ['do', what], ...ids.map((x) => ['ids', String(x)])]) });
   const one = await sel([id], 'merge');   // one ride: nothing to merge
-  assert.equal(one.headers.get('location'), '/ritten');
+  assert.equal(one.headers.get('location'), '/activiteiten');
   const mg = await sel([id, id2], 'merge');
   const mid = mg.headers.get('location').split('/').pop();
   const [m] = await sql`SELECT name, source, jsonb_array_length(points) AS n, jsonb_array_length(hr) AS nhr FROM activities WHERE id = ${mid}`;

@@ -35,7 +35,7 @@ class RoutesActivity : AppCompatActivity() {
 
         val page = Ui.page(this)
         page.addView(Ui.title(this, "Routes"))
-        page.addView(Ui.hint(this, "Tik op een route om ze te volgen tijdens je volgende rit. Op de watch wissel je met ▼ tussen cijfers en route. Lang drukken = verwijderen."))
+        page.addView(Ui.hint(this, "Tik op een route om ze te volgen tijdens je volgende activiteit. Op de watch wissel je met ▼ tussen cijfers en route. Lang drukken = verwijderen."))
         page.addView(Ui.button(this, "Van sport.zegmaarmanu.be halen", primary = true) { download() })
         page.addView(Ui.button(this, "GPX-bestand importeren") { pick() })
         page.addView(Ui.spacer(this, 8))
@@ -105,7 +105,7 @@ class RoutesActivity : AppCompatActivity() {
         val next = if (activeId() == r.id) "" else r.id
         prefs().edit().putString(Constants.PREF_ACTIVE_ROUTE, next).apply()
         Toast.makeText(this,
-            if (next.isEmpty()) "Je volgt geen route meer" else "Volgende rit volgt: ${r.name}",
+            if (next.isEmpty()) "Je volgt geen route meer" else "Je volgt nu: ${r.name}",
             Toast.LENGTH_SHORT).show()
         reload()
     }

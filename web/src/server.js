@@ -256,7 +256,16 @@ web.get('/', async (c) => {
   return c.html(V.dashboardPage({ periods, weeks: String(weeks), recent }));
 });
 
-web.get('/ritten', async (c) => {
+// Before 2026-12-16 this section was called Ritten (/ritten): old links, bookmarks and older
+// app versions still land on the right page.
+const oldRides = (c) => {
+  const u = new URL(c.req.url);
+  return c.redirect(u.pathname.replace(/^\/ritten/, '/activiteiten') + u.search, c.req.method === 'GET' ? 301 : 307);
+};
+web.all('/ritten', oldRides);
+web.all('/ritten/*', oldRides);
+
+web.get('/activiteiten', async (c) => {
   const sport = SPORT_KEYS.includes(c.req.query('sport')) ? c.req.query('sport') : null;
   const list = sport
     ? await sql`SELECT id, name, sport, started_at, distance_m, duration_s, avg_hr FROM activities WHERE sport = ${sport} ORDER BY started_at DESC LIMIT 500`
@@ -264,7 +273,7 @@ web.get('/ritten', async (c) => {
   return c.html(V.activitiesPage({ list, sport, csrf: csrf(c) }));
 });
 
-web.post('/ritten/import', async (c) => {
+web.post('/activiteiten/import', async (c) => {
   const body = c.get('body');
   const files = [].concat(body.files || []).filter((f) => f && typeof f.text === 'function');
   const fallbackSport = SPORT_KEYS.includes(body.sport) ? body.sport : 'cycling';
@@ -276,12 +285,12 @@ web.post('/ritten/import', async (c) => {
     if (dup) continue;
     await saveActivity({ clientId: null, sport: g.sport || fallbackSport, name: g.name, points: g.points, hr: g.hr, source: 'gpx' });
   }
-  return c.redirect('/ritten');
+  return c.redirect('/activiteiten');
 });
 
 const idParam = '/:id{[0-9]+}';
 
-web.get(`/ritten${idParam}`, async (c) => {
+web.get(`/activiteiten${idParam}`, async (c) => {
   const [a] = await sql`SELECT * FROM activities WHERE id = ${c.req.param('id')}`;
   if (!a) return c.html(V.notFoundPage(true), 404);
   const s = activityStats(a.points, a.hr);
@@ -297,28 +306,28 @@ web.get(`/ritten${idParam}`, async (c) => {
   return c.html(V.activityPage({ a, charts, zones: hrZones(a.hr, maxHr), maxHr, geo: geoOf(a.points.map((p) => [p[1], p[2]])), csrf: csrf(c) }));
 });
 
-web.get('/ritten/:file{[0-9]+\\.gpx}', async (c) => {
+web.get('/activiteiten/:file{[0-9]+\\.gpx}', async (c) => {
   const id = c.req.param('file').replace('.gpx', '');
   const [a] = await sql`SELECT name, sport, points, hr FROM activities WHERE id = ${id}`;
   if (!a) return c.notFound();
   return gpxResponse(c, activityToGpx(a), safeFileName(a.name));
 });
 
-web.post(`/ritten${idParam}/naam`, async (c) => {
+web.post(`/activiteiten${idParam}/naam`, async (c) => {
   const body = c.get('body');
   // The title form sends only the name, the sport menu only the sport.
   const name = body.name === undefined ? null : String(body.name).trim().slice(0, 120);
   const sport = SPORT_KEYS.includes(body.sport) ? body.sport : null;
   await sql`UPDATE activities SET name = coalesce(${name}, name), sport = coalesce(${sport}, sport), updated_at = now() WHERE id = ${c.req.param('id')}`;
-  return c.redirect(`/ritten/${c.req.param('id')}`);
+  return c.redirect(`/activiteiten/${c.req.param('id')}`);
 });
 
 // Several rides chosen in the list: merge them into one new ride (the chosen rides stay),
 // or delete them all.
-web.post('/ritten/selectie', async (c) => {
+web.post('/activiteiten/selectie', async (c) => {
   const body = c.get('body');
   const ids = [...new Set([].concat(body.ids || []).map(String).filter((x) => /^[0-9]{1,18}$/.test(x)))];
-  const back = SPORT_KEYS.includes(body.sport) ? `/ritten?sport=${body.sport}` : '/ritten';
+  const back = SPORT_KEYS.includes(body.sport) ? `/activiteiten?sport=${body.sport}` : '/activiteiten';
   if (body.do === 'delete' && ids.length) {
     await sql`DELETE FROM activities WHERE id IN ${sql(ids)}`;
     return c.redirect(back);
@@ -328,15 +337,15 @@ web.post('/ritten/selectie', async (c) => {
     const m = rows.length >= 2 ? mergeRides(rows) : null;
     if (m && m.points.length >= 2) {
       const id = await saveActivity({ clientId: null, sport: m.sport, name: m.name, points: m.points, hr: m.hr, source: 'merge' });
-      return c.redirect(`/ritten/${id}`);
+      return c.redirect(`/activiteiten/${id}`);
     }
   }
   return c.redirect(back);
 });
 
-web.post(`/ritten${idParam}/verwijderen`, async (c) => {
+web.post(`/activiteiten${idParam}/verwijderen`, async (c) => {
   await sql`DELETE FROM activities WHERE id = ${c.req.param('id')}`;
-  return c.redirect('/ritten');
+  return c.redirect('/activiteiten');
 });
 
 // === Routes ===

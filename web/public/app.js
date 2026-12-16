@@ -5,11 +5,11 @@ document.addEventListener('submit', function (e) {
 });
 
 // Rides and routes lists: "Selecteren" switches check boxes on; the bar merges (rides) or
-// deletes the chosen ones. data-one / data-many: "rit"/"ritten" or "route"/"routes".
+// deletes the chosen ones. data-one / data-many: "activiteit"/"activiteiten" or "route"/"routes".
 (function () {
   var form = document.querySelector('form.rideselect');
   if (!form) return;
-  var one = form.dataset.one || 'rit', many = form.dataset.many || 'ritten';
+  var one = form.dataset.one || 'activiteit', many = form.dataset.many || 'activiteiten';
   var start = document.getElementById('selstart'), bar = document.getElementById('selbar');
   var count = document.getElementById('selcount'), merge = document.getElementById('selmerge'), del = document.getElementById('seldelete');
   function boxes() { return Array.prototype.slice.call(form.querySelectorAll('input[name=ids]')); }
@@ -45,7 +45,7 @@ document.addEventListener('submit', function (e) {
   form.addEventListener('submit', function (e) {
     var n = chosen(), what = e.submitter && e.submitter.value;
     if (what === 'delete' && !window.confirm(n === 1 ? 'Deze ' + one + ' definitief verwijderen?' : 'Deze ' + n + ' ' + many + ' definitief verwijderen?')) e.preventDefault();
-    if (what === 'merge' && !window.confirm(n + ' ritten samenvoegen tot één nieuwe rit? De losse ritten blijven staan.')) e.preventDefault();
+    if (what === 'merge' && !window.confirm(n + ' activiteiten samenvoegen tot één nieuwe? De losse blijven staan.')) e.preventDefault();
   });
 })();
 

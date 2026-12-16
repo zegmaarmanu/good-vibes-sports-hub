@@ -84,7 +84,7 @@ class SettingsActivity : AppCompatActivity() {
 
         page.addView(Ui.section(this, "Op deze telefoon, ook zonder internet"))
         page.addView(Ui.buttonRow(this,
-            Ui.button(this, "Ritten") { startActivity(Intent(this, RidesActivity::class.java)) },
+            Ui.button(this, "Activiteiten") { startActivity(Intent(this, RidesActivity::class.java)) },
             Ui.button(this, "Routes") { startActivity(Intent(this, RoutesActivity::class.java)) }))
         if (server.isPaired) page.addView(Ui.button(this, "Meer instellingen op de site") {
             startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_PATH, "/instellingen")
@@ -114,7 +114,7 @@ class SettingsActivity : AppCompatActivity() {
             Handler(Looper.getMainLooper()).post {
                 serverOnline = ok
                 updateUi()
-                if (n > 0) Toast.makeText(this, "$n rit(ten) online gezet", Toast.LENGTH_SHORT).show()
+                if (n > 0) Toast.makeText(this, "$n activiteit(en) online gezet", Toast.LENGTH_SHORT).show()
             }
         }.start()
     }

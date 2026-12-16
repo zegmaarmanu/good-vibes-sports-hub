@@ -42,10 +42,10 @@ class RidesActivity : AppCompatActivity() {
             setBackgroundColor(Ui.PAPER)
             setPadding(dp(20), dp(20), dp(20), 0)
         }
-        root.addView(Ui.title(this, "Ritten"))
-        root.addView(Ui.hint(this, "Tik op een rit om de GPX te delen (Strava, Komoot, Drive…). Lang drukken = verwijderen. ✓ = staat op sport.zegmaarmanu.be."))
+        root.addView(Ui.title(this, "Activiteiten"))
+        root.addView(Ui.hint(this, "Tik op een activiteit om de GPX te delen (Strava, Komoot, Drive…). Lang drukken = verwijderen. ✓ = staat op sport.zegmaarmanu.be."))
         emptyView = TextView(this).apply {
-            text = "Nog geen ritten. Ze komen hier vanzelf terwijl je opneemt."
+            text = "Nog geen activiteiten. Ze komen hier vanzelf terwijl je opneemt."
             setTextColor(Ui.MUTED)
             textSize = 16f
             gravity = Gravity.CENTER
@@ -98,7 +98,7 @@ class RidesActivity : AppCompatActivity() {
             }
             Handler(Looper.getMainLooper()).post {
                 if (result == null) {
-                    Toast.makeText(this, "Deze rit heeft geen GPS-punten", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Deze activiteit heeft geen GPS-punten", Toast.LENGTH_SHORT).show()
                     return@post
                 }
                 val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", result)
@@ -115,11 +115,11 @@ class RidesActivity : AppCompatActivity() {
 
     private fun confirmDelete(ride: RideStore.Ride) {
         if (ride.state == RideStore.STATE_RECORDING) {
-            Toast.makeText(this, "Stop deze rit eerst op de watch", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Stop deze activiteit eerst op de watch", Toast.LENGTH_SHORT).show()
             return
         }
         AlertDialog.Builder(this)
-            .setTitle("Rit verwijderen?")
+            .setTitle("Activiteit verwijderen?")
             .setMessage("${displayName(ride)}\n${dateText(ride)}\n\nEnkel op deze telefoon; dit kan niet ongedaan. " +
                 "Een GPX in Downloads en de kopie op sport.zegmaarmanu.be blijven staan.")
             .setPositiveButton("Verwijderen") { _, _ -> store.delete(ride.id); reload() }

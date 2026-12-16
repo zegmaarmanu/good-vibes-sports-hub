@@ -56,7 +56,7 @@
         <activity
             android:name=".RidesActivity"
             android:exported="false"
-            android:label="Ritten" />
+            android:label="Activiteiten" />
 
         <!-- Routes: also opens GPX files shared from other apps ("Share to" / "Open with"). -->
         <activity

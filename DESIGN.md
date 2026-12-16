@@ -60,8 +60,8 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 
 ## Android-app
 
-- Dezelfde schermen als de site: onderaan tabs **Overzicht · Ritten · Routes · ⚙**. De drie eerste tonen sport.zegmaarmanu.be in de app (zonder webmenu), zodat app en web altijd gelijk zijn. Op een routepagina staat in de app een knop **Volg op de watch**.
-- ⚙ Instellingen (native, één scherm): statuslijst (watch, locatie, batterij, online, route) met ✓ of een actie, Weergave (drie knoppen naast elkaar) en "Op deze telefoon" (Ritten · Routes naast elkaar): ritten en routes die ook zonder internet werken.
+- Dezelfde schermen als de site: onderaan tabs **Overzicht · Activiteiten · Routes · ⚙**. De drie eerste tonen sport.zegmaarmanu.be in de app (zonder webmenu), zodat app en web altijd gelijk zijn. Op een routepagina staat in de app een knop **Volg op de watch**.
+- ⚙ Instellingen (native, één scherm): statuslijst (watch, locatie, batterij, online, route) met ✓ of een actie, Weergave (drie knoppen naast elkaar) en "Op deze telefoon" (Activiteiten · Routes naast elkaar): ritten en routes die ook zonder internet werken.
 - Geen internet: een melding met knoppen naar de ritten en routes op de telefoon.
 - Lijsten: één regel per item met datum, sport en de twee belangrijkste cijfers. Tik = openen, lang drukken = verwijderen (met bevestiging).
 
@@ -70,10 +70,10 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 ## Web (sport.zegmaarmanu.be)
 
 - Maximaal 960 px breed, één kolom op de telefoon.
-- Bovenaan een eenvoudige navigatie: **Overzicht · Ritten · Routes**.
+- Bovenaan een eenvoudige navigatie: **Overzicht · Activiteiten · Routes**.
 - **Route plannen** is de vaste limoen knop in de kop, op elke pagina (behalve in de planner zelf); in de app, zonder webkop, blijft hij onderaan onder de duim.
-- **GPX importeren** is één vak: sleep bestanden erop (of ergens op de pagina) of klik/tik om te kiezen, en de import start meteen. Bij ritten leest de pagina eerst de sport uit het bestand (`<type>`); alleen als die ontbreekt, verschijnen drie knoppen Fietsen · Lopen · Wandelen. Ritten en Routes op desktop: links titel, filter en importvak, rechts de lijst.
-- Ritpagina: titel, kaart, de kerncijfers in drie kolommen, dan tabs **Hoogte · Snelheid · Hartslag · Zones** (één grafiek tegelijk) en een rij kleine knoppen (GPX, verwijderen). Routepagina idem met tabs **Knooppunten · Tussenstops · Hoogte** en knoppen Omdraaien · Aanpassen · strip/pdf · GPX · Verwijderen.
+- **GPX importeren** is één vak: sleep bestanden erop (of ergens op de pagina) of klik/tik om te kiezen, en de import start meteen. Bij activiteiten leest de pagina eerst de sport uit het bestand (`<type>`); alleen als die ontbreekt, verschijnen drie knoppen Fietsen · Lopen · Wandelen. Activiteiten en Routes op desktop: links titel, filter en importvak, rechts de lijst.
+- Activiteitpagina: titel, kaart, de kerncijfers in drie kolommen, dan tabs **Hoogte · Snelheid · Hartslag · Zones** (één grafiek tegelijk) en een rij kleine knoppen (GPX, verwijderen). Routepagina idem met tabs **Knooppunten · Tussenstops · Hoogte** en knoppen Omdraaien · Aanpassen · strip/pdf · GPX · Verwijderen.
 - Overzicht: tabs **Deze week · Deze maand · Dit jaar**, de laatste ritten (3 op de telefoon, 6 op desktop) en de weekgrafiek. Routelijst: één regel per route; GPX en strip staan op de routepagina.
 - Grafieken: één lijnkleur (`ink`), het accent enkel voor de geselecteerde waarde; hartslagzones als grijstinten met een label.
 - Kaarten: OpenStreetMap in zwart-wit (omgekeerd), route in `accent` met 5 px dikte op een zwarte rand.
@@ -195,11 +195,11 @@ Een kort BACK na de vraag houdt de rit; na 5 s verdwijnt de vraag vanzelf.
 
 Regel: de duim zit onderaan. Op de telefoon staat de ene volgende stap vast onderaan het scherm (boven de tabbalk), op een breed scherm bovenaan. Inhoud toont bovenaan wat je er het vaakst komt bekijken; zeldzame dingen (GPX importeren, naam wijzigen, verwijderen) staan dichtgeklapt onderaan.
 
-- **Menu op de telefoon**: tabbalk onderaan (Overzicht, Ritten, Routes, Instellingen, met icoon), zoals de tabs in de Android-app; bovenaan alleen logo en licht/donker. Op een breed scherm blijft het menu bovenaan.
+- **Menu op de telefoon**: tabbalk onderaan (Overzicht, Activiteiten, Routes, Instellingen, met icoon), zoals de tabs in de Android-app; bovenaan alleen logo en licht/donker. Op een breed scherm blijft het menu bovenaan.
 - **Overzicht**: "Route plannen" (telefoon: vaste knop onderaan; breed scherm: grote limoen kaart bovenaan), dan deze week, de laatste 3 ritten, daarna maand, jaar en de grafiek.
 - **Routes**: "Route plannen" vast onderaan (telefoon) of bovenaan (breed scherm), dan de lijst, GPX importeren dichtgeklapt onderaan.
 - **Route (in de app)**: "Start op de watch" staat vast onderaan het scherm. In de browser: uitleg dat dit in de app gebeurt.
-- **Ritten**: filter op één rij van vier; GPX importeren onderaan. **Selecteren** (rechts boven de lijst) zet een vinkje voor elke rit; tik een rit of zijn vakje om hem te kiezen. Onderaan komt een balk met het aantal, **Samenvoegen** (limoen, vanaf 2 ritten: één nieuwe rit met alle punten en hartslag op tijd, naam van de eerste + "(samengevoegd)"; de losse ritten blijven staan) en **Verwijderen** (rood, vraagt eerst). **Klaar** sluit de keuze. **Routes**: zelfde **Selecteren** boven de lijst, met alleen **Verwijderen** (de snelknoppen onder elke route en "Route plannen" wijken zolang je kiest).
+- **Activiteiten** (tot 2026-12-16 "Ritten", oude adressen /ritten sturen door): filter op één rij van vier; GPX importeren bovenaan. **Selecteren** (rechts boven de lijst) zet een vinkje voor elke rit; tik een rit of zijn vakje om hem te kiezen. Onderaan komt een balk met het aantal, **Samenvoegen** (limoen, vanaf 2 ritten: één nieuwe rit met alle punten en hartslag op tijd, naam van de eerste + "(samengevoegd)"; de losse ritten blijven staan) en **Verwijderen** (rood, vraagt eerst). **Klaar** sluit de keuze. **Routes**: zelfde **Selecteren** boven de lijst, met alleen **Verwijderen** (de snelknoppen onder elke route en "Route plannen" wijken zolang je kiest).
 - **Instellingen**: zolang er geen telefoon gekoppeld is, staat "Telefoon koppelen" bovenaan.
 - **Planner op de telefoon**: één scherm zonder scrollen. Kaart vult de bovenkant; onderaan vast: modus, lengte-slider, lengte-slider met het kompasje ernaast, km en hoogtemeters, de knop Omdraaien (⇄), en de twee knoppen. Geen knooppuntnummers in de balk: die staan op de kaart. Alles wat je zelden wijzigt (Over, sport, ondergrond, vertrek vanaf locatie, zoeken, naam) zit achter **Opties**: één tik, schuift over de kaart, "Klaar" sluit. Knooppunten-modus zoomt zelf in tot de knooppunten zichtbaar zijn; "Laatste weg" haalt de laatste tik weg. Breed scherm: kaart links, alles rechts open.
 - **Knooppunten op de kaart** (2026-12-12): zolang er geen route is, staan alle knooppunten groot met hun nummer (je moet kunnen kiezen). Is er een route, dan blijven alleen de knooppunten op de route groot en wit; de andere worden kleine grijze bolletjes (nummer pas vanaf zoom 14), nog altijd aantikbaar. Knooppunten worden met een marge rond het beeld geladen, zodat verschuiven meteen knooppunten toont.

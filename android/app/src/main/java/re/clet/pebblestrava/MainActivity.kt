@@ -110,7 +110,7 @@ class MainActivity : AppCompatActivity() {
             bar.addView(t)
         }
         tab("home", "Overzicht") { open("/") }
-        tab("ritten", "Ritten") { open("/ritten") }
+        tab("ritten", "Activiteiten") { open("/activiteiten") }
         tab("routes", "Routes") { open("/routes") }
         tab("gear", "⚙") { startActivity(Intent(this, SettingsActivity::class.java)) }
 
@@ -147,7 +147,7 @@ class MainActivity : AppCompatActivity() {
         if (server.isPaired) Thread {
             val n = try { server.syncRides() } catch (_: Exception) { 0 }
             if (n > 0) Handler(Looper.getMainLooper()).post {
-                Toast.makeText(this, "$n rit(ten) online gezet", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "$n activiteit(en) online gezet", Toast.LENGTH_SHORT).show()
                 web.reload()
             }
         }.start()
@@ -177,7 +177,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun markTab(path: String) {
         val key = when {
-            path.startsWith("/ritten") -> "ritten"
+            path.startsWith("/activiteiten") || path.startsWith("/ritten") -> "ritten"
             path.startsWith("/routes") -> "routes"
             path == "/" || path.isEmpty() -> "home"
             else -> ""
@@ -205,17 +205,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showNotPaired() = showMessage("Sports HUB",
-        "Koppel deze telefoon met sport.zegmaarmanu.be om je ritten, routes en totalen te zien.",
+        "Koppel deze telefoon met sport.zegmaarmanu.be om je activiteiten, routes en totalen te zien.",
         listOf(
             "Koppelen" to { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$DEFAULT_SERVER/koppel"))) },
-            "Ritten op deze telefoon" to { startActivity(Intent(this, RidesActivity::class.java)) },
+            "Activiteiten op deze telefoon" to { startActivity(Intent(this, RidesActivity::class.java)) },
         ))
 
     private fun showOffline() = showMessage("Geen verbinding",
-        "sport.zegmaarmanu.be is niet bereikbaar. Je ritten blijven op de telefoon en gaan later online.",
+        "sport.zegmaarmanu.be is niet bereikbaar. Je activiteiten blijven op de telefoon en gaan later online.",
         listOf(
             "Opnieuw proberen" to { showWeb(); web.reload() },
-            "Ritten op deze telefoon" to { startActivity(Intent(this, RidesActivity::class.java)) },
+            "Activiteiten op deze telefoon" to { startActivity(Intent(this, RidesActivity::class.java)) },
             "Routes op deze telefoon" to { startActivity(Intent(this, RoutesActivity::class.java)) },
         ))
 
