@@ -12,6 +12,7 @@ Doel: **minimalistisch, hoog contrast, heel bruikbaar en makkelijk in gebruik**,
 4. **Zwart en wit, plus kleuren met één betekenis.** Limoen `#AAFF00` is **de volgende stap** (één gevulde knop per scherm), de route en het kerngegeven. Wit (in het lichte thema zwart) is **wat gekozen of aan staat** (modus, optie, tab, ⇄, richting): een vol vlak dat ingedrukt blijft, zodat een keuze nooit op een volgende stap lijkt. Fouten en gevaar krijgen hun eigen rood (web en app; op de watch blijft het route-alarm een limoen balk plus trillen, en rood toont wat niet werkt: hartslag, GPS of uploadserver). Grijs enkel voor hulptekst.
 5. **Groot aantikken.** Tikvlakken minstens 56 px hoog in app en web; knoppen over de volle breedte op de telefoon.
 6. **Neo-brutaal (web en app, 2026-12-12, zoals Nudgo D-106).** Wat je kan aantikken staat recht: 2 px inktlijn, harde schaduw zonder vervaging (4 px knoppen en kaarten, 3 px keuzes), hoek 6 px. Indrukken = de schaduw verdwijnt en de knop zakt mee. **Gekozen** = blijft ingedrukt en wit. Tekstlinks en icoontjes in het menu blijven plat. Geen verlopen of decoratie; dunne lijnen (1 px) om lijsten te scheiden.
+8. **Eén scherm, niet scrollen (2026-12-16).** Elke pagina toont het belangrijkste meteen, zonder te scrollen, op telefoon en desktop. Meer zie je met een tik: **tabs** die één vlak tegelijk tonen (grafieken, zones, knooppunten, tussenstops, periodes, instellingen), geen lange stapel. Tabs zien eruit als de ritfilter; de gekozen tab blijft ingedrukt (`on`) en wordt onthouden tijdens het bezoek. Een link naar iets in een tab (`#thuis`) opent die tab. Enkel lange lijsten (ritten, routes) scrollen. Op brede schermen (≥ 960 px) is de pagina tot 1280 px breed: rit- en routepagina met de kaart links over de volle hoogte en de gegevens rechts; het overzicht in twee kolommen; instellingen als vier vakken naast elkaar zonder tabs.
 7. **Gewone taal.** Korte woorden, geen jargon. Nederlands in app en web; op de watch korte Engelse of neutrale labels waar ruimte schaars is.
 
 ## Kleuren
@@ -60,7 +61,7 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 ## Android-app
 
 - Dezelfde schermen als de site: onderaan tabs **Overzicht · Ritten · Routes · ⚙**. De drie eerste tonen sport.zegmaarmanu.be in de app (zonder webmenu), zodat app en web altijd gelijk zijn. Op een routepagina staat in de app een knop **Volg op de watch**.
-- ⚙ Instellingen (native): statuslijst (watch, locatie, batterij, online, route) met ✓ of een actie, Weergave, en "Op deze telefoon": ritten en routes die ook zonder internet werken.
+- ⚙ Instellingen (native, één scherm): statuslijst (watch, locatie, batterij, online, route) met ✓ of een actie, Weergave (drie knoppen naast elkaar) en "Op deze telefoon" (Ritten · Routes naast elkaar): ritten en routes die ook zonder internet werken.
 - Geen internet: een melding met knoppen naar de ritten en routes op de telefoon.
 - Lijsten: één regel per item met datum, sport en de twee belangrijkste cijfers. Tik = openen, lang drukken = verwijderen (met bevestiging).
 
@@ -70,7 +71,8 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 
 - Maximaal 960 px breed, één kolom op de telefoon.
 - Bovenaan een eenvoudige navigatie: **Overzicht · Ritten · Routes**.
-- Ritpagina: kaart, daaronder de kerncijfers in een rij, dan grafieken (hoogte, snelheid, hartslag) met dezelfde tijdas.
+- Ritpagina: titel, kaart, de kerncijfers in drie kolommen, dan tabs **Hoogte · Snelheid · Hartslag · Zones** (één grafiek tegelijk) en een rij kleine knoppen (GPX, verwijderen). Routepagina idem met tabs **Knooppunten · Tussenstops · Hoogte** en knoppen Omdraaien · Aanpassen · strip/pdf · GPX · Verwijderen.
+- Overzicht: tabs **Deze week · Deze maand · Dit jaar**, de laatste ritten (3 op de telefoon, 6 op desktop) en de weekgrafiek. Routelijst: één regel per route; GPX en strip staan op de routepagina.
 - Grafieken: één lijnkleur (`ink`), het accent enkel voor de geselecteerde waarde; hartslagzones als grijstinten met een label.
 - Kaarten: OpenStreetMap in zwart-wit (omgekeerd), route in `accent` met 5 px dikte op een zwarte rand.
 

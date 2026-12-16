@@ -39,8 +39,9 @@ class SettingsActivity : AppCompatActivity() {
         server = ServerClient(this)
 
         val page = Ui.page(this)
+        // One screen, no scrolling (DESIGN.md): the status first, then short groups with their
+        // choices side by side.
         page.addView(Ui.title(this, "Instellingen"))
-        page.addView(Ui.hint(this, "Hier zie je of alles klaarstaat voor een rit."))
 
         fun addRow(key: String, label: String, onClick: () -> Unit) {
             val (row, views) = Ui.statusRow(this)
@@ -66,35 +67,29 @@ class SettingsActivity : AppCompatActivity() {
         }
         addRow("route", "Route") { startActivity(Intent(this, RoutesActivity::class.java)) }
 
-        page.addView(Ui.spacer(this, 24))
-        page.addView(Ui.title(this, "Watch"))
+        page.addView(Ui.section(this, "Watch"))
         page.addView(Ui.button(this, "Watch-schermen indelen", primary = true) {
             startActivity(Intent(this, WatchScreensActivity::class.java))
         })
 
-        page.addView(Ui.spacer(this, 16))
-        page.addView(Ui.title(this, "Weergave in de app"))
+        page.addView(Ui.section(this, "Weergave in de app"))
         val current = Ui.theme(this)
-        for ((key, label) in Ui.THEMES) {
-            page.addView(Ui.button(this, label, on = key == current) {
+        val short = mapOf("auto" to "Zoals toestel")
+        page.addView(Ui.buttonRow(this, *Ui.THEMES.map { (key, label) ->
+            Ui.button(this, short[key] ?: label, on = key == current) {
                 prefs().edit().putString(Constants.PREF_THEME, key).apply()
                 recreate()
-            })
-        }
+            }
+        }.toTypedArray()))
 
-        page.addView(Ui.spacer(this, 16))
-        page.addView(Ui.title(this, "Op deze telefoon"))
-        page.addView(Ui.hint(this, "Ook zonder internet: je opgenomen ritten en de routes om te volgen."))
-        page.addView(Ui.button(this, "Ritten op deze telefoon") {
-            startActivity(Intent(this, RidesActivity::class.java))
-        })
-        page.addView(Ui.button(this, "Routes op deze telefoon") {
-            startActivity(Intent(this, RoutesActivity::class.java))
-        })
+        page.addView(Ui.section(this, "Op deze telefoon, ook zonder internet"))
+        page.addView(Ui.buttonRow(this,
+            Ui.button(this, "Ritten") { startActivity(Intent(this, RidesActivity::class.java)) },
+            Ui.button(this, "Routes") { startActivity(Intent(this, RoutesActivity::class.java)) }))
         if (server.isPaired) page.addView(Ui.button(this, "Meer instellingen op de site") {
             startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_PATH, "/instellingen")
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
-        })
+        }.apply { textSize = 16f; minHeight = Ui.dp(this@SettingsActivity, 52); (layoutParams as LinearLayout.LayoutParams).topMargin = Ui.dp(this@SettingsActivity, 10) })
 
         setContentView(ScrollView(this).apply {
             setBackgroundColor(Ui.PAPER)

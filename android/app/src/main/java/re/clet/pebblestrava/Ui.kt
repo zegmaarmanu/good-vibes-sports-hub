@@ -117,6 +117,30 @@ object Ui {
             LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(c, 12) }
     }
 
+    /** Small heading inside a screen, so one screen holds several groups without scrolling. */
+    fun section(c: Context, text: String) = TextView(c).apply {
+        this.text = text
+        setTextColor(INK)
+        textSize = 18f
+        setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        setPadding(0, dp(c, 18), 0, dp(c, 8))
+    }
+
+    /** Buttons side by side, equally wide (two or three short choices in one row). */
+    fun buttonRow(c: Context, vararg buttons: TextView) = LinearLayout(c).apply {
+        orientation = LinearLayout.HORIZONTAL
+        buttons.forEachIndexed { i, b ->
+            b.textSize = 16f
+            b.minHeight = dp(c, 56)
+            b.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (i > 0) marginStart = dp(c, 8)
+            }
+            addView(b)
+        }
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(c, 8) }
+    }
+
     /** Status row: label left, value right; value in accent when an action is needed. */
     fun statusRow(c: Context): Pair<LinearLayout, Pair<TextView, TextView>> {
         val label = TextView(c).apply {

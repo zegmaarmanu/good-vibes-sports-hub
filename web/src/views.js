@@ -97,7 +97,7 @@ const ICONS = {
 const planBar = html`<div class="actionbar mobile-only"><a class="button primary" href="/plannen">Route plannen</a></div>`;
 const planCta = (sub) => html`<a class="cta desktop-only" href="/plannen"><span><b>Route plannen</b><span>${sub}</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="m9 5 7 7-7 7"/></svg></a>`;
 
-export function layout({ title, active = '', body, loggedIn = true }) {
+export function layout({ title, active = '', body, loggedIn = true, wide = false }) {
   const rc = requestCtx.getStore() || {};
   const theme = THEMES[rc.theme] ? rc.theme : 'dark';
   // Quick switch in the menu: dark <-> light (the setting also offers "like the device").
@@ -125,10 +125,23 @@ export function layout({ title, active = '', body, loggedIn = true }) {
 <link rel="icon" href="/static/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <script src="/static/app.js" defer></script>
-</head><body class="${rc.app ? 'inapp' : ''}">${nav}<main>${body}</main></body></html>`}`;
+</head><body class="${[rc.app ? 'inapp' : '', wide ? 'wide' : ''].filter(Boolean).join(' ')}">${nav}<main>${body}</main></body></html>`}`;
 }
 
 const stat = (value, label) => html`<div class="stat"><b>${value}</b><span>${label}</span></div>`;
+
+// Tabs that show one panel at a time, so a page fits on one screen; a tap shows the next.
+// items: [{ key, label, body }] (empty bodies are left out). wide: on wide screens all panels
+// show side by side and the tabs go away (settings). The first panel is open; app.js switches.
+function panes(name, items, wide = false) {
+  const list = items.filter((it) => it.body && String(it.body).trim());
+  if (!list.length) return '';
+  if (list.length === 1) return html`<div class="panes single">${list[0].label ? html`<h2 class="panehead">${list[0].label}</h2>` : ''}<section class="pane">${raw(String(list[0].body))}</section></div>`;
+  return html`<div class="panes${wide ? ' wide' : ''}" data-panes="${name}">
+    <div class="panetabs" role="tablist">${list.map((it, i) => html`<button type="button" role="tab" id="tab-${name}-${it.key}" aria-controls="pane-${name}-${it.key}" aria-selected="${i ? 'false' : 'true'}"${i ? raw(' tabindex="-1"') : ''}>${it.label}</button>`)}</div>
+    ${list.map((it, i) => html`<section class="pane" role="tabpanel" id="pane-${name}-${it.key}" aria-labelledby="tab-${name}-${it.key}" data-label="${it.label}"${i ? raw(' hidden') : ''}>${raw(String(it.body))}</section>`)}
+  </div>`;
+}
 
 // === Pages ===
 
@@ -149,20 +162,20 @@ export function loginPage({ error, next }) {
 }
 
 export function dashboardPage({ periods, weeks, recent }) {
-  const period = (p) => html`<section class="period"><h2>${p.label}</h2>
-        <div class="stats">${stat(km(p.distance), 'afstand')}${stat(duration(p.duration), 'tijd')}${stat(p.count, p.count === 1 ? 'activiteit' : 'activiteiten')}</div>
-        ${p.bySport.length ? html`<p class="muted small">${p.bySport.map((s, i) => html`${i ? ' · ' : ''}${sportLabel(s.sport)} ${km(s.distance)}`)}</p>` : ''}
-      </section>`;
+  const period = (p) => html`<div class="stats">${stat(km(p.distance), 'afstand')}${stat(duration(p.duration), 'tijd')}${stat(p.count, p.count === 1 ? 'activiteit' : 'activiteiten')}</div>
+        ${p.bySport.length ? html`<p class="muted small">${p.bySport.map((s, i) => html`${i ? ' · ' : ''}${sportLabel(s.sport)} ${km(s.distance)}`)}</p>` : html`<p class="muted small">Nog niets gereden.</p>`}`;
+  // One screen: the period as tabs, the latest rides and the weeks next to it on wide screens.
   return layout({
-    title: 'Overzicht', active: 'home', body: html`
+    title: 'Overzicht', active: 'home', wide: true, body: html`
     <h1 class="sr-mobile">Overzicht</h1>
     ${planCta('Rondrit, knooppunten of naar een punt, en volgen op de watch')}
-    ${periods[0] ? period(periods[0]) : ''}
-    <h2>Laatste ritten</h2>
-    ${activityList(recent.slice(0, 3))}
-    ${recent.length ? html`<p><a href="/ritten" class="more">Alle ritten ›</a></p>` : ''}
-    <div class="periods">${periods.slice(1).map(period)}</div>
-    ${raw(weeks)}
+    <div class="dash">
+      <section class="dash-period" aria-label="Totalen">${panes('periode', periods.map((p, i) => ({ key: ['week', 'maand', 'jaar'][i], label: p.label, body: period(p) })))}</section>
+      <section class="dash-recent"><h2>Laatste ritten</h2>
+        ${activityList(recent.slice(0, 6))}
+        ${recent.length ? html`<p class="morewrap"><a href="/ritten" class="more">Alle ritten ›</a></p>` : ''}</section>
+      <section class="dash-weeks">${raw(weeks)}</section>
+    </div>
     ${planBar}` });
 }
 
@@ -214,8 +227,15 @@ export function activitiesPage({ list, sport, csrf }) {
 
 export function activityPage({ a, charts, zones, maxHr, geo, csrf }) {
   const zoneTotal = zones.reduce((x, y) => x + y, 0);
+  const zoneBody = zoneTotal > 0 ? html`<div class="zones"><p class="muted small">Max. ${maxHr} — <a href="/instellingen#hartslag">aanpassen</a></p>
+      ${zones.map((s, i) => html`<div class="zone z${i + 1}"><span>Z${i + 1}</span><i style="width:${((s / zoneTotal) * 100).toFixed(1)}%"></i><b>${duration(s)}</b></div>`)}
+    </div>` : '';
+  // One screen: wide screens put the map on the left and the numbers on the right; the charts
+  // and zones are tabs, one at a time.
   return layout({
-    title: a.name || sportLabel(a.sport), active: 'ritten', body: html`
+    title: a.name || sportLabel(a.sport), active: 'ritten', wide: true, body: html`
+    <div class="split">
+    <div class="split-head">
     <p class="crumb"><a href="/ritten">‹ Ritten</a></p>
     ${titleEdit(`/ritten/${a.id}/naam`, a.name || sportLabel(a.sport), csrf, 'de rit')}
     <form method="post" action="/ritten/${a.id}/naam" class="metaline muted" data-autosave>
@@ -223,8 +243,10 @@ export function activityPage({ a, charts, zones, maxHr, geo, csrf }) {
       <select name="sport" aria-label="Sport van deze rit">${Object.entries(SPORTS).map(([k, v]) => html`<option value="${k}" ${k === a.sport ? raw('selected') : ''}>${v}</option>`)}</select>
       <span>· ${dateLong(a.started_at)}${a.interrupted ? ' · onderbroken opname' : ''}</span>
     </form>
-    <div id="map" class="map" data-geo="${JSON.stringify(geo)}"></div>
-    <div class="stats big">
+    </div>
+    <div class="split-map"><div id="map" class="map" data-geo="${JSON.stringify(geo)}"></div></div>
+    <div class="split-info">
+    <div class="stats big grid3">
       ${stat(km(a.distance_m), 'afstand')}
       ${stat(duration(a.duration_s), 'in beweging')}
       ${stat(tempo(a.sport, a.avg_speed_ms), a.sport === 'cycling' ? 'gemiddeld' : 'gem. tempo')}
@@ -232,16 +254,15 @@ export function activityPage({ a, charts, zones, maxHr, geo, csrf }) {
       ${a.max_hr ? stat(`${a.max_hr}`, 'max. hartslag') : ''}
       ${stat(`${Math.round(a.ascent_m)} m`, 'stijgen')}
     </div>
-    ${raw(charts.join(''))}
-    ${zoneTotal > 0 ? html`<section class="zones"><h2>Hartslagzones <span class="muted small">(max. ${maxHr} — <a href="/instellingen">aanpassen</a>)</span></h2>
-      ${zones.map((s, i) => html`<div class="zone z${i + 1}"><span>Z${i + 1}</span><i style="width:${((s / zoneTotal) * 100).toFixed(1)}%"></i><b>${duration(s)}</b></div>`)}
-    </section>` : ''}
-    <div class="actions">
-      <a class="button" href="/ritten/${a.id}.gpx">GPX downloaden</a>
+    ${panes('grafiek', [...charts.map((ch) => ({ key: ch.label.toLowerCase(), label: ch.label, body: ch.svg })), { key: 'zones', label: 'Zones', body: zoneBody }])}
+    <div class="actions row">
+      <a class="button small" href="/ritten/${a.id}.gpx">GPX downloaden</a>
       <form method="post" action="/ritten/${a.id}/verwijderen" data-confirm="Deze rit definitief verwijderen?">
         <input type="hidden" name="csrf" value="${csrf}">
-        <button class="danger">Rit verwijderen</button>
+        <button class="danger small">Rit verwijderen</button>
       </form>
+    </div>
+    </div>
     </div>
     <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/arrows.js"></script><script src="/static/map.js"></script>` });
 }
@@ -259,9 +280,6 @@ const routeIcon = (r) => {
   return html`<span class="rkind" title="${label}${nodes ? ` over ${nodes}` : ''}"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">${raw(path)}</svg>${nodes ? html`<b class="rnet">${r.net === 'rwn' ? 'W' : 'F'}</b>` : ''}<span class="sr">${label}${nodes ? ` over ${nodes}` : ''}</span></span>`;
 };
 
-// A name made by the planner for a junction route: the junction numbers first, 12-34-56 …
-const JUNCTION_NAME = /^\d{1,3}(?:-\d{1,3}){2,}(?:\D|$)/;   // also cut off at 120 characters
-
 export function routesPage({ list, csrf, error }) {
   const inApp = !!(requestCtx.getStore() || {}).app;
   return layout({
@@ -276,15 +294,8 @@ export function routesPage({ list, csrf, error }) {
       <span class="main"><b>${r.name}</b><span class="muted small">toegevoegd ${dateShort(r.created_at)}</span></span>
       <span class="nums">${r.trip === 'target' ? html`<b>doel</b>` : html`<b>${km(r.distance_m)}</b><span class="muted small">↑ ${Math.round(r.ascent_m)} m</span>`}</span>
     </a>
-    <div class="rquick">
-      ${inApp ? html`<a class="button small primary" href="gvsports://follow?id=${r.id}&amp;start=1">Naar de watch</a>` : ''}
-      ${r.trip !== 'target' ? html`<a class="button small" href="/routes/${r.id}.gpx">GPX</a>` : ''}
-      ${r.net ? html`<a class="button small" href="/routes/${r.id}/strip?net=${r.net}">Knooppuntenstrip / pdf</a>`
-        // Older junction routes did not keep their network: their name starts with the junction
-        // numbers (12-34-56 …). The strip page finds the network itself.
-        : r.trip !== 'target' && JUNCTION_NAME.test(r.name || '') ? html`<a class="button small" href="/routes/${r.id}/strip">Knooppuntenstrip / pdf</a>`
-        : r.nstops > 0 ? html`<a class="button small" href="/routes/${r.id}/strip">Routelijst / pdf</a>` : ''}
-    </div></li>`)}</ul>` : ''}
+    ${inApp ? html`<div class="rquick"><a class="button small primary" href="gvsports://follow?id=${r.id}&amp;start=1">Naar de watch</a></div>` : ''}
+    </li>`)}</ul>` : ''}
     ${list.length > 1 ? html`<div class="selbar" id="selbar" hidden>
         <span id="selcount" aria-live="polite">Niets gekozen</span>
         <button type="submit" name="do" value="delete" class="danger" id="seldelete" disabled>Verwijderen</button>
@@ -308,37 +319,49 @@ export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready =
   const inApp = !!(requestCtx.getStore() || {}).app;
   // Just saved from the planner as a GPX file or for the watch: do that right away.
   const go = then === 'gpx' ? `/routes/${r.id}.gpx` : then === 'watch' && inApp ? `gvsports://follow?id=${r.id}&start=1` : '';
+  const nodeBody = nodes.length ? html`<p class="noderow"><span class="muted small">${net === 'rwn' ? 'Wandelknooppunten' : 'Fietsknooppunten'}</span>
+      ${nodes.map((n, i) => html`${i ? html`<span class="muted" aria-hidden="true">›</span>` : ''}<b class="node">${n.ref}</b>`)}</p>` : '';
+  const stopBody = (r.stops || []).length ? html`<ol class="stoplist" aria-label="Tussenstops">
+      ${r.stops.map((s) => html`<li><span class="stopkind">${STOP_KINDS[s.kind] || 'Stop'}</span> <b>${s.name}</b> <span class="muted">${km(s.at)}</span></li>`)}</ol>` : '';
+  // One screen, like the ride page: map left on wide screens, the junctions, stops and
+  // elevation as tabs, the actions in one row of small buttons.
   return layout({
-    title: r.name, active: 'routes', body: html`
+    title: r.name, active: 'routes', wide: true, body: html`
     ${go ? html`<meta http-equiv="refresh" content="0;url=${go}"><p class="notice" role="status">Bewaard. ${then === 'gpx' ? 'Je GPX-bestand wordt gedownload.' : 'Op weg naar je watch.'}</p>` : ''}
+    <div class="split">
+    <div class="split-head">
     <p class="crumb"><a href="/routes">‹ Routes</a></p>
     ${titleEdit(`/routes/${r.id}/naam`, r.name, csrf, 'de route')}
     ${flipped ? html`<p class="notice" role="status">Omgedraaid: je rijdt deze route nu in de andere richting. De pijlen op de kaart tonen de richting.</p>` : ''}
     ${ready ? html`<p class="notice" role="status">Staat klaar op je telefoon. Op de watch: kies je sport en druk SELECT, deze route staat bovenaan.</p>` : ''}
-    <div id="map" class="map" data-geo="${JSON.stringify(geo)}" data-route="1"></div>
+    </div>
+    <div class="split-map"><div id="map" class="map" data-geo="${JSON.stringify(geo)}" data-route="1"></div></div>
+    <div class="split-info">
     ${r.points.length === 1
       ? html`<p class="muted">Doel zonder route: op de watch wijst het kompas ernaartoe en zie je de afstand in vogelvlucht.</p>`
-      : html`<div class="stats big">${stat(km(r.distance_m), 'afstand')}${stat(`${Math.round(r.ascent_m)} m`, 'stijgen')}</div>`}
-    ${nodes.length ? html`<p class="noderow"><span class="muted small">${net === 'rwn' ? 'Wandelknooppunten' : 'Fietsknooppunten'}</span>
-      ${nodes.map((n, i) => html`${i ? html`<span class="muted" aria-hidden="true">›</span>` : ''}<b class="node">${n.ref}</b>`)}</p>` : ''}
-    ${(r.stops || []).length ? html`<ol class="stoplist" aria-label="Tussenstops">
-      ${r.stops.map((s) => html`<li><span class="stopkind">${STOP_KINDS[s.kind] || 'Stop'}</span> <b>${s.name}</b> <span class="muted">${km(s.at)}</span></li>`)}</ol>` : ''}
-    ${raw(chart)}
-    <div class="actions">
-      ${(requestCtx.getStore() || {}).app ? '' : html`<p class="muted small">Op de watch volgen: open deze route in de Sports HUB-app en tik op <b>Start op de watch</b>.</p>`}
+      : html`<div class="stats big">${stat(km(r.distance_m), 'afstand')}${stat(`${Math.round(r.ascent_m)} m`, 'stijgen')}${nodes.length ? stat(nodes.length, 'knooppunten') : ''}${(r.stops || []).length ? stat(r.stops.length, r.stops.length === 1 ? 'tussenstop' : 'tussenstops') : ''}</div>`}
+    ${panes('route', [
+      { key: 'knooppunten', label: 'Knooppunten', body: nodeBody },
+      { key: 'stops', label: 'Tussenstops', body: stopBody },
+      { key: 'hoogte', label: 'Hoogte', body: chart },
+    ])}
+    <div class="actions row">
       ${r.points.length > 1 ? html`<form method="post" action="/routes/${r.id}/omdraaien">
         <input type="hidden" name="csrf" value="${csrf}">
-        <button>${raw(ICONS.swap)} Route omdraaien</button>
+        <button class="small">${raw(ICONS.swap)} Omdraaien</button>
       </form>` : ''}
-${r.points.length > 1 ? html`<a class="button" href="/plannen?route=${r.id}">Aanpassen in de planner</a>` : ''}
-      ${nodes.length >= 2 || (r.stops || []).length ? html`<a class="button" href="/routes/${r.id}/strip${net ? `?net=${net}` : ''}">${nodes.length >= 2 ? 'Knooppuntenstrip afdrukken' : 'Routelijst afdrukken'}</a>` : ''}
-      <a class="button" href="/routes/${r.id}.gpx">GPX downloaden</a>
+      ${r.points.length > 1 ? html`<a class="button small" href="/plannen?route=${r.id}">Aanpassen</a>` : ''}
+      ${nodes.length >= 2 || (r.stops || []).length ? html`<a class="button small" href="/routes/${r.id}/strip${net ? `?net=${net}` : ''}">${nodes.length >= 2 ? 'Knooppuntenstrip' : 'Routelijst'} / pdf</a>` : ''}
+      ${r.points.length > 1 ? html`<a class="button small" href="/routes/${r.id}.gpx">GPX</a>` : ''}
       <form method="post" action="/routes/${r.id}/verwijderen" data-confirm="Deze route verwijderen?">
         <input type="hidden" name="csrf" value="${csrf}">
-        <button class="danger">Route verwijderen</button>
+        <button class="danger small">Verwijderen</button>
       </form>
     </div>
-    ${(requestCtx.getStore() || {}).app ? html`<div class="actionbar"><a class="button primary" href="gvsports://follow?id=${r.id}&amp;start=1">Start op de watch</a></div>` : ''}
+    ${inApp ? '' : html`<p class="muted small">Op de watch volgen: open deze route in de Sports HUB-app en tik op <b>Start op de watch</b>.</p>`}
+    </div>
+    </div>
+    ${inApp ? html`<div class="actionbar"><a class="button primary" href="gvsports://follow?id=${r.id}&amp;start=1">Start op de watch</a></div>` : ''}
     <script src="/static/leaflet/leaflet.js"></script><link rel="stylesheet" href="/static/leaflet/leaflet.css"><script src="/static/arrows.js"></script><script src="/static/map.js"></script>` });
 }
 
@@ -606,41 +629,44 @@ export function pairPage({ link, token, csrf }) {
 export function settingsPage({ maxHr, home, tokens, csrf, saved, homeMissed }) {
   const rc = requestCtx.getStore() || {};
   const current = rc.theme || 'dark';
-  return layout({
-    title: 'Instellingen', active: 'instellingen', body: html`
-    <h1>Instellingen</h1>
-    ${saved ? html`<p class="ok">Opgeslagen.</p>` : ''}
-    ${tokens.some((t) => !/import/i.test(t.name)) ? '' : html`<div class="box"><p><b>Koppel eerst je telefoon.</b> Dan komen je ritten vanzelf online en staan je routes klaar voor de watch.</p>
-      <a class="button primary" href="/koppel">Telefoon koppelen</a></div>`}
-    ${rc.app ? '' : html`<h2>Weergave</h2>
-    <div class="choices">${Object.entries(THEMES).map(([k, label]) => html`<form method="post" action="/weergave">
+  const look = rc.app ? '' : html`<div class="choices">${Object.entries(THEMES).map(([k, label]) => html`<form method="post" action="/weergave">
       <input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="theme" value="${k}">
       <input type="hidden" name="next" value="/instellingen">
-      <button aria-pressed="${k === current ? 'true' : 'false'}">${label}</button></form>`)}</div>`}
-    <h2 id="thuis">Thuis</h2>
-    <form method="post" action="/instellingen/thuis" class="box stack">
+      <button aria-pressed="${k === current ? 'true' : 'false'}">${label}</button></form>`)}</div>`;
+  const homeForm = html`<form method="post" action="/instellingen/thuis" class="stack" id="thuis">
       <input type="hidden" name="csrf" value="${csrf}">
       <label>Thuisadres <span class="muted small">(in de planner start of eindig je er met een tik)</span>
         <input name="home" value="${home ? home.address : ''}" maxlength="200" placeholder="Straat en nummer, gemeente" autocomplete="street-address"></label>
       ${homeMissed ? html`<p class="error">Dat adres vond ik niet op de kaart. Probeer het met straat, nummer en gemeente.</p>` : ''}
       ${home ? html`<p class="small muted">Op de kaart: ${home.name}</p>` : ''}
       <button>Opslaan</button>
-    </form>
-    <h2>Hartslag</h2>
-    <form method="post" action="/instellingen" class="box stack">
+    </form>`;
+  const hrForm = html`<form method="post" action="/instellingen" class="stack" id="hartslag">
       <input type="hidden" name="csrf" value="${csrf}">
       <label>Maximale hartslag <span class="muted small">(voor de hartslagzones)</span>
         <input type="number" name="maxHr" min="120" max="230" value="${maxHr}" required></label>
       <button>Opslaan</button>
-    </form>
-    <h2>Gekoppelde telefoons</h2>
-    ${tokens.length ? html`<ul class="list">${tokens.map((t) => html`<li><div class="row">
+    </form>`;
+  const phones = html`<div id="telefoons">${tokens.length ? html`<ul class="list">${tokens.map((t) => html`<li><div class="row">
       <span class="main"><b>${t.name}</b><span class="muted small">gekoppeld ${dateShort(t.created_at)}${t.last_used_at ? ` · laatst gebruikt ${dateLong(t.last_used_at)}` : ''}</span></span>
       <form method="post" action="/instellingen/tokens/${t.id}/intrekken" data-confirm="Deze telefoon ontkoppelen?">
         <input type="hidden" name="csrf" value="${csrf}"><button class="danger small">Ontkoppelen</button></form>
     </div></li>`)}</ul>` : html`<p class="empty">Nog geen telefoon gekoppeld.</p>`}
-    <p><a class="button" href="/koppel">Telefoon koppelen</a></p>
-    <form method="post" action="/logout"><input type="hidden" name="csrf" value="${csrf}"><button class="link">Uitloggen</button></form>` });
+    <p><a class="button" href="/koppel">Telefoon koppelen</a></p></div>`;
+  // Phone: one tab at a time; wide screens: all four side by side.
+  return layout({
+    title: 'Instellingen', active: 'instellingen', wide: true, body: html`
+    <h1>Instellingen</h1>
+    ${saved ? html`<p class="ok">Opgeslagen.</p>` : ''}
+    ${tokens.some((t) => !/import/i.test(t.name)) ? '' : html`<div class="box"><p><b>Koppel eerst je telefoon.</b> Dan komen je ritten vanzelf online en staan je routes klaar voor de watch.</p>
+      <a class="button primary" href="/koppel">Telefoon koppelen</a></div>`}
+    ${panes('instellingen', [
+      { key: 'weergave', label: 'Weergave', body: look },
+      { key: 'thuis', label: 'Thuis', body: homeForm },
+      { key: 'hartslag', label: 'Hartslag', body: hrForm },
+      { key: 'telefoons', label: 'Telefoons', body: phones },
+    ], true)}
+    <form method="post" action="/logout" class="logout"><input type="hidden" name="csrf" value="${csrf}"><button class="link">Uitloggen</button></form>` });
 }
 
 export function notFoundPage(loggedIn) {

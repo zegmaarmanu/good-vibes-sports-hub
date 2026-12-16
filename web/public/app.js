@@ -62,3 +62,35 @@ document.querySelectorAll('form[data-autosave]').forEach(function (f) {
   });
   f.querySelectorAll('select').forEach(function (s) { s.addEventListener('change', function () { f.requestSubmit(); }); });
 });
+
+// Tabs (views.js panes()): one panel at a time, so a page fits on one screen. Remembers the
+// last tab per kind for this visit; a link to #something inside a panel opens that panel.
+document.querySelectorAll('[data-panes]').forEach(function (box) {
+  var name = box.getAttribute('data-panes');
+  var tabs = Array.prototype.slice.call(box.querySelectorAll('.panetabs [role=tab]'));
+  function show(tab, focus) {
+    tabs.forEach(function (t) {
+      var on = t === tab;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+    });
+    if (focus) tab.focus();
+    try { sessionStorage.setItem('pane:' + name, tab.id); } catch (e) { /* private mode */ }
+  }
+  tabs.forEach(function (t, i) {
+    t.addEventListener('click', function () { show(t); });
+    t.addEventListener('keydown', function (e) {
+      var to = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null;
+      if (to === null) return;
+      e.preventDefault();
+      show(tabs[(to + tabs.length) % tabs.length], true);
+    });
+  });
+  var target = location.hash.length > 1 && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  var pane = target && target.closest('.pane');
+  var want = null;
+  if (pane && box.contains(pane)) want = document.getElementById(pane.getAttribute('aria-labelledby'));
+  else { try { want = document.getElementById(sessionStorage.getItem('pane:' + name)); } catch (e) { /* private mode */ } }
+  if (want && tabs.indexOf(want) >= 0) show(want);
+});

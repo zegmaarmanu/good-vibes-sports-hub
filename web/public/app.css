@@ -646,3 +646,69 @@ body:has(.rideselect.selecting) .actionbar { display: none; }   /* the choice ba
 .rlitems li.junction .mk { font-size: 15px; }
 /* The summary of the first answers is replaced by the Rondrit / Ergens naartoe buttons in Opties. */
 .plan-options .setupsum:not([hidden]) { display: none; }
+
+/* === One screen per page (2026-12-16): tabs instead of scrolling, wider pages on big screens === */
+/* Tabs: the same look as the ride filter; the chosen one stays pressed in (--on). */
+.panetabs { display: flex; gap: 6px; margin: 14px var(--nb-s) 10px 0; }
+.panetabs [role=tab] { flex: 1; min-width: 0; min-height: 44px; padding: 0 8px; font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 3px 3px 0 var(--ink); }
+.panetabs [role=tab][aria-selected=true] { background: var(--on); color: var(--on-ink); box-shadow: none; transform: translate(3px, 3px); }
+.pane { min-height: 0; }
+.pane > figure.chart:first-child { margin-top: 4px; }
+.pane .ctitle { display: none; }             /* the tab already names the chart */
+.panes.single .ctitle { display: inline; }
+.panes.single .panehead { display: none; }
+.pane .zones p { margin: 0 0 6px; }
+.pane ol.stoplist { margin: 0; }
+.pane .noderow { margin: 0; }
+a.button.small { min-height: 44px; font-size: 15px; padding: 0 12px; }
+.actions.row { display: flex; flex-wrap: wrap; gap: 10px 10px; align-items: center; margin-top: 16px; }
+.actions.row > form { margin: 0; }
+.actions.row button svg { width: 18px; height: 18px; margin-right: 6px; }
+.logout { margin-top: 20px; }
+
+/* Overview: totals as tabs, the latest rides, the weeks. */
+.dash { display: grid; gap: 0 32px; }
+.dash h2 { margin: 18px 0 6px; font-size: 18px; }
+.dash .panetabs { margin-top: 4px; }
+.dash .stats { margin: 4px 0 2px; }
+.dash-period .muted.small { margin: 0; }
+.dash-recent ul.list a { min-height: 56px; padding: 6px 0; }
+.dash-recent .morewrap { margin: 0; }
+.dash-weeks figure.chart { margin: 8px 0 0; }
+@media (max-width: 959px) {
+  .dash-recent ul.list li:nth-child(n+4) { display: none; }   /* three on a phone, six when there is room */
+}
+
+/* Ride and route pages: title, map, numbers. Wide screens: map left, the rest right. */
+.split .stats.big { margin: 8px 0 0; }
+.split .stats.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 16px; }
+.split .notice { margin: 4px 0 8px; }
+.split-head .titleedit h1 { margin: 2px 0 2px; }
+.split-head .metaline { margin: 0; }
+@media (max-width: 719px) {
+  .split .map { height: 210px; margin-top: 6px; margin-bottom: 2px; }
+  .split .crumb a { min-height: 32px; }
+  .split-head .titleedit h1 { margin: 0; }
+  .split .actions.row { margin-top: 12px; }
+  .split .actions.row + .muted.small { margin: 8px 0 0; }
+  .split .stats.big .stat b { font-size: 24px; }
+  .split .stat span { font-size: 13px; }
+  .split .panetabs { margin-top: 10px; }
+}
+
+/* Wide screens: more room than 960 px, so nothing has to scroll. */
+@media (min-width: 960px) {
+  body.wide main, nav.top { max-width: 1280px; }
+  .dash { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "period recent" "weeks recent"; align-items: start; }
+  .dash-period { grid-area: period; } .dash-recent { grid-area: recent; } .dash-weeks { grid-area: weeks; }
+  .dash-recent h2 { margin-top: 4px; }
+  .split { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr); grid-template-areas: "map head" "map info"; grid-template-rows: auto 1fr; gap: 0 28px; align-items: start; }
+  .split-head { grid-area: head; } .split-info { grid-area: info; }
+  .split-map { grid-area: map; position: sticky; top: 12px; }
+  .split .map { height: calc(100vh - 150px); min-height: 420px; margin: 8px var(--nb-s) 0 0; }
+  .panes.wide .panetabs { display: none; }
+  .panes.wide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; align-items: start; }
+  .panes.wide .pane, .panes.wide .pane[hidden] { display: block !important; border: 2px solid var(--ink); border-radius: var(--nb-r); padding: 16px; box-shadow: var(--nb-s) var(--nb-s) 0 var(--ink); margin-right: var(--nb-s); }
+  .panes.wide .pane::before { content: attr(data-label); display: block; font-weight: 800; font-size: 18px; margin-bottom: 10px; }
+}

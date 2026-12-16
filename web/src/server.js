@@ -287,11 +287,12 @@ web.get(`/ritten${idParam}`, async (c) => {
   const s = activityStats(a.points, a.hr);
   const xs = s.series.dist.map((d) => d / 1000);
   const fmtKm = (x) => `${Math.round(x * 10) / 10}`;
+  // Each chart with its tab name: the ride page shows one at a time.
   const charts = [
-    hasRelief(a.points.map((p) => p[3])) ? lineChart({ xs, ys: a.points.map((p) => p[3]), title: 'Hoogte', unit: 'm', fmtX: fmtKm, fill: true }) : '',
-    lineChart({ xs, ys: s.series.speed.map((v) => v * 3.6), title: 'Snelheid', unit: 'km/u', fmtX: fmtKm }),
-    a.hr.length ? lineChart({ xs, ys: hrPerPoint(a.points, a.hr), title: 'Hartslag', unit: 'bpm', fmtX: fmtKm, accent: true }) : '',
-  ].filter(Boolean).map(String);
+    ['Hoogte', hasRelief(a.points.map((p) => p[3])) ? lineChart({ xs, ys: a.points.map((p) => p[3]), title: 'Hoogte', unit: 'm', fmtX: fmtKm, fill: true }) : ''],
+    ['Snelheid', lineChart({ xs, ys: s.series.speed.map((v) => v * 3.6), title: 'Snelheid', unit: 'km/u', fmtX: fmtKm })],
+    ['Hartslag', a.hr.length ? lineChart({ xs, ys: hrPerPoint(a.points, a.hr), title: 'Hartslag', unit: 'bpm', fmtX: fmtKm, accent: true }) : ''],
+  ].filter(([, svg]) => svg).map(([label, svg]) => ({ label, svg: String(svg) }));
   const maxHr = await getSetting('maxHr', 190);
   return c.html(V.activityPage({ a, charts, zones: hrZones(a.hr, maxHr), maxHr, geo: geoOf(a.points.map((p) => [p[1], p[2]])), csrf: csrf(c) }));
 });
@@ -683,12 +684,12 @@ web.get('/instellingen', async (c) => {
 web.post('/instellingen', async (c) => {
   const maxHr = Math.round(Number(c.get('body').maxHr));
   if (maxHr >= 120 && maxHr <= 230) await setSetting('maxHr', maxHr);
-  return c.redirect('/instellingen?ok=1');
+  return c.redirect('/instellingen?ok=1#hartslag');
 });
 // Home address: put on the map once (Photon), so the planner can start or end there with one tap.
 web.post('/instellingen/thuis', async (c) => {
   const q = String(c.get('body').home || '').trim().slice(0, 200);
-  if (!q) { await sql`DELETE FROM settings WHERE key = 'home'`; return c.redirect('/instellingen?ok=1'); }
+  if (!q) { await sql`DELETE FROM settings WHERE key = 'home'`; return c.redirect('/instellingen?ok=1#thuis'); }
   const [hit] = await suggestAddress({ q, lat: 50.85, lon: 4.35, zoom: 8 });
   if (!hit) return c.redirect('/instellingen?thuis=0#thuis');
   await setSetting('home', { address: q, name: hit.name, lat: hit.lat, lon: hit.lon });
@@ -696,7 +697,7 @@ web.post('/instellingen/thuis', async (c) => {
 });
 web.post('/instellingen/tokens/:id{[0-9]+}/intrekken', async (c) => {
   await sql`DELETE FROM api_tokens WHERE id = ${c.req.param('id')}`;
-  return c.redirect('/instellingen');
+  return c.redirect('/instellingen#telefoons');
 });
 web.post('/logout', (c) => { auth.endSession(c); return c.redirect('/login'); });
 
