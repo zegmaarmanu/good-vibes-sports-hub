@@ -226,6 +226,7 @@ static void prv_routes_apply(const char *text);
 static void prv_update_route_label(void);
 static void prv_sel_busy_refresh(void);
 static void prv_check_split(void);
+static void prv_health_start(uint32_t since);
 static bool prv_draw_alerts(GContext *ctx, GRect area, bool center);
 static Layer *s_sel_alert;   // sport screen: red icons when something does not work
 static void prv_sel_busy_update(Layer *layer, GContext *ctx);
@@ -244,6 +245,9 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
     uint32_t d = (uint32_t)t->value->int32;
     if (d != s_distance_m) { s_distance_m = d; gps_updated = true; prv_check_split(); }
   }
+
+  t = dict_find(iter, MESSAGE_KEY_HEALTH_SINCE);
+  if (t) prv_health_start((uint32_t)t->value->int32);
 
   t = dict_find(iter, MESSAGE_KEY_GPS_SPEED);
   if (t) {
@@ -402,9 +406,11 @@ static void prv_send_creds(void) {
   app_message_outbox_send();
 }
 
+static int s_pending_cmd = -1;   // a command that found the outbox busy (health history going out)
+
 static void prv_send_cmd(int action) {
   DictionaryIterator *iter;
-  if (app_message_outbox_begin(&iter) != APP_MSG_OK) return;
+  if (app_message_outbox_begin(&iter) != APP_MSG_OK) { s_pending_cmd = action; return; }
   dict_write_int8(iter, MESSAGE_KEY_CMD_ACTION, (int8_t)action);
   if (action == CMD_START) {
     dict_write_int8(iter, MESSAGE_KEY_CMD_SPORT,            (int8_t)s_sport);
@@ -424,6 +430,157 @@ static void prv_send_hr(void) {
   if (app_message_outbox_begin(&iter) != APP_MSG_OK) return;
   dict_write_int16(iter, MESSAGE_KEY_HR_BPM, s_hr_bpm);
   app_message_outbox_send();
+}
+
+// === Health history: Pebble Health -> phone -> site ===
+// When the phone answers the app's start with HEALTH_SINCE (the last minute it has, 0 = none),
+// the watch sends everything newer it still keeps: minutes (steps, heart rate, movement, light),
+// day totals for the last 30 days and the sleep, walks and runs it noticed. One message at a
+// time, the next when the phone took the previous one. Only on the start screen: a ride starts
+// at once and the rest waits for the next time.
+
+#define HS_LOOKBACK  (7 * 24 * 3600)
+#define HS_CHUNK     60     // minutes per message
+#define HS_DAYS      30
+#define HS_DAYS_MSG  10
+#define HS_SESS_MAX  40
+static int      s_hs_phase = 0;     // 0 = idle, 1 = minutes, 2 = days, 3 = sessions, 4 = done, 5 = done sent
+static time_t   s_hs_next  = 0;     // next minute to read
+static time_t   s_hs_sent_from = 0; // first minute of the message in the outbox
+static int      s_hs_day   = 0;     // next day back (0 = today)
+static int      s_hs_day_from = 0;  // first day of the message in the outbox
+static int      s_hs_retry = 0;
+static HealthMinuteData s_hs_min[HS_CHUNK];
+static uint8_t  s_hs_buf[8 + HS_CHUNK * 6];
+static int      s_hs_sn = 0;
+
+static void put32(uint8_t *p, uint32_t v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
+
+static bool prv_health_send(uint32_t key, const uint8_t *data, int len) {
+  DictionaryIterator *iter;
+  if (app_message_outbox_begin(&iter) != APP_MSG_OK) return false;
+  if (len >= 0) dict_write_data(iter, key, data, len);
+  else dict_write_int8(iter, key, 1);
+  return app_message_outbox_send() == APP_MSG_OK;
+}
+
+static bool prv_hs_sess_cb(HealthActivity a, time_t start, time_t end, void *ctx) {
+  if (s_hs_sn >= HS_SESS_MAX) return false;
+  int kind = a == HealthActivitySleep ? 1 : a == HealthActivityRestfulSleep ? 2 : a == HealthActivityWalk ? 3 :
+             a == HealthActivityRun ? 4 : a == HealthActivityOpenWorkout ? 5 : 0;
+  if (!kind || end <= start) return true;
+  uint8_t *p = s_hs_buf + 1 + s_hs_sn * 9;
+  p[0] = kind; put32(p + 1, (uint32_t)start); put32(p + 5, (uint32_t)(end - start));
+  s_hs_sn++;
+  return true;
+}
+
+static void prv_health_step(void *ctx);
+
+// Builds and sends the next message. Returns false only when the outbox refused it.
+static bool prv_health_next(void) {
+  time_t now = time(NULL);
+  if (s_hs_phase == 1) {
+    time_t limit = now - now % 60;   // the current minute is not complete yet
+    for (int guard = 0; guard < 200 && s_hs_next < limit; guard++) {
+      time_t st = s_hs_next, en = st + HS_CHUNK * 60;
+      if (en > limit) en = limit;
+      uint32_t n = health_service_get_minute_history(s_hs_min, HS_CHUNK, &st, &en);
+      if (n == 0 || en <= s_hs_next) { s_hs_next += HS_CHUNK * 60; continue; }
+      s_hs_sent_from = s_hs_next;
+      s_hs_next = en;
+      // [start, n, (steps, hr, vmc lo, vmc hi, light, flags) x n]; flags bit 0 = invalid
+      put32(s_hs_buf, (uint32_t)st); s_hs_buf[4] = (uint8_t)n;
+      bool any = false;
+      for (uint32_t i = 0; i < n; i++) {
+        uint8_t *p = s_hs_buf + 5 + i * 6;
+        HealthMinuteData *m = &s_hs_min[i];
+        p[0] = m->steps; p[1] = m->heart_rate_bpm; p[2] = m->vmc & 0xff; p[3] = m->vmc >> 8;
+        p[4] = m->light; p[5] = m->is_invalid ? 1 : 0;
+        if (!m->is_invalid) any = true;
+      }
+      if (!any) continue;
+      return prv_health_send(MESSAGE_KEY_HEALTH_MIN, s_hs_buf, 5 + n * 6);
+    }
+    if (s_hs_next < limit) { app_timer_register(30, prv_health_step, NULL); return true; }  // many empty hours: go on shortly
+    s_hs_phase = 2; s_hs_day = 0;
+  }
+  if (s_hs_phase == 2) {
+    // [n, (yyyymmdd, steps, active s, distance m, sleep s, deep sleep s, active kcal, resting kcal) x n]
+    while (s_hs_day < HS_DAYS) {
+      int n = 0;
+      s_hs_day_from = s_hs_day;
+      for (; s_hs_day < HS_DAYS && n < HS_DAYS_MSG; s_hs_day++) {
+        time_t start = time_start_of_today() - s_hs_day * 24 * 3600;
+        time_t end = s_hs_day == 0 ? now : start + 24 * 3600;
+        if (!(health_service_metric_accessible(HealthMetricStepCount, start, end) & HealthServiceAccessibilityMaskAvailable)) continue;
+        struct tm *lt = localtime(&start);
+        uint8_t *p = s_hs_buf + 1 + n * 32;
+        put32(p, (uint32_t)((lt->tm_year + 1900) * 10000 + (lt->tm_mon + 1) * 100 + lt->tm_mday));
+        const HealthMetric ms[7] = { HealthMetricStepCount, HealthMetricActiveSeconds, HealthMetricWalkedDistanceMeters,
+          HealthMetricSleepSeconds, HealthMetricSleepRestfulSeconds, HealthMetricActiveKCalories, HealthMetricRestingKCalories };
+        for (int k = 0; k < 7; k++) put32(p + 4 + k * 4, (uint32_t)health_service_sum(ms[k], start, end));
+        n++;
+      }
+      if (n) { s_hs_buf[0] = n; return prv_health_send(MESSAGE_KEY_HEALTH_DAYS, s_hs_buf, 1 + n * 32); }
+    }
+    s_hs_phase = 3;
+  }
+  if (s_hs_phase == 3) {
+    // [n, (kind, start, duration) x n]; kind 1 sleep, 2 deep sleep, 3 walk, 4 run, 5 workout
+    s_hs_sn = 0;
+    health_service_activities_iterate(HealthActivityMaskAll, now - HS_LOOKBACK, now, HealthIterationDirectionPast, prv_hs_sess_cb, NULL);
+    s_hs_phase = 4;
+    if (s_hs_sn) { s_hs_buf[0] = s_hs_sn; if (!prv_health_send(MESSAGE_KEY_HEALTH_SESS, s_hs_buf, 1 + s_hs_sn * 9)) { s_hs_phase = 3; return false; } return true; }
+  }
+  if (s_hs_phase == 4) {
+    if (!prv_health_send(MESSAGE_KEY_HEALTH_DONE, NULL, -1)) return false;
+    s_hs_phase = 5;
+    return true;
+  }
+  return true;
+}
+
+static void prv_health_step(void *ctx) {
+  if (!s_hs_phase || s_hs_phase == 5) return;
+  if (s_state != STATE_SELECT) { s_hs_phase = 0; return; }   // a ride started: next time
+  if (!prv_health_next()) {
+    // The outbox was busy: a few tries, then wait for the next time the app opens.
+    if (s_hs_phase == 1) s_hs_next = s_hs_sent_from;
+    else if (s_hs_phase == 2) s_hs_day = s_hs_day_from;
+    if (++s_hs_retry > 5) { s_hs_phase = 0; return; }
+    app_timer_register(800, prv_health_step, NULL);
+  }
+}
+
+static void prv_health_start(uint32_t since) {
+  if (s_hs_phase || s_state != STATE_SELECT) return;
+  time_t now = time(NULL);
+  time_t from = now - HS_LOOKBACK;
+  if (since && (time_t)since + 60 > from) from = (time_t)since + 60;
+  s_hs_next = from - from % 60;
+  s_hs_phase = 1; s_hs_retry = 0;
+  app_timer_register(300, prv_health_step, NULL);
+}
+
+static void prv_outbox_sent(DictionaryIterator *iter, void *ctx) {
+  if (s_pending_cmd >= 0) { int a = s_pending_cmd; s_pending_cmd = -1; prv_send_cmd(a); }
+  if (!s_hs_phase) return;
+  s_hs_retry = 0;
+  if (s_hs_phase == 5) { s_hs_phase = 0; return; }
+  app_timer_register(s_pending_cmd >= 0 ? 300 : 30, prv_health_step, NULL);
+}
+
+static void prv_outbox_failed(DictionaryIterator *iter, AppMessageResult reason, void *ctx) {
+  if (s_pending_cmd >= 0) { int a = s_pending_cmd; s_pending_cmd = -1; prv_send_cmd(a); }
+  if (!s_hs_phase) return;
+  // Not taken by the phone: the same message once more.
+  if (++s_hs_retry > 5) { s_hs_phase = 0; return; }
+  if (s_hs_phase == 1) s_hs_next = s_hs_sent_from;
+  else if (s_hs_phase == 2) s_hs_day = s_hs_day_from;
+  else if (s_hs_phase == 4) s_hs_phase = 3;
+  else if (s_hs_phase == 5) s_hs_phase = 4;
+  app_timer_register(1000, prv_health_step, NULL);
 }
 
 // === HR reading ===
@@ -2225,6 +2382,8 @@ static void prv_init(void) {
 
   app_message_open(1024, 512);   // inbox: status answer with screens and the route list
   app_message_register_inbox_received(prv_inbox_received);
+  app_message_register_outbox_sent(prv_outbox_sent);
+  app_message_register_outbox_failed(prv_outbox_failed);
 
   window_stack_push(s_select_win, false);
 

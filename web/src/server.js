@@ -11,6 +11,7 @@ import * as V from './views.js';
 import { activityStats, ascentOf, hrPerPoint, hrZones, routeLength, routeKind, mergeRides } from './stats.js';
 import { parseActivityGpx, parseRouteGpx, activityToGpx, routeToGpx, safeFileName } from './gpx.js';
 import { lineChart, barChart } from './charts.js';
+import { cleanHealth, saveHealth, hasHealth, healthDay, healthTrend, healthWeeks, healthLast } from './health.js';
 import { localNodes, replaceNodes, routeNodes } from './nodes.js';
 import { POI_KINDS, PoiError, poisIn, replacePois } from './pois.js';
 import { cleanStops, insertStops, insertStopsOrdered, stopsAlong, sortAlong, itinerary, removeSpurs } from './stops.js';
@@ -91,6 +92,14 @@ api.use('*', async (c, next) => {
 });
 // The app also takes the max. heart rate from here, for the zones on the watch.
 api.get('/ping', async (c) => c.json({ ok: true, maxHr: await getSetting('maxHr', 190) }));
+
+// Health data from the watch, collected by the phone. Body: { minutes: [[t, steps, hr, vmc, light]],
+// days: [{ day, steps, ... }], sessions: [{ kind, start, duration }] }; t and start in unix seconds.
+api.post('/health', async (c) => {
+  const b = await c.req.json().catch(() => null);
+  if (!b || (Array.isArray(b.minutes) && b.minutes.length > 50000)) return c.json({ error: 'invalid body' }, 400);
+  return c.json({ ok: true, ...(await saveHealth(cleanHealth(b))) });
+});
 
 api.post('/activities', async (c) => {
   const b = await c.req.json().catch(() => null);
@@ -254,7 +263,8 @@ web.get('/', async (c) => {
     values: weekRows.map((r) => ({ label: r.week.slice(8, 10).replace(/^0/, '') + '/' + r.week.slice(5, 7).replace(/^0/, ''), value: r.distance, title: `week van ${V.dateShort(r.week)}: ${V.km(r.distance)}` })),
   });
   const recent = await sql`SELECT id, name, sport, started_at, distance_m, duration_s, avg_hr FROM activities ORDER BY started_at DESC LIMIT 8`;
-  return c.html(V.dashboardPage({ periods, weeks: String(weeks), recent }));
+  const today = (await hasHealth()) ? await healthDay(localToday()) : null;
+  return c.html(V.dashboardPage({ periods, weeks: String(weeks), recent, today }));
 });
 
 // Before 2026-12-16 this section was called Ritten (/ritten): old links, bookmarks and older
@@ -687,6 +697,32 @@ web.post('/weergave', (c) => {
   setCookie(c, 'gvs_theme', theme, { path: '/', maxAge: 400 * 86400, sameSite: 'Lax', httpOnly: true, secure: process.env.NODE_ENV === 'production' });
   return c.redirect(safeNext(body.next));
 });
+const localToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Brussels' }).format(new Date());
+const dayShift = (day, n) => new Date(Date.parse(day + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+
+// Health: one day (today unless ?dag=), the last 30 days and the year, as tabs.
+web.get('/gezondheid', async (c) => {
+  const today = localToday();
+  const q = c.req.query('dag');
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(q || '') && q <= today && !Number.isNaN(Date.parse(q)) ? q : today;
+  const d = await healthDay(day);
+  const hh = (h) => `${Math.floor(h)}u`;
+  const charts = {
+    hr: lineChart({ title: 'Hartslag', unit: 'bpm', xs: d.hr.map((r) => r[0] / 3600), ys: d.hr.map((r) => r[1]), fmtX: hh, accent: true }),
+    steps: barChart({ title: 'Stappen per uur', values: d.hours.map((h) => ({ label: String(h.hour), value: h.steps, title: `${h.hour}u: ${h.steps} stappen` })) }),
+  };
+  const trend = await healthTrend(30);
+  const lbl = (s) => s.slice(8, 10).replace(/^0/, '') + '/' + s.slice(5, 7).replace(/^0/, '');
+  const month = {
+    steps: barChart({ title: 'Stappen per dag', fmt: (v) => (v >= 1000 ? Math.round(v / 1000) + 'k' : v), values: trend.map((r) => ({ label: lbl(r.day), value: r.steps, title: `${V.dateShort(r.day)}: ${r.steps} stappen` })) }),
+    sleep: barChart({ title: 'Slaap per nacht (uur)', fmt: (v) => (v / 3600).toFixed(1).replace('.', ','), values: trend.map((r) => ({ label: lbl(r.day), value: r.sleep, title: `nacht voor ${V.dateShort(r.day)}: ${V.duration(r.sleep)}` })) }),
+    rest: lineChart({ title: 'Rusthartslag', unit: 'bpm', xs: trend.map((_, i) => i), ys: trend.map((r) => r.rest_hr), fmtX: (i) => lbl(trend[Math.round(i)]?.day || ''), accent: true }),
+  };
+  const weeks = await healthWeeks();
+  const year = barChart({ title: 'Stappen per week (laatste jaar)', fmt: (v) => Math.round(v / 1000) + 'k', values: weeks.map((r) => ({ label: lbl(r.week), value: r.steps, title: `week van ${V.dateShort(r.week)}: ${r.steps} stappen` })) });
+  return c.html(V.healthPage({ day, today, prev: dayShift(day, -1), next: day < today ? dayShift(day, 1) : null, d, charts, month, year, last: await healthLast() }));
+});
+
 web.get('/instellingen', async (c) => {
   const tokens = await sql`SELECT id, name, created_at, last_used_at FROM api_tokens ORDER BY created_at DESC`;
   return c.html(V.settingsPage({ maxHr: await getSetting('maxHr', 190), home: await getSetting('home', null), tokens, csrf: csrf(c), saved: c.req.query('ok'), homeMissed: c.req.query('thuis') === '0' }));

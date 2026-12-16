@@ -25,6 +25,14 @@ class PebbleMessenger(context: Context) {
         }
     }
 
+    /** Closes the app on the watch (after the nightly health fetch). */
+    fun stopWatchApp() {
+        scope.launch {
+            val result = sender.stopAppOnTheWatch(Constants.APP_UUID)
+            Log.d(TAG, "stopWatchApp result=$result")
+        }
+    }
+
     fun sendScreens(bytes: ByteArray) {
         scope.launch {
             val result = sender.sendDataToPebble(Constants.APP_UUID, mapOf(
@@ -89,7 +97,7 @@ class PebbleMessenger(context: Context) {
     // (started, then left running in the background) when the app reopens.
     fun sendStatus(state: Int, sport: Int, elapsedS: Int, distanceM: Int, speedCms: Int, hrBpm: Int, hasFix: Boolean,
                    screens: ByteArray? = null, routes: String? = null,
-                   stopAlert: Int = 0, stopName: String? = null) {
+                   stopAlert: Int = 0, stopName: String? = null, healthSince: Long? = null) {
         scope.launch {
             val dict = mutableMapOf<UInt, PebbleDictionaryItem>(
                 Constants.KEY_STATUS_STATE.toUInt()   to PebbleDictionaryItem.Int8(state.toByte()),
@@ -98,6 +106,8 @@ class PebbleMessenger(context: Context) {
             // Ride screens travel with the status answer: the watch has just started and listens.
             if (screens != null) dict[Constants.KEY_SCREENS.toUInt()] = PebbleDictionaryItem.Bytes(screens)
             if (routes != null) dict[Constants.KEY_ROUTES.toUInt()] = PebbleDictionaryItem.Text(routes)
+            // The watch then sends its health history newer than this.
+            if (healthSince != null) dict[Constants.KEY_HEALTH_SINCE.toUInt()] = PebbleDictionaryItem.Int32(healthSince.toInt())
             // Paused or resumed at a stop by the phone: the watch says so and buzzes.
             if (stopAlert != 0) dict[Constants.KEY_NAV_STOP_ALERT.toUInt()] = PebbleDictionaryItem.Int8(stopAlert.toByte())
             if (stopName != null) dict[Constants.KEY_NAV_STOP.toUInt()] = PebbleDictionaryItem.Text(stopName.take(STOP_NAME_MAX))

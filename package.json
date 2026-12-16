@@ -70,7 +70,12 @@
       "NAV_STOP_DIST",
       "NAV_STOP_BEARING",
       "NAV_STOP_ALERT",
-      "SCREENS_LIGHT"
+      "SCREENS_LIGHT",
+      "HEALTH_SINCE",
+      "HEALTH_MIN",
+      "HEALTH_DAYS",
+      "HEALTH_SESS",
+      "HEALTH_DONE"
     ],
     "resources": {
       "media": [

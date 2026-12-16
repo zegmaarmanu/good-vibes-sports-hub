@@ -79,6 +79,13 @@ class ServerClient(private val context: Context) {
         false
     }
 
+    /** Health data for the site (see HealthStore); true when the site stored it. */
+    fun uploadHealth(body: String): Boolean = try {
+        request("POST", "/api/health", body).first == 200
+    } catch (e: Exception) {
+        false
+    }
+
     /** The max. heart rate set on the site, for the zones on the watch; sent on when it changed. */
     private fun keepMaxHr(text: String) {
         val hr = try { org.json.JSONObject(text).optInt("maxHr", 0) } catch (_: Exception) { 0 }

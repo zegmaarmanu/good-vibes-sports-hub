@@ -57,6 +57,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         Ui.apply(this)
         server = ServerClient(this)
+        HealthSync.schedule(this)
 
         web = WebView(this).apply {
             settings.javaScriptEnabled = true      // the site's own scripts (map, confirm dialogs)

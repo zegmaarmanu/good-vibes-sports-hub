@@ -482,7 +482,7 @@ nav.top .themeform { order: 8; }
   body:not(.inapp) { --tabbar-h: calc(62px + env(safe-area-inset-bottom)); }
   body:not(.inapp) main { padding-bottom: calc(64px + var(--tabbar-h)); }
   nav.top { overflow: visible; }
-  nav.top .tabbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 1100;
+  nav.top .tabbar { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 1100;
     background: var(--paper); border-top: 2px solid var(--ink); padding-bottom: env(safe-area-inset-bottom); }
   nav.top .tabbar a, nav.top .tabbar .gear { order: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
     min-height: 60px; padding: 4px 2px; border: 0; border-top: 4px solid transparent; font-size: 12px; font-weight: 700; color: var(--muted); }
@@ -754,3 +754,13 @@ form.gpxdrop { margin: 12px var(--nb-s) 12px 0; }
 }
 /* Stops on the route page map: a white square with their number (the list uses the same numbers). */
 .leaflet-marker-icon.mk-stop { background: #fff; border-radius: 6px; font-weight: 800; font-size: 15px; }
+
+/* Health (2026-12-16): today's line on the overview, the day header with arrows. */
+.todayline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 10px 14px; margin: 0 0 12px;
+  border: 3px solid var(--ink); border-radius: 12px; text-decoration: none; color: inherit; background: var(--card, var(--paper)); }
+.todayline > b { font-size: 1.05rem; }
+.todayline span b { font-size: 1.15rem; }
+.todayline i { margin-left: auto; font-style: normal; font-weight: 800; font-size: 1.3rem; }
+.daynav { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 8px; margin-bottom: 8px; }
+.daynav h2 { margin: 0; text-align: center; text-transform: capitalize; }
+.daynav .button { min-height: 44px; display: flex; align-items: center; justify-content: center; font-size: 1.3rem; }

@@ -99,6 +99,25 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   const home = await (await req('/')).text();
   assert.match(home, /Deze week/);
 
+  // Health from the watch: minutes, day totals and sleep; sending again changes nothing.
+  assert.doesNotMatch(home, /todayline/);
+  const now = Math.floor(Date.now() / 1000 / 60) * 60;
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Brussels' }).format(new Date());
+  const minutes = Array.from({ length: 90 }, (_, i) => [now - (90 - i) * 60, 20, 60 + (i % 30), 500, 10]);
+  minutes.push([now - 30, 5, 0, 0, 0], ['x', 1], [now + 86400 * 30, 1, 1, 1, 1]);   // no heart rate; junk; future
+  const hb = JSON.stringify({ minutes, days: [{ day: today, steps: 6240, active_s: 2400, distance_m: 4300, sleep_s: 25920, deep_sleep_s: 7200 }, { day: 'gisteren' }],
+    sessions: [{ kind: 'sleep', start: now - 9 * 3600, duration: 25920 }, { kind: 'dans', start: now, duration: 60 }] });
+  const h1 = await (await req('/api/health', { method: 'POST', headers: auth, body: hb })).json();
+  assert.deepEqual([h1.minutes, h1.days, h1.sessions], [91, 1, 1]);
+  await req('/api/health', { method: 'POST', headers: auth, body: hb });
+  assert.equal((await sql`SELECT count(*)::int AS n FROM health_minutes`)[0].n, 91);
+  assert.equal((await sql`SELECT count(*)::int AS n FROM health_minutes WHERE hr IS NULL`)[0].n, 1);
+  assert.equal((await req('/api/health', { method: 'POST', body: hb })).status, 401);
+  assert.match(await (await req('/')).text(), /class="todayline"[\s\S]*6\.240/);
+  const hp = await (await req('/gezondheid')).text();
+  assert.match(hp, /6\.240/); assert.match(hp, /7u12/); assert.match(hp, /Hartslag/); assert.match(hp, /30 dagen/);
+  assert.equal((await req('/gezondheid?dag=2026-02-31')).status, 200);
+
   // Theme: dark by default, the switch sets a cookie and the page follows it.
   assert.match(home, /data-theme="dark"/);
   const sw = await req('/weergave', form({ theme: 'light', next: '/activiteiten', csrf: await csrfFrom('/') }));

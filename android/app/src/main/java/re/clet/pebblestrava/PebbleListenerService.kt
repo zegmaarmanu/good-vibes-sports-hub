@@ -36,6 +36,23 @@ class PebbleListenerService : BasePebbleListenerService() {
             if (data.size == 1) return ReceiveResult.Ack
         }
 
+        // Health history from the watch: kept on the phone, sent to the site when complete.
+        val hmin = (data[Constants.KEY_HEALTH_MIN.toUInt()] as? PebbleDictionaryItem.Bytes)?.value
+        val hdays = (data[Constants.KEY_HEALTH_DAYS.toUInt()] as? PebbleDictionaryItem.Bytes)?.value
+        val hsess = (data[Constants.KEY_HEALTH_SESS.toUInt()] as? PebbleDictionaryItem.Bytes)?.value
+        if (hmin != null || hdays != null || hsess != null) {
+            HealthStore(this).add(
+                minutes = hmin?.let { HealthCodec.minutes(it) } ?: org.json.JSONArray(),
+                days = hdays?.let { HealthCodec.days(it) } ?: org.json.JSONArray(),
+                sessions = hsess?.let { HealthCodec.sessions(it) } ?: org.json.JSONArray(),
+                lastMinute = hmin?.let { HealthCodec.lastMinute(it) } ?: 0L)
+            return ReceiveResult.Ack
+        }
+        if (getInt(data, Constants.KEY_HEALTH_DONE) != null) {
+            HealthSync.done(this)
+            return ReceiveResult.Ack
+        }
+
         val intent = Intent(this, GpsService::class.java).apply {
             action = GpsService.ACTION_PEBBLE_DATA
             getInt(data, Constants.KEY_CMD_ACTION)?.let {

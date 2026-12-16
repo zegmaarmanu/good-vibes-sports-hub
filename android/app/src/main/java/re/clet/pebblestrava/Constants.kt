@@ -47,6 +47,11 @@ object Constants {
     const val KEY_NAV_STOP_BEARING                  = 10038   // int16: straight direction to it, from north
     const val KEY_NAV_STOP_ALERT                    = 10039   // int8: StopTracker.ALERT_*, once per event
     const val KEY_SCREENS_LIGHT                     = 10040   // int8: watch -> phone, light (1) or dark (0) chosen on the watch
+    const val KEY_HEALTH_SINCE                      = 10041   // int32: phone -> watch, last minute the phone has (unix s, 0 = none)
+    const val KEY_HEALTH_MIN                        = 10042   // bytes: watch -> phone, minute history, see HealthCodec
+    const val KEY_HEALTH_DAYS                       = 10043   // bytes: watch -> phone, day totals
+    const val KEY_HEALTH_SESS                       = 10044   // bytes: watch -> phone, sleep, walks, runs
+    const val KEY_HEALTH_DONE                       = 10045   // int8: watch -> phone, everything sent
 
     // NAV_STATE values (phone -> watch)
     const val NAV_NONE      = 0   // no route active
@@ -97,6 +102,11 @@ object Constants {
     const val PREF_SERVER_TOKEN         = "server_token"         // API token from the web app
     const val PREF_WATCH_SCREENS        = "watch_screens"        // JSON, see WatchScreens
     const val PREF_MAX_HR               = "max_hr"               // int: max. heart rate from the site (zones)
+    const val PREF_HEALTH_SINCE         = "health_since"         // long: last minute received from the watch (unix s)
+    const val PREF_HEALTH_LAST_SYNC     = "health_last_sync"     // long: epoch ms the watch last sent everything
+    const val PREF_HEALTH_UPLOADED      = "health_uploaded"      // long: epoch ms of the last upload to the site
+    const val PREF_HEALTH_AUTO          = "health_auto"          // boolean: open the watch app at night to fetch
+    const val PREF_HEALTH_AUTO_STARTED  = "health_auto_started"  // long: epoch ms the phone opened the watch app for it
     const val PREF_THEME                = "theme"                // dark | light | auto
 
     const val NOTIF_CHANNEL_ID = "gps_tracking"

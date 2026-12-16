@@ -105,6 +105,38 @@ const MIGRATIONS = [
   // Stops on a route (tussenstops): [{ name, kind, lat, lon, at }], at = metres along the route.
   // The watch shows the next one and the phone pauses the ride there.
   `ALTER TABLE routes ADD COLUMN stops jsonb NOT NULL DEFAULT '[]';`,
+  // Health data (2026-12-16), first from the watch (Pebble Health), later also imported from
+  // other sources: kept for good. source tells where a row came from.
+  `CREATE TABLE health_minutes (
+     t       timestamptz NOT NULL,
+     steps   smallint NOT NULL DEFAULT 0,
+     hr      smallint,                    -- null = not measured that minute
+     vmc     integer NOT NULL DEFAULT 0,  -- movement (Pebble's vector magnitude counts)
+     light   smallint,                    -- ambient light level
+     source  text NOT NULL DEFAULT 'pebble',
+     PRIMARY KEY (t, source)
+   );
+   CREATE TABLE health_days (
+     day           date NOT NULL,         -- local date (Europe/Brussels)
+     source        text NOT NULL DEFAULT 'pebble',
+     steps         integer,
+     active_s      integer,
+     distance_m    integer,
+     sleep_s       integer,
+     deep_sleep_s  integer,
+     active_kcal   integer,
+     resting_kcal  integer,
+     updated_at    timestamptz NOT NULL DEFAULT now(),
+     PRIMARY KEY (day, source)
+   );
+   CREATE TABLE health_sessions (
+     kind        text NOT NULL,           -- sleep | deep_sleep | walk | run | workout
+     started_at  timestamptz NOT NULL,
+     duration_s  integer NOT NULL,
+     source      text NOT NULL DEFAULT 'pebble',
+     PRIMARY KEY (kind, started_at, source)
+   );
+   CREATE INDEX health_sessions_start ON health_sessions (started_at);`,
 ];
 
 export async function migrate() {

@@ -85,6 +85,7 @@ const ICONS = {
   home: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/>',
   rides: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M2 13h4l3-7 5 13 3-6h5"/>',
   routes: '<circle cx="6" cy="18" r="2.6" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="18" cy="6" r="2.6" fill="none" stroke="currentColor" stroke-width="2.2"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M8.6 18H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.4"/>',
+  heart: '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.6 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>',
   gear: '<path fill="currentColor" d="M19.14 12.94a7.07 7.07 0 0 0 .06-.94 7.07 7.07 0 0 0-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.71 8.87a.48.48 0 0 0 .12.61l2.03 1.58a7.4 7.4 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.3.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/>',
   // Stacked sheets: places on the map (layers). A complete svg, for use inside buttons.
   layers: '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M12 3 2 8l10 5 10-5zM2 13l10 5 10-5M2 17.5l10 5 10-5"/></svg>',
@@ -126,7 +127,7 @@ export function layout({ title, active = '', body, loggedIn = true, wide = false
   const nav = loggedIn && !rc.app ? html`<nav class="top" aria-label="Hoofdmenu">
     <a href="/" class="brand"><img src="/static/logo.png" alt="Good Vibes" width="57" height="38"><span>Sports HUB</span></a>
     <div class="tabbar">
-      ${tab('/', 'home', 'Overzicht', ICONS.home)}${tab('/activiteiten', 'ritten', 'Activiteiten', ICONS.rides)}${tab('/routes', 'routes', 'Routes', ICONS.routes)}${tab('/instellingen', 'instellingen', 'Instellingen', ICONS.gear)}
+      ${tab('/', 'home', 'Overzicht', ICONS.home)}${tab('/activiteiten', 'ritten', 'Activiteiten', ICONS.rides)}${tab('/routes', 'routes', 'Routes', ICONS.routes)}${tab('/gezondheid', 'gezondheid', 'Gezondheid', ICONS.heart)}${tab('/instellingen', 'instellingen', 'Instellingen', ICONS.gear)}
     </div>
     ${planning ? '' : html`<a class="button primary navcta" href="/plannen">${raw(PLUS)}<span>Route plannen</span></a>`}
     ${toggle}
@@ -176,13 +177,44 @@ export function loginPage({ error, next }) {
     </section>` });
 }
 
-export function dashboardPage({ periods, weeks, recent }) {
+const nf0 = new Intl.NumberFormat('nl-BE');
+const hm = (s) => { s = Math.round(s || 0); return `${Math.floor(s / 3600)}u${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`; };
+const clock = (d) => new Intl.DateTimeFormat('nl-BE', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date(d));
+
+// Today from the watch, one line on the overview: tap for the health page.
+const todayLine = (t) => t ? html`<a class="todayline" href="/gezondheid"><b>Vandaag</b>
+  <span><b>${nf0.format(t.steps || 0)}</b> stappen</span>
+  ${t.sleep ? html`<span><b>${hm(t.sleep)}</b> slaap</span>` : ''}
+  ${t.restHr ? html`<span><b>${t.restHr}</b> rust-hartslag</span>` : ''}<i aria-hidden="true">›</i></a>` : '';
+
+export function healthPage({ day, today, prev, next, d, charts, month, year, last }) {
+  const isToday = day === today;
+  const title = isToday ? 'Vandaag' : new Intl.DateTimeFormat('nl-BE', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(day + 'T12:00:00Z'));
+  const dayBody = html`
+    <div class="daynav"><a class="button small" href="/gezondheid?dag=${prev}" aria-label="Vorige dag">‹</a><h2>${title}</h2>${next ? html`<a class="button small" href="${next === today ? '/gezondheid' : `/gezondheid?dag=${next}`}" aria-label="Volgende dag">›</a>` : html`<span></span>`}</div>
+    <div class="stats grid3">${stat(nf0.format(d.steps || 0), 'stappen')}${stat(d.sleep ? hm(d.sleep) : '–', d.sleepFrom ? `slaap ${clock(d.sleepFrom)}–${clock(d.sleepTo)}` : 'slaap')}${stat(d.restHr || '–', 'rust-hartslag')}
+      ${stat(d.distance != null ? km(d.distance) : '–', 'gestapt')}${stat(d.active != null ? duration(d.active) : '–', 'actief')}${stat(d.deep ? hm(d.deep) : '–', 'diepe slaap')}</div>
+    ${panes('dag', [{ key: 'hartslag', label: 'Hartslag', body: charts.hr || '<p class="muted small">Geen hartslag gemeten.</p>' }, { key: 'stappen', label: 'Stappen', body: charts.steps }])}`;
+  return layout({
+    title: 'Gezondheid', active: 'gezondheid', wide: true, body: html`
+    <h1 class="sr-mobile">Gezondheid</h1>
+    ${last ? '' : html`<p class="empty">Nog geen gegevens van je watch. Open de Sports HUB-app op je watch met je telefoon in de buurt: de telefoon haalt dan alles op wat de watch nog bewaart (stappen, hartslag en slaap) en zet het hier.</p>`}
+    <div class="health">${panes('gezondheid', [
+      { key: 'dag', label: isToday ? 'Vandaag' : 'Dag', body: dayBody },
+      { key: 'maand', label: '30 dagen', body: [month.steps, month.sleep, month.rest].join('') },
+      { key: 'jaar', label: 'Jaar', body: year },
+    ])}</div>
+    ${last ? html`<p class="muted small">Laatst opgehaald van de watch: ${dateLong(last)}.</p>` : ''}` });
+}
+
+export function dashboardPage({ periods, weeks, recent, today }) {
   const period = (p) => html`<div class="stats">${stat(km(p.distance), 'afstand')}${stat(duration(p.duration), 'tijd')}${stat(p.count, p.count === 1 ? 'activiteit' : 'activiteiten')}</div>
         ${p.bySport.length ? html`<p class="muted small">${p.bySport.map((s, i) => html`${i ? ' · ' : ''}${sportLabel(s.sport)} ${km(s.distance)}`)}</p>` : html`<p class="muted small">Nog niets gereden.</p>`}`;
   // One screen: the period as tabs, the latest rides and the weeks next to it on wide screens.
   return layout({
     title: 'Overzicht', active: 'home', wide: true, body: html`
     <h1 class="sr-mobile">Overzicht</h1>
+    ${todayLine(today)}
     <div class="dash">
       <section class="dash-period" aria-label="Totalen">${panes('periode', periods.map((p, i) => ({ key: ['week', 'maand', 'jaar'][i], label: p.label, body: period(p) })))}</section>
       <section class="dash-recent"><h2>Laatste activiteiten</h2>

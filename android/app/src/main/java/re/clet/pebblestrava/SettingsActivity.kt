@@ -66,6 +66,7 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         addRow("route", "Route") { startActivity(Intent(this, RoutesActivity::class.java)) }
+        addRow("health", "Gezondheid") { healthDialog() }
 
         page.addView(Ui.section(this, "Watch"))
         page.addView(Ui.button(this, "Watch-schermen indelen", primary = true) {
@@ -146,6 +147,30 @@ class SettingsActivity : AppCompatActivity() {
         val routeId = prefs().getString(Constants.PREF_ACTIVE_ROUTE, "") ?: ""
         val route = if (routeId.isEmpty()) null else RouteStore(this).load(routeId)
         set("route", true, route?.name?.take(22) ?: "geen ›")
+        val last = HealthSync.lastSync(this)
+        val fresh = last > 0 && System.currentTimeMillis() - last < 2 * 24 * 3600_000L
+        set("health", last == 0L || fresh, when {
+            last == 0L -> "nog niet ›"
+            else -> "opgehaald " + android.text.format.DateUtils.getRelativeTimeSpanString(last, System.currentTimeMillis(),
+                android.text.format.DateUtils.MINUTE_IN_MILLIS) + " ›"
+        })
+    }
+
+    /** Health from the watch: fetch now, or switch the nightly fetch on or off. */
+    private fun healthDialog() {
+        val auto = HealthSync.autoOn(this)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Gezondheid van de watch")
+            .setMessage("Stappen, hartslag en slaap van je watch komen op de site bij Gezondheid. " +
+                "De watch bewaart minuutgegevens maar een week. " +
+                (if (auto) "Elke nacht rond 3:30 opent de telefoon even de app op de watch om alles op te halen." else "Ophalen gebeurt alleen als je de app op de watch opent.") +
+                (HealthStore(this).pendingCount().let { if (it > 0) "\n\n$it berichten wachten nog op internet." else "" }))
+            .setPositiveButton("Nu ophalen") { _, _ ->
+                HealthSync.fetchNow(this, false)
+                Toast.makeText(this, "De app op de watch gaat open en stuurt alles door.", Toast.LENGTH_LONG).show()
+            }
+            .setNeutralButton(if (auto) "'s Nachts uit" else "'s Nachts aan") { _, _ -> HealthSync.setAuto(this, !auto); updateUi() }
+            .setNegativeButton("Sluiten", null).show()
     }
 
     // === Checks ===

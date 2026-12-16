@@ -468,6 +468,7 @@ class GpsService : Service() {
                     hasFix    = lastGpsFix ?: false,
                     screens   = WatchScreensActivity.load(this).toBytes(),
                     routes    = watchRoutes(),
+                    healthSince = HealthStore(this).since,
                 )
                 syncNewRoutes()
                 // The watch app was (re)opened: resend the route name with the next guidance.
