@@ -337,7 +337,7 @@ export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready =
     ${flipped ? html`<p class="notice" role="status">Omgedraaid: je rijdt deze route nu in de andere richting. De pijlen op de kaart tonen de richting.</p>` : ''}
     ${ready ? html`<p class="notice" role="status">Staat klaar op je telefoon. Op de watch: kies je sport en druk SELECT, deze route staat bovenaan.</p>` : ''}
     </div>
-    <div class="split-map"><div id="map" class="map" data-geo="${JSON.stringify(geo)}" data-route="1"></div></div>
+    <div class="split-map"><div id="map" class="map" data-geo="${JSON.stringify(geo)}" data-route="1" data-stops="${JSON.stringify((r.stops || []).filter((st) => Number.isFinite(st.lat) && Number.isFinite(st.lon)).map((st) => [st.lat, st.lon, st.name || STOP_KINDS[st.kind] || 'Tussenstop']))}"></div></div>
     <div class="split-info">
     ${r.points.length === 1
       ? html`<p class="muted">Doel zonder route: op de watch wijst het kompas ernaartoe en zie je de afstand in vogelvlucht.</p>`

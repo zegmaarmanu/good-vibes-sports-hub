@@ -73,6 +73,7 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 - Bovenaan een eenvoudige navigatie: **Overzicht · Activiteiten · Routes**.
 - **Route plannen** is de vaste limoen knop in de kop, op elke pagina (behalve in de planner zelf); in de app, zonder webkop, blijft hij onderaan onder de duim.
 - **GPX importeren** is één vak: sleep bestanden erop (of ergens op de pagina) of klik/tik om te kiezen, en de import start meteen. Bij activiteiten leest de pagina eerst de sport uit het bestand (`<type>`); alleen als die ontbreekt, verschijnen drie knoppen Fietsen · Lopen · Wandelen. Activiteiten en Routes op desktop: links titel, filter en importvak, rechts de lijst.
+- Op de routekaart staan de tussenstops als witte vierkantjes met hun nummer (zelfde nummer als in de lijst, naam bij aanwijzen).
 - Activiteitpagina: titel, kaart, de kerncijfers in drie kolommen, dan tabs **Hoogte · Snelheid · Hartslag · Zones** (één grafiek tegelijk) en een rij kleine knoppen (GPX, verwijderen). Routepagina idem met tabs **Knooppunten · Tussenstops · Hoogte** en knoppen Omdraaien · Aanpassen · strip/pdf · GPX · Verwijderen.
 - Overzicht: tabs **Deze week · Deze maand · Dit jaar**, de laatste ritten (3 op de telefoon, 6 op desktop) en de weekgrafiek. Routelijst: één regel per route; GPX en strip staan op de routepagina.
 - Grafieken: één lijnkleur (`ink`), het accent enkel voor de geselecteerde waarde; hartslagzones als grijstinten met een label.

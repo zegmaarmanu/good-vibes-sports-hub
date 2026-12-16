@@ -32,6 +32,13 @@
   var a = pts[0], z = pts[pts.length - 1];
   if (map.distance(a, z) < 80) pin(a, 'loop', 'Start en einde');
   else { pin(z, 'end', 'Einde'); pin(a, 'start', 'Start'); }
+  // Stops on the route: a square with their number, as in the list next to the map.
+  JSON.parse(el.dataset.stops || '[]').forEach(function (st, i) {
+    var tip = document.createElement('span');   // the name as text, never as HTML
+    tip.textContent = (i + 1) + '. ' + st[2];
+    L.marker([st[0], st[1]], { icon: L.divIcon({ className: 'mk mk-stop', iconSize: [30, 30], iconAnchor: [15, 15], html: '<b>' + (i + 1) + '</b>' }),
+      title: (i + 1) + '. ' + st[2], keyboard: false, zIndexOffset: 900 }).bindTooltip(tip, { direction: 'top', offset: [0, -14] }).addTo(map);
+  });
   map.fitBounds(line.getBounds(), { padding: [24, 24] });
   if (window.routeArrows) routeArrows(map, L.layerGroup().addTo(map), pts);
 })();

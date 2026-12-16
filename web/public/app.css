@@ -752,3 +752,5 @@ form.gpxdrop { margin: 12px var(--nb-s) 12px 0; }
   .listside .gpxdrop .drop > span { align-items: center; }
   .listmain .selhead { margin-top: 8px; }
 }
+/* Stops on the route page map: a white square with their number (the list uses the same numbers). */
+.leaflet-marker-icon.mk-stop { background: #fff; border-radius: 6px; font-weight: 800; font-size: 15px; }
