@@ -9,7 +9,13 @@ class WatchScreensTest {
     @Test
     fun bytesForTheWatch() {
         val s = WatchScreens(true, listOf(WatchScreens.Page(5, listOf(1, 4, 5, 7)), WatchScreens.Page(1, listOf(11, 0, 0, 0))))
-        assertArrayEquals(byteArrayOf(1, 1, 2, 5, 1, 4, 5, 7, 1, 11, 0, 0, 0), s.toBytes())
+        // flags 5 = light + km splits; then max. heart rate 190 and no target pace.
+        assertArrayEquals(byteArrayOf(1, 5, 2, 5, 1, 4, 5, 7, 1, 11, 0, 0, 0, 190.toByte(), 0, 0), s.toBytes())
+        // Target pace 5:45 (345 s) little endian, max. heart rate 182, no splits.
+        val run = s.copy(light = false, splits = false, pace = 345, maxHr = 182)
+        val b = run.toBytes()
+        assertArrayEquals(byteArrayOf(0, 182.toByte(), 345.toByte(), 1), byteArrayOf(b[1], b[13], b[14], b[15]))
+        assertEquals(run.copy(maxHr = 190), WatchScreens.fromJson(run.toJson()))
     }
 
     @Test
@@ -26,7 +32,7 @@ class WatchScreensTest {
     @Test
     fun nodeModeFlagAndScreen() {
         val s = WatchScreens.DEFAULT.withNodes(true)
-        assertEquals(2, s.toBytes()[1].toInt())
+        assertEquals(6, s.toBytes()[1].toInt())   // junctions + km splits
         assert(s.pages.any { 12 in it.fields })
         assertEquals(s, WatchScreens.fromJson(s.toJson()))
         // Already a junction screen: nothing added. Switching off keeps the screens.

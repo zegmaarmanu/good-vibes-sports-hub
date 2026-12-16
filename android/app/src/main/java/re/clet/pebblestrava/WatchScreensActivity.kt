@@ -23,8 +23,11 @@ import androidx.appcompat.app.AppCompatActivity
 class WatchScreensActivity : AppCompatActivity() {
 
     companion object {
-        fun load(c: Context): WatchScreens = WatchScreens.fromJson(
-            c.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE).getString(Constants.PREF_WATCH_SCREENS, null))
+        fun load(c: Context): WatchScreens {
+            val prefs = c.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
+            return WatchScreens.fromJson(prefs.getString(Constants.PREF_WATCH_SCREENS, null))
+                .copy(maxHr = prefs.getInt(Constants.PREF_MAX_HR, 190))
+        }
 
         /** Sends the screens to the watch (also done each time the watch app opens). */
         fun send(c: Context) = PebbleMessenger(c.applicationContext).sendScreens(load(c).toBytes())
@@ -69,6 +72,25 @@ class WatchScreensActivity : AppCompatActivity() {
         row.addView(half(Ui.button(this, "Donker", on = !screens.light) { save(screens.copy(light = false)) }))
         row.addView(half(Ui.button(this, "Licht", on = screens.light) { save(screens.copy(light = true)) }))
         list.addView(row)
+
+        list.addView(Ui.title(this, "Lopen"))
+        list.addView(Ui.hint(this, "Bij elke km trilt de watch twee keer kort en toont hij de tijd van die km. " +
+            "Vakken voor lopers: Tempo laatste km, Gem. tempo, Hartslagzone (volgens je max. hartslag op de site: ${screens.maxHr}) en Tempocoach."))
+        val srow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        srow.addView(half(Ui.button(this, "Km-melding uit", on = !screens.splits) { save(screens.copy(splits = false)) }))
+        srow.addView(half(Ui.button(this, "Km-melding aan", on = screens.splits) { save(screens.copy(splits = true)) }))
+        list.addView(srow)
+        list.addView(Ui.hint(this, if (screens.pace == 0) "Tempocoach: kies een doeltempo. De watch toont dan hoeveel seconden je voor (AHEAD) of achter (BEHIND) ligt."
+            else "Tempocoach: doeltempo ${screens.pace / 60}:${"%02d".format(screens.pace % 60)} /km. Tik op het tempo om de coach uit te zetten."))
+        fun pace(d: Int) = save(screens.copy(pace = ((if (screens.pace == 0) WatchScreens.PACE_DEFAULT else screens.pace) + d)
+            .coerceIn(WatchScreens.PACE_MIN, WatchScreens.PACE_MAX)))
+        list.addView(Ui.buttonRow(this,
+            Ui.button(this, "− 5 s") { pace(-5) },
+            Ui.button(this, if (screens.pace == 0) "Geen" else "${screens.pace / 60}:${"%02d".format(screens.pace % 60)}", on = screens.pace != 0) {
+                save(screens.copy(pace = if (screens.pace == 0) WatchScreens.PACE_DEFAULT else 0))
+            },
+            Ui.button(this, "+ 5 s") { pace(5) }))
+        list.addView(Ui.spacer(this, 8))
 
         list.addView(Ui.title(this, "Rijden op knooppunten"))
         list.addView(Ui.hint(this, if (screens.nodes)

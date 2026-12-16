@@ -89,7 +89,8 @@ api.use('*', async (c, next) => {
   if (!(await auth.tokenValid(c.req.header('authorization')))) return c.json({ error: 'unauthorized' }, 401);
   await next();
 });
-api.get('/ping', (c) => c.json({ ok: true }));
+// The app also takes the max. heart rate from here, for the zones on the watch.
+api.get('/ping', async (c) => c.json({ ok: true, maxHr: await getSetting('maxHr', 190) }));
 
 api.post('/activities', async (c) => {
   const b = await c.req.json().catch(() => null);

@@ -33,7 +33,8 @@
 // Ride screens: pages of boxes, see "Ride screens" below.
 #define MAX_PAGES 5
 #define CELLS     4
-enum { F_NONE, F_SPEED, F_AVG, F_PACE, F_DIST, F_TIME, F_CLOCK, F_HR, F_TO_END, F_NEXT_TURN, F_COMPASS, F_MAP, F_NODE, F_STOP, F_COUNT };
+enum { F_NONE, F_SPEED, F_AVG, F_PACE, F_DIST, F_TIME, F_CLOCK, F_HR, F_TO_END, F_NEXT_TURN, F_COMPASS, F_MAP, F_NODE, F_STOP,
+       F_LAST_KM, F_AVG_PACE, F_ZONE, F_COACH, F_COUNT };
 enum { L_ONE = 1, L_TWO_ROWS, L_BIG_TWO, L_TWO_BIG, L_GRID, L_THREE_ROWS, L_FOUR_ROWS, L_COUNT };
 typedef struct { uint8_t layout; uint8_t f[CELLS]; } Page;
 static Page s_pages[MAX_PAGES] = {
@@ -183,6 +184,17 @@ static Layer    *s_banner_layer;
 static AppTimer *s_banner_timer = NULL;
 static int  s_banner_alert = 0;        // 0 = no banner
 static char s_banner_name[96] = "";
+#define BANNER_SPLIT 9                 // s_banner_alert for a km (or mile) split
+static char s_banner_title[24] = "";
+
+// Running aids (2026-12-16): splits per km (per mile in imperial units), heart-rate zone and a
+// target pace, the last two sent by the phone after the screens (SCREENS extras).
+static uint8_t  s_max_hr      = 190;   // for the zones, as on the site: Z1 = 50-60 % ... Z5 = 90 %+
+static uint16_t s_target_pace = 0;     // seconds per km (mile), 0 = no target
+static bool     s_splits      = true;  // buzz and show the time at every km
+static int      s_split_n     = -1;    // splits done; -1 = not known yet (app reopened mid-ride)
+static uint32_t s_split_el    = 0;     // elapsed time at the last split
+static uint32_t s_last_split  = 0;     // seconds the last km took, 0 = none yet
 
 // Persistent display buffers (TextLayer holds pointer, not a copy)
 static char s_sel_sport_buf[16];
@@ -213,6 +225,7 @@ static void prv_stop_apply(DictionaryIterator *iter);
 static void prv_routes_apply(const char *text);
 static void prv_update_route_label(void);
 static void prv_sel_busy_refresh(void);
+static void prv_check_split(void);
 static bool prv_draw_alerts(GContext *ctx, GRect area, bool center);
 static Layer *s_sel_alert;   // sport screen: red icons when something does not work
 static void prv_sel_busy_update(Layer *layer, GContext *ctx);
@@ -229,7 +242,7 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
   t = dict_find(iter, MESSAGE_KEY_GPS_DISTANCE);
   if (t) {
     uint32_t d = (uint32_t)t->value->int32;
-    if (d != s_distance_m) { s_distance_m = d; gps_updated = true; }
+    if (d != s_distance_m) { s_distance_m = d; gps_updated = true; prv_check_split(); }
   }
 
   t = dict_find(iter, MESSAGE_KEY_GPS_SPEED);
@@ -456,6 +469,9 @@ static void action_start(void) {
   s_speed_cms      = 0;
   s_hr_bpm         = 0;
   s_gps_fix        = false;
+  s_split_n        = 0;
+  s_split_el       = 0;
+  s_last_split     = 0;
   s_hr_tick_count  = 0;
   s_last_sent_hr   = -1;
 
@@ -1050,6 +1066,41 @@ static void prv_field_text(int f, CellText *c) {
       c->label = "CLOCK";
       time_t now = time(NULL);
       strftime(c->val, n, clock_is_24h_style() ? "%H:%M" : "%I:%M", localtime(&now));
+      break;
+    }
+    case F_LAST_KM: {
+      // The time of the last full km: steadier than the pace of the moment.
+      c->label = s_imperial ? "LAST MI" : "LAST KM";
+      if (s_last_split) snprintf(c->val, n, "%lu:%02lu", (unsigned long)(s_last_split / 60), (unsigned long)(s_last_split % 60));
+      else snprintf(c->val, n, "--:--");
+      break;
+    }
+    case F_AVG_PACE:
+      c->label = "AVG"; c->unit = prv_num_pace(c->val, n, el ? s_distance_m * 100 / el : 0); break;
+    case F_ZONE: {
+      c->label = "ZONE";
+      static char zunit[12];
+      if (s_hr_bpm > 0) {
+        int pct = s_hr_bpm * 100 / (s_max_hr ? s_max_hr : 190);
+        int z = pct < 50 ? 0 : pct >= 90 ? 5 : (pct - 50) / 10 + 1;
+        snprintf(c->val, n, "%d", z);
+        snprintf(zunit, sizeof(zunit), "%d bpm", s_hr_bpm);
+        c->unit = zunit;
+      } else snprintf(c->val, n, "--");
+      break;
+    }
+    case F_COACH: {
+      // Ahead of or behind the target pace, in time: + is behind, - is ahead.
+      uint32_t unit_m = s_imperial ? 1609 : 1000;
+      if (!s_target_pace) { c->label = "COACH"; c->unit = "no pace"; snprintf(c->val, n, "--"); break; }
+      if (s_distance_m < 100) { c->label = "COACH"; snprintf(c->val, n, "%u:%02u", s_target_pace / 60, s_target_pace % 60); c->unit = s_imperial ? "/mi" : "/km"; break; }
+      int32_t want = (int32_t)((uint64_t)s_distance_m * s_target_pace / unit_m);
+      int32_t diff = (int32_t)el - want;
+      uint32_t a = diff < 0 ? -diff : diff;
+      c->label = diff > 0 ? "BEHIND" : "AHEAD";
+      if (a >= 60) snprintf(c->val, n, "%lu:%02lu", (unsigned long)(a / 60), (unsigned long)(a % 60));
+      else snprintf(c->val, n, "%lu", (unsigned long)a);
+      c->unit = a >= 60 ? "" : "s";
       break;
     }
     case F_HR:
@@ -1745,6 +1796,14 @@ static bool prv_screens_from_bytes(const uint8_t *d, int len) {
     for (int i = 0; i < CELLS; i++) s_pages[p].f[i] = q[1 + i];
   }
   if (s_page >= s_page_n) s_page = 0;
+  // Extras after the pages (newer phone app): max. heart rate, target pace (2 bytes, little
+  // endian, s per km), flags bit 2 = splits. An older phone sends none: keep the defaults.
+  int x = 3 + n * (1 + CELLS);
+  if (len >= x + 3) {
+    if (d[x] >= 120) s_max_hr = d[x];
+    s_target_pace = d[x + 1] | (d[x + 2] << 8);
+    s_splits = (d[1] & 4) != 0;
+  }
   return true;
 }
 
@@ -1884,7 +1943,8 @@ static void prv_banner_update(Layer *layer, GContext *ctx) {
   graphics_context_set_stroke_width(ctx, 3);
   graphics_draw_line(ctx, GPoint(0, 1), GPoint(b.size.w, 1));
   graphics_draw_line(ctx, GPoint(0, b.size.h - 2), GPoint(b.size.w, b.size.h - 2));
-  const char *what = s_banner_alert == STOP_NEAR    ? "STOP IN 500 M" :
+  const char *what = s_banner_alert == BANNER_SPLIT ? s_banner_title :
+                     s_banner_alert == STOP_NEAR    ? "STOP IN 500 M" :
                      s_banner_alert == STOP_ARRIVED ? "ARRIVED" :
                      s_banner_alert == STOP_PAUSED  ? "PAUSED AT STOP" : "RIDING ON";
   graphics_context_set_text_color(ctx, GColorBlack);
@@ -1892,6 +1952,27 @@ static void prv_banner_update(Layer *layer, GContext *ctx) {
                      GTextOverflowModeFill, GTextAlignmentLeft, NULL);
   graphics_draw_text(ctx, s_banner_name, fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD), GRect(8, 24, b.size.w - 16, 62),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+}
+
+// Every full km (mile): two short buzzes and the time it took, in the lime band.
+static void prv_check_split(void) {
+  if (s_state != STATE_ACTIVE && s_state != STATE_PAUSED) return;
+  uint32_t unit_m = s_imperial ? 1609 : 1000;
+  int done = (int)(s_distance_m / unit_m);
+  uint32_t el = get_elapsed();
+  if (s_split_n < 0) { s_split_n = done; s_split_el = el; return; }   // reopened mid-ride: no burst
+  if (done <= s_split_n) return;
+  s_last_split = (el - s_split_el) / (uint32_t)(done - s_split_n);
+  s_split_n = done; s_split_el = el;
+  if (!s_splits) return;
+  static const uint32_t seg[] = { 120, 100, 120 };
+  vibes_enqueue_custom_pattern((VibePattern){ .durations = seg, .num_segments = 3 });
+  snprintf(s_banner_title, sizeof(s_banner_title), "%s %d", s_imperial ? "MILE" : "KM", done);
+  snprintf(s_banner_name, sizeof(s_banner_name), "%lu:%02lu", (unsigned long)(s_last_split / 60), (unsigned long)(s_last_split % 60));
+  s_banner_alert = BANNER_SPLIT;
+  if (s_banner_timer) app_timer_cancel(s_banner_timer);
+  s_banner_timer = app_timer_register(5000, prv_banner_done, NULL);
+  if (s_banner_layer) { layer_set_hidden(s_banner_layer, false); layer_mark_dirty(s_banner_layer); }
 }
 
 static void prv_stop_apply(DictionaryIterator *iter) {
@@ -2036,7 +2117,7 @@ static void prv_sel_busy_update(Layer *layer, GContext *ctx) {
  *  applied at once to every screen, kept on the watch and told to the phone. */
 static void prv_toggle_light(void) {
   s_light = !s_light;
-  uint8_t buf[3 + MAX_PAGES * (1 + CELLS)];
+  uint8_t buf[3 + MAX_PAGES * (1 + CELLS) + 3];   // + extras: max. heart rate, target pace
   int len = persist_get_size(PERSIST_KEY_SCREENS);
   if (len > 0 && len <= (int)sizeof(buf)) {
     persist_read_data(PERSIST_KEY_SCREENS, buf, len);
@@ -2096,7 +2177,7 @@ static void prv_init(void) {
   s_num_fonts[0] = fonts_get_system_font(FONT_KEY_ROBOTO_BOLD_SUBSET_49);
   for (int i = 1; i < NUM_FONTS; i++) s_num_fonts[i] = fonts_load_custom_font(resource_get_handle(NUM_FONT_RES[i - 1]));
   {
-    uint8_t buf[3 + MAX_PAGES * (1 + CELLS)];
+    uint8_t buf[3 + MAX_PAGES * (1 + CELLS) + 3];   // + extras: max. heart rate, target pace
     int len = persist_get_size(PERSIST_KEY_SCREENS);
     if (len > 0 && len <= (int)sizeof(buf)) {
       persist_read_data(PERSIST_KEY_SCREENS, buf, len);

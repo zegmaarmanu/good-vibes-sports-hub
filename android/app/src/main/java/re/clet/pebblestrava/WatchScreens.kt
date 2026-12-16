@@ -8,7 +8,12 @@ import org.json.JSONObject
  * with a field per box (what it shows). Stored as JSON in the preferences and sent to
  * the watch as bytes (SCREENS). The ids must match the enums in pebble-strava.c.
  */
-data class WatchScreens(val light: Boolean, val pages: List<Page>, val nodes: Boolean = false) {
+data class WatchScreens(
+    val light: Boolean, val pages: List<Page>, val nodes: Boolean = false,
+    val splits: Boolean = true,      // buzz and show the time at every km
+    val pace: Int = 0,               // target pace for the coach, seconds per km; 0 = none
+    val maxHr: Int = 190,            // from the site (not stored here): the heart-rate zones
+) {
 
     data class Page(val layout: Int, val fields: List<Int>)
 
@@ -38,7 +43,14 @@ data class WatchScreens(val light: Boolean, val pages: List<Page>, val nodes: Bo
             Field(11, "Routekaart", needsRoute = true),
             Field(12, "Volgend knooppunt", needsRoute = true),
             Field(13, "Volgende stop", needsRoute = true),
+            Field(14, "Tempo laatste km"),
+            Field(15, "Gem. tempo (min/km)"),
+            Field(16, "Hartslagzone"),
+            Field(17, "Tempocoach (voor/achter)"),
         )
+        const val PACE_MIN = 180
+        const val PACE_MAX = 720
+        const val PACE_DEFAULT = 360
 
         private fun b(x: Int, y: Int, w: Int, h: Int) = intArrayOf(x, y, w, h)
 
@@ -70,26 +82,37 @@ data class WatchScreens(val light: Boolean, val pages: List<Page>, val nodes: Bo
                 Page(layout(p.getInt("layout")).id,
                     (0 until CELLS).map { k -> if (k < f.length()) field(f.getInt(k)).id else 0 })
             }
-            if (pages.isEmpty()) DEFAULT else WatchScreens(o.optBoolean("light", false), pages, o.optBoolean("nodes", false))
+            val pace = o.optInt("pace", 0).let { if (it in PACE_MIN..PACE_MAX) it else 0 }
+            if (pages.isEmpty()) DEFAULT else WatchScreens(o.optBoolean("light", false), pages, o.optBoolean("nodes", false),
+                o.optBoolean("splits", true), pace)
         } catch (_: Exception) { DEFAULT }
     }
 
     fun toJson(): String = JSONObject().apply {
         put("light", light)
         put("nodes", nodes)
+        put("splits", splits)
+        put("pace", pace)
         put("pages", JSONArray().apply {
             pages.forEach { p -> put(JSONObject().apply { put("layout", p.layout); put("f", JSONArray(p.fields)) }) }
         })
     }.toString()
 
-    /** [version 1, flags (bit 0 = light, bit 1 = ride on junctions), n, (layout, f0..f3) x n] */
+    /**
+     * [version 1, flags (bit 0 = light, bit 1 = ride on junctions, bit 2 = km splits), n,
+     *  (layout, f0..f3) x n, max. heart rate, target pace low, high]. A watch app from before
+     *  the extras reads only the pages and ignores the rest.
+     */
     fun toBytes(): ByteArray {
         val out = ArrayList<Byte>()
-        out.add(1); out.add(((if (light) 1 else 0) or (if (nodes) 2 else 0)).toByte()); out.add(pages.size.toByte())
+        val flags = (if (light) 1 else 0) or (if (nodes) 2 else 0) or (if (splits) 4 else 0)
+        out.add(1); out.add(flags.toByte()); out.add(pages.size.toByte())
         for (p in pages) {
             out.add(p.layout.toByte())
             for (k in 0 until CELLS) out.add((p.fields.getOrElse(k) { 0 }).toByte())
         }
+        out.add(maxHr.coerceIn(120, 230).toByte())
+        out.add((pace and 0xff).toByte()); out.add((pace shr 8).toByte())
         return out.toByteArray()
     }
 

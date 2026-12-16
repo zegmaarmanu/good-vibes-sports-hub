@@ -70,9 +70,21 @@ class ServerClient(private val context: Context) {
 
     /** True when the server answers and accepts our token. */
     fun ping(): Boolean = try {
-        isPaired && request("GET", "/api/ping").first == 200
+        if (!isPaired) false else {
+            val (code, text) = request("GET", "/api/ping")
+            if (code == 200) keepMaxHr(text)
+            code == 200
+        }
     } catch (e: Exception) {
         false
+    }
+
+    /** The max. heart rate set on the site, for the zones on the watch; sent on when it changed. */
+    private fun keepMaxHr(text: String) {
+        val hr = try { org.json.JSONObject(text).optInt("maxHr", 0) } catch (_: Exception) { 0 }
+        if (hr !in 120..230 || prefs().getInt(Constants.PREF_MAX_HR, 190) == hr) return
+        prefs().edit().putInt(Constants.PREF_MAX_HR, hr).apply()
+        WatchScreensActivity.send(context)
     }
 
     /**
