@@ -74,7 +74,7 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   assert.equal(al.status, 302); assert.equal(al.headers.get('location'), '/routes');
   cookie = `${al.headers.get('set-cookie').split(';')[0]}; gvs_app=1`;
   const inApp = await (await req('/routes')).text();
-  assert.match(inApp, /class="inapp"/); assert.doesNotMatch(inApp, /<nav class="top">/);
+  assert.match(inApp, /<body class="inapp\b/); assert.doesNotMatch(inApp, /<nav class="top">/);
   cookie = '';
   assert.equal((await req('/app-login', { headers: { authorization: 'Bearer nope' } })).headers.get('location'), '/login');
   cookie = saved0;
