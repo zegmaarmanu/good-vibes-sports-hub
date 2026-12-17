@@ -16,7 +16,8 @@ sport.zegmaarmanu.be:
     uv run --with fitdecode web/scripts/import-garmin.py --zip "Garmin export.zip" \\
         --url https://sport.zegmaarmanu.be --token-file ~/claude-code/.secrets/sports-hub/nodes-token.txt
 
---only days|activities limits it to one part; without --url nothing is sent (a dry run that
+--only days|activities limits it to one part; --only minutes sends the steps and heart rate per
+minute (DI-Connect-Uploaded-Files, the monitoring files), which a plain run leaves out; without --url nothing is sent (a dry run that
 counts). Sending again changes nothing: days are replaced, activities have a fixed id.
 The export holds personal data: keep it out of the repo.
 """
@@ -242,12 +243,102 @@ def send_activities(args, z):
         f'without GPS: {nogps}, no FIT file found: {missing}')
 
 
+# === Minutes: steps and heart rate through the day ===
+
+FIT_EPOCH = 631065600   # 1989-12-31, where FIT time starts
+
+
+def monitoring(data, hr, counts):
+    """Reads one monitoring file: heart rate into hr {minute: [bpm]}, step counters into counts."""
+    import fitdecode
+    last = None   # last full timestamp, FIT seconds
+    with fitdecode.FitReader(io.BytesIO(data), check_crc=fitdecode.CrcCheck.DISABLED,
+                             error_handling=fitdecode.ErrorHandling.IGNORE) as fit:
+        for frame in fit:
+            if not isinstance(frame, fitdecode.FitDataMessage):
+                continue
+            if frame.name == 'file_id':
+                if frame.get_value('type', fallback=None) != 'monitoring_b':
+                    return False
+                continue
+            if frame.name != 'monitoring':
+                continue
+            t = frame.get_value('timestamp', fallback=None)
+            if t is not None:
+                last = int(t.timestamp()) - FIT_EPOCH
+            else:
+                t16 = frame.get_value('timestamp_16', fallback=None)
+                if t16 is None or last is None:
+                    continue
+                last += (t16 - (last & 0xFFFF)) & 0xFFFF
+            unix = last + FIT_EPOCH
+            b = frame.get_value('heart_rate', fallback=None)
+            if b and 25 <= b < 230:
+                hr.setdefault(unix // 60 * 60, []).append(b)
+            steps = frame.get_value('steps', fallback=None)
+            kind = frame.get_value('activity_type', fallback=None)
+            if steps is not None and kind is not None:
+                counts.add((unix, str(kind), int(steps)))
+    return True
+
+
+def minute_steps(counts):
+    """Garmin counts steps per kind of movement, from local midnight on: per minute, the increase,
+    spread over the minutes since the previous count."""
+    import zoneinfo
+    tz = zoneinfo.ZoneInfo('Europe/Brussels')
+    out = collections.Counter()
+    prev = {}
+    for unix, kind, cum in sorted(counts):
+        day = datetime.datetime.fromtimestamp(unix, tz).date()
+        key = (day, kind)
+        p_t, p_cum = prev.get(key, (None, 0))
+        if p_t is None:
+            midnight = int(datetime.datetime.combine(day, datetime.time(), tz).timestamp())
+            p_t = max(midnight, unix - 3600)   # a day's first count: spread over at most the hour before
+        delta = cum - p_cum if cum >= p_cum else cum
+        prev[key] = (unix, cum)
+        if delta <= 0:
+            continue
+        first, lastm = p_t // 60 * 60 + 60, unix // 60 * 60
+        mins = list(range(first, lastm + 1, 60)) or [lastm]
+        share, rest = divmod(delta, len(mins))
+        for i, m in enumerate(mins):
+            out[m] += share + (1 if i < rest else 0)
+    return out
+
+
+def send_minutes(args, z):
+    hr, counts, files = {}, set(), 0
+    for inner in members(z, r'DI-Connect-Uploaded-Files/.*\.zip$'):
+        with zipfile.ZipFile(io.BytesIO(z.read(inner))) as fz:
+            for n in fz.namelist():
+                if not n.lower().endswith('.fit'):
+                    continue
+                try:
+                    files += monitoring(fz.read(n), hr, counts)
+                except Exception as e:
+                    log(f'  {n}: {e}')
+                if files and files % 2000 == 0:
+                    log(f'  {files} monitoring files read')
+    steps = minute_steps(counts)
+    minutes = sorted(set(hr) | set(steps))
+    rows = [[m, min(steps.get(m, 0), 255), round(sum(hr[m]) / len(hr[m])) if m in hr else 0, 0, None] for m in minutes]
+    if rows:
+        first = datetime.datetime.fromtimestamp(rows[0][0], datetime.timezone.utc).date()
+        last = datetime.datetime.fromtimestamp(rows[-1][0], datetime.timezone.utc).date()
+        log(f'monitoring files: {files}; minutes: {len(rows)} ({first} to {last}), with heart rate: {len(hr)}, '
+            f'steps in them: {sum(r[1] for r in rows)}')
+    for i in range(0, len(rows), 40000):
+        post(args, '/health', {'source': 'garmin', 'minutes': rows[i:i + 40000]})
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--zip', required=True)
     p.add_argument('--url')
     p.add_argument('--token-file')
-    p.add_argument('--only', choices=['days', 'activities'])
+    p.add_argument('--only', choices=['days', 'activities', 'minutes'])
     args = p.parse_args()
     args.token = open(args.token_file).read().strip() if args.token_file else ''
     if args.url and not args.token:
@@ -257,6 +348,8 @@ def main():
             send_days(args, z)
         if args.only in (None, 'activities'):
             send_activities(args, z)
+        if args.only == 'minutes':   # heavy (thousands of files, millions of minutes): only when asked
+            send_minutes(args, z)
 
 
 if __name__ == '__main__':

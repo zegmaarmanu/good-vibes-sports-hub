@@ -9,6 +9,8 @@ export const SESSION_KINDS = ['sleep', 'deep_sleep', 'walk', 'run', 'workout'];
 const int = (v, lo, hi) => { if (v == null || v === '') return null; const n = Math.round(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
 const DAY_KEYS = ['steps', 'active_s', 'distance_m', 'sleep_s', 'deep_sleep_s', 'active_kcal', 'resting_kcal', 'rest_hr'];
 export const HEALTH_SOURCES = ['pebble', 'garmin', 'googlefit'];
+// Which source counts when several have the same day: the watch, then Garmin, then Google Fit.
+const priority = () => sql`CASE source WHEN 'pebble' THEN 0 WHEN 'garmin' THEN 1 ELSE 2 END`;
 
 /** Cleans what the phone sends; anything odd is dropped, not stored. */
 export function cleanHealth(b, now = Date.now()) {
@@ -83,21 +85,27 @@ async function sleepOf(day) {
 /** Everything for one day: totals, sleep, heart rate per minute and steps per hour. */
 export async function healthDay(day) {
   const [d] = await sql`SELECT * FROM health_day_best WHERE day = ${day}`;
+  // Minutes of one source only (watch, then Garmin, then Google Fit), or steps would count twice.
+  const [ms] = await sql`
+    SELECT source FROM health_minutes
+    WHERE t >= ${day}::date::timestamp AT TIME ZONE ${TZ} AND t < (${day}::date + 1)::timestamp AT TIME ZONE ${TZ}
+    GROUP BY source ORDER BY ${priority()}, count(*) DESC LIMIT 1`;
+  const src = ms?.source ?? 'pebble';
   const [m] = await sql`
     SELECT coalesce(sum(steps), 0)::int AS steps, count(hr)::int AS hr_n,
            percentile_disc(0.05) WITHIN GROUP (ORDER BY hr) AS rest_hr, max(hr) AS max_hr, round(avg(hr))::int AS avg_hr
     FROM health_minutes
-    WHERE t >= ${day}::date AT TIME ZONE ${TZ} AND t < (${day}::date + 1) AT TIME ZONE ${TZ}`;
+    WHERE source = ${src} AND t >= ${day}::date::timestamp AT TIME ZONE ${TZ} AND t < (${day}::date + 1)::timestamp AT TIME ZONE ${TZ}`;
   const hr = await sql`
     SELECT (floor(extract(epoch FROM (t AT TIME ZONE ${TZ}) - ${day}::date::timestamp) / 300) * 300)::int AS t, round(avg(hr))::int AS hr
     FROM health_minutes
-    WHERE hr IS NOT NULL AND t >= ${day}::date AT TIME ZONE ${TZ} AND t < (${day}::date + 1) AT TIME ZONE ${TZ}
+    WHERE source = ${src} AND hr IS NOT NULL AND t >= ${day}::date::timestamp AT TIME ZONE ${TZ} AND t < (${day}::date + 1)::timestamp AT TIME ZONE ${TZ}
     GROUP BY 1 ORDER BY 1`;   // averaged per 5 minutes: a calm line for a whole day
   const hours = await sql`
     SELECT h::int AS hour, coalesce(sum(steps), 0)::int AS steps
     FROM generate_series(0, 23) AS h
-    LEFT JOIN health_minutes ON extract(hour FROM t AT TIME ZONE ${TZ}) = h
-      AND t >= ${day}::date AT TIME ZONE ${TZ} AND t < (${day}::date + 1) AT TIME ZONE ${TZ}
+    LEFT JOIN health_minutes ON source = ${src} AND extract(hour FROM t AT TIME ZONE ${TZ}) = h
+      AND t >= ${day}::date::timestamp AT TIME ZONE ${TZ} AND t < (${day}::date + 1)::timestamp AT TIME ZONE ${TZ}
     GROUP BY h ORDER BY h`;
   const sleep = await sleepOf(day);
   return {
@@ -106,7 +114,8 @@ export async function healthDay(day) {
     sleep: (d && d.source !== 'pebble' && d.sleep_s) || sleep.sleep || d?.sleep_s || 0,
     deep: (d && d.source !== 'pebble' && d.deep_sleep_s) || sleep.deep || d?.deep_sleep_s || 0,
     sleepFrom: sleep.from_t, sleepTo: sleep.to_t,
-    restHr: m.rest_hr ?? d?.rest_hr ?? null, avgHr: m.avg_hr, maxHr: m.max_hr,
+    // The device's own resting heart rate (Garmin) before one worked out from the minutes.
+    restHr: d?.rest_hr ?? m.rest_hr ?? null, avgHr: m.avg_hr, maxHr: m.max_hr,
     hr: hr.map((r) => [Number(r.t), r.hr]), hours,   // hr: [seconds since local midnight, bpm]
   };
 }
@@ -118,10 +127,12 @@ export async function healthTrend(n = 30, end = null) {
       SELECT d::date AS day FROM generate_series(coalesce(${end}::date, (now() AT TIME ZONE ${TZ})::date) - ${n - 1}::int,
                                                  coalesce(${end}::date, (now() AT TIME ZONE ${TZ})::date), interval '1 day') AS d
     ), mins AS (
-      SELECT (t AT TIME ZONE ${TZ})::date AS day, sum(steps)::int AS steps,
-             percentile_disc(0.05) WITHIN GROUP (ORDER BY hr) AS rest_hr
-      FROM health_minutes
-      WHERE t >= (SELECT min(day) FROM days) - 1 AND t < (SELECT max(day) FROM days) + 2 GROUP BY 1
+      SELECT DISTINCT ON (day) day, steps, rest_hr FROM (
+        SELECT (t AT TIME ZONE ${TZ})::date AS day, source, sum(steps)::int AS steps,
+               percentile_disc(0.05) WITHIN GROUP (ORDER BY hr) AS rest_hr
+        FROM health_minutes
+        WHERE t >= (SELECT min(day) FROM days) - 1 AND t < (SELECT max(day) FROM days) + 2 GROUP BY 1, 2) x
+      ORDER BY day, ${priority()}
     ), nights AS (
       SELECT ((started_at AT TIME ZONE ${TZ}) + interval '6 hours')::date AS day, sum(duration_s)::int AS sleep
       FROM health_sessions
@@ -130,7 +141,7 @@ export async function healthTrend(n = 30, end = null) {
     SELECT to_char(days.day, 'YYYY-MM-DD') AS day,
            coalesce(hd.steps, mins.steps, 0) AS steps,
            CASE WHEN hd.source <> 'pebble' AND hd.sleep_s > 0 THEN hd.sleep_s ELSE coalesce(nights.sleep, hd.sleep_s, 0) END AS sleep,
-           coalesce(mins.rest_hr, hd.rest_hr) AS rest_hr
+           coalesce(hd.rest_hr, mins.rest_hr) AS rest_hr
     FROM days
     LEFT JOIN health_day_best hd ON hd.day = days.day
     LEFT JOIN mins ON mins.day = days.day
@@ -156,6 +167,6 @@ export async function healthFirstDay() {
 
 /** When the newest minute arrived, for "laatst opgehaald". */
 export async function healthLast() {
-  const [r] = await sql`SELECT max(t) AS t FROM health_minutes`;
+  const [r] = await sql`SELECT max(t) AS t FROM health_minutes WHERE source = 'pebble'`;
   return r.t;
 }

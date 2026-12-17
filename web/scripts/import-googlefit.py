@@ -9,13 +9,17 @@ sport.zegmaarmanu.be with source 'googlefit':
 - sleep:      the measured nights (Fit/Alle gegevens/derived_com.google.sleep.segment_*merged.json,
               from a Mi Band): sleep and deep sleep in health_days, each night also as a sleep
               session (health_sessions) for its from-to times.
+- minutes:    steps and heart rate per minute (Fit/Alle gegevens/derived_com.google.step_count.delta_
+              *merge_step_deltas.json and *merge_heart_rate_bpm.json, Google's own merge of the
+              phone, an older Pebble, Mi Band and Polar): table health_minutes. Only with
+              --only minutes.
 - activities: only the ones with a GPS track (Fit/Activiteiten/*.tcx): rides, runs and walks of at
               least 1 km (walks 60 GPS points, rides and runs 15) and not impossibly fast. The site skips one that another source (Garmin, the phone) already has.
 
     python3 web/scripts/import-googlefit.py --zip "Google Fit export.zip" \\
         --url https://sport.zegmaarmanu.be --token-file ~/claude-code/.secrets/sports-hub/nodes-token.txt
 
---only days|activities limits it to one part; without --url nothing is sent (a dry run that
+--only days|activities|minutes limits it to one part (a plain run leaves the minutes out); without --url nothing is sent (a dry run that
 counts). Sending again changes nothing. The export holds personal data: keep it out of the repo.
 Where a day is also in Garmin or from the watch, the site shows that one (health_day_best).
 """
@@ -193,12 +197,46 @@ def send_activities(args, z):
     log('activities:', dict(count))
 
 
+def merged(z, kind):
+    name = next(n for n in z.namelist() if '/derived_com.google.' + kind in n and n.endswith(
+        'merge_step_deltas.json' if kind.startswith('step') else 'gms_merge_heart_rate_bpm.json'))
+    return json.load(z.open(name))['Data Points']
+
+
+def send_minutes(args, z):
+    steps = collections.Counter()
+    for p in merged(z, 'step_count.delta'):
+        n = p['fitValue'][0]['value'].get('intVal', 0)
+        t0, t1 = int(p['startTimeNanos']) // 10**9, int(p['endTimeNanos']) // 10**9
+        if n <= 0 or t0 < 1262304000:   # nothing, or a clock that was not set (year 2000)
+            continue
+        if t1 - t0 > 6 * 3600:   # a phone that reports a whole morning at once: no shape to keep
+            continue
+        mins = list(range(t0 // 60 * 60, max(t0, t1 - 1) // 60 * 60 + 60, 60))
+        share, rest = divmod(n, len(mins))
+        for i, m in enumerate(mins):
+            steps[m] += share + (1 if i < rest else 0)
+    hr = {}
+    for p in merged(z, 'heart_rate.bpm'):
+        b = p['fitValue'][0]['value'].get('fpVal', 0)
+        if 25 <= b < 230:
+            hr.setdefault(int(p['startTimeNanos']) // 10**9 // 60 * 60, []).append(b)
+    rows = [[m, min(steps.get(m, 0), 255), round(sum(hr[m]) / len(hr[m])) if m in hr else 0, 0, None]
+            for m in sorted(set(steps) | set(hr))]
+    if rows:
+        d = lambda t: datetime.datetime.fromtimestamp(t, datetime.timezone.utc).date()
+        log(f'minutes: {len(rows)} ({d(rows[0][0])} to {d(rows[-1][0])}), with heart rate: {len(hr)}, '
+            f'steps in them: {sum(r[1] for r in rows)}')
+    for i in range(0, len(rows), 40000):
+        post(args, '/health', {'source': 'googlefit', 'minutes': rows[i:i + 40000]})
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--zip', required=True)
     p.add_argument('--url')
     p.add_argument('--token-file')
-    p.add_argument('--only', choices=['days', 'activities'])
+    p.add_argument('--only', choices=['days', 'activities', 'minutes'])
     args = p.parse_args()
     args.token = open(args.token_file).read().strip() if args.token_file else ''
     if args.url and not args.token:
@@ -208,6 +246,8 @@ def main():
             send_days(args, z)
         if args.only in (None, 'activities'):
             send_activities(args, z)
+        if args.only == 'minutes':
+            send_minutes(args, z)
 
 
 if __name__ == '__main__':

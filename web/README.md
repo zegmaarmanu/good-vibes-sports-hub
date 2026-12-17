@@ -52,6 +52,8 @@ python3 web/scripts/import-googlefit.py --zip "Google Fit export.zip" --url http
 
 `scripts/import-strava.py` doet het voor de Strava-export (bron `strava`): ritten, loopjes en wandelingen met hun spoor (`.fit.gz`, `.gpx`, `.tcx.gz`). Een naam die je in Strava zelf koos, gaat naar de activiteit; automatische namen ("Morning Ride") niet, dan geeft de site haar eigen Nederlandse naam.
 
+Stappen en hartslag per minuut: `--only minutes` bij `import-garmin.py` (de monitoring-bestanden, september 2019 – 2026, ±1,6 miljoen minuten, 4 à 5 minuten werk) en bij `import-googlefit.py` (Google's samengevoegde stappen 2015–2023 en hartslag 2016–2019, ±0,5 miljoen minuten). Een gewone run laat ze weg. Heeft een dag minuten uit meer bronnen, dan toont de dagpagina die van één bron (watch, dan Garmin, dan Google Fit); het dagtotaal aan stappen en de rusthartslag komen uit de dagcijfers van het toestel als die er zijn.
+
 Geen dubbels: de API slaat een geïmporteerde activiteit over als er al een is (uit eender welke bron, ook dezelfde export) die minstens 60% van de kortste overlapt en een gelijkaardige afstand heeft (±30%) of binnen 5 minuten start. Volgorde: Garmin, Google Fit, Strava (opnieuw Garmin sturen zet de Garmin-namen terug).
 
 ## Plekken op de kaart (cafés, koffie, eten)
