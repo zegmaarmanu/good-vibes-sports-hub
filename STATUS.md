@@ -119,7 +119,7 @@ Zie [ROADMAP.md](ROADMAP.md). Kort:
 
 ## Onzeker
 
-- Coolify-update van 2026-12-17 liep vast: Docker had geen vrije netwerk-adresruimte meer (33 netwerken, 29 ongebruikt). Met Manu's ja ongebruikte netwerken opgeruimd en Coolify 4.7.11 gestart. Kan terugkomen als netwerken weer oplopen; mogelijk `default-address-pools` ruimer zetten in `/etc/docker/daemon.json`. De deploy-API is nu POST.
+- Coolify-update van 2026-12-17 liep vast: Docker had geen vrije netwerk-adresruimte meer (33 netwerken, 29 ongebruikt). Met Manu's ja ongebruikte netwerken opgeruimd, Coolify 4.7.11 gestart, en `default-address-pools` in `/etc/docker/daemon.json` uitgebreid met 10.10.0.0/16 in /24-blokken (256 extra netwerken; backup `daemon.json.bak-2026-12-17`). Docker herstart, alle 52 containers terug. Het standaardnetwerk `docker0` zit nu op 172.16.0.1 in plaats van 172.17.0.1 (niets verwees naar het oude adres). De deploy-API is nu POST.
 
 - Of Core Devices `onAppClosed()` ook roept wanneer de watch de Bluetooth-verbinding verliest, en wat er dan met een lopende workout gebeurt.
 - Of het hervatten na een kill in de praktijk werkt: Android moet de service via START_STICKY herstarten, en dat kan op sommige toestellen uren duren. Tot dan is er een gat in de rit (de punten van vóór de kill zijn wel veilig).
