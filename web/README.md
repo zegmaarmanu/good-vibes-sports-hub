@@ -36,12 +36,18 @@ TEST_DATABASE_URL=postgres://gvs:gvs@127.0.0.1:55432/gvs npm test   # wist de da
 - `GET /api/routes`, `GET /api/routes/:id` → `{id, name, points: [[lat, lon, ele]]}`
 - `POST /api/pois` `{kind, pois: [[osmId, amenity, name, lat, lon, hours, brand, cuisine, cycling, food]]}` — vervangt alle plekken van één laag (`cafe`, `coffee`, `food`); gestuurd door `scripts/import-pois.py`.
 
-## Geschiedenis uit Garmin
+## Geschiedenis uit Garmin en Google Fit
 
 `scripts/import-garmin.py` leest de zip van Garmin Connect ("Exporteer je gegevens") en stuurt dagtotalen, slaap en activiteiten (GPS-spoor en hartslag uit de FIT-bestanden) naar de API, met bron `garmin`. Opnieuw sturen verandert niets. De export bevat persoonlijke gegevens: hou hem buiten de repo (staat in `~/claude-code/sports-hub-import/garmin/`).
 
 ```
 uv run --with fitdecode web/scripts/import-garmin.py --zip "Garmin export.zip" --url https://sport.zegmaarmanu.be --token-file <token>
+```
+
+`scripts/import-googlefit.py` doet hetzelfde voor de Google Fit-export (Takeout, Nederlandse mapnamen), met bron `googlefit`: dagtotalen, gemeten nachten, en alleen activiteiten met een echt GPS-spoor (geen losse punten, geen autoritten). Per dag toont de site één bron: eerst de watch, dan Garmin, dan Google Fit.
+
+```
+python3 web/scripts/import-googlefit.py --zip "Google Fit export.zip" --url https://sport.zegmaarmanu.be --token-file <token>
 ```
 
 ## Plekken op de kaart (cafés, koffie, eten)

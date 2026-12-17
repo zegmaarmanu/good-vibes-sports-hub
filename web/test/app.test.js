@@ -128,6 +128,12 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   assert.match(gp, /12\.345/); assert.match(gp, /7u30/); assert.match(gp, />52</); assert.match(gp, /2021/); assert.match(gp, /Gegevens vanaf 4 mei 2021/);
   const gdup = await (await req('/api/activities', { method: 'POST', headers: auth, body: JSON.stringify({ clientId: 'garmin-1', source: 'garmin', sport: 'cycling', points: points.map((p) => [p[0] + 30000, p[1], p[2], p[3]]), hr: [] }) })).json();
   assert.equal(gdup.skipped, true); assert.equal(gdup.id, id);
+  // Google Fit: a day Garmin also has shows Garmin's; a ride starting minutes off but overlapping is the same ride.
+  await req('/api/health', { method: 'POST', headers: auth, body: JSON.stringify({ source: 'googlefit', days: [{ day: '2021-05-04', steps: 999 }, { day: '2016-03-01', steps: 4321 }] }) });
+  assert.match(await (await req('/gezondheid?dag=2021-05-04')).text(), /12\.345/);
+  assert.match(await (await req('/gezondheid?dag=2016-03-01')).text(), /4\.321/);
+  const gf = await (await req('/api/activities', { method: 'POST', headers: auth, body: JSON.stringify({ clientId: 'googlefit-1', source: 'googlefit', sport: 'cycling', points: Array.from({ length: 43 }, (_, i) => [t0 - 300000 + i * 10000, 51 + i * 20 / 111195, 4, 10]), hr: [] }) })).json();
+  assert.equal(gf.skipped, true);   // starts 5 minutes earlier and runs into the ride
   const gnew = await (await req('/api/activities', { method: 'POST', headers: auth, body: JSON.stringify({ clientId: 'garmin-2', source: 'garmin', sport: 'running', name: 'Ternat Lopen', ascentM: 42, points: points.map((p) => [p[0] - 86400000, p[1], p[2], p[3]]), hr: [] }) })).json();
   assert.deepEqual({ ...(await sql`SELECT source, ascent_m FROM activities WHERE id = ${gnew.id}`)[0] }, { source: 'garmin', ascent_m: 42 });
   await sql`DELETE FROM activities WHERE id = ${gnew.id}`;

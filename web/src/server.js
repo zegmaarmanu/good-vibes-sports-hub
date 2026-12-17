@@ -21,7 +21,7 @@ import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, Plan
 
 export const app = new Hono();
 const SPORT_KEYS = ['cycling', 'running', 'walking'];
-const IMPORT_SOURCES = ['garmin'];
+const IMPORT_SOURCES = ['garmin', 'googlefit'];
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://sport.zegmaarmanu.be').replace(/\/$/, '');
 
 app.use('*', secureHeaders({
@@ -96,7 +96,7 @@ api.get('/ping', async (c) => c.json({ ok: true, maxHr: await getSetting('maxHr'
 
 // Health data from the watch, collected by the phone. Body: { minutes: [[t, steps, hr, vmc, light]],
 // days: [{ day, steps, ... }], sessions: [{ kind, start, duration }], source? }; t and start in unix
-// seconds. source 'garmin' comes from scripts/import-garmin.py; without it the watch.
+// seconds. source 'garmin' or 'googlefit' comes from scripts/import-*.py; without it the watch.
 api.post('/health', async (c) => {
   const b = await c.req.json().catch(() => null);
   if (!b || (Array.isArray(b.minutes) && b.minutes.length > 50000)) return c.json({ error: 'invalid body' }, 400);
@@ -110,13 +110,18 @@ api.post('/activities', async (c) => {
   const points = b.points.filter(validPoint).map((p) => [Number(p[0]), Number(p[1]), Number(p[2]), Number(p[3]) || 0]);
   const hr = (Array.isArray(b.hr) ? b.hr : []).filter((h) => Array.isArray(h) && h.length >= 2 && Number.isFinite(+h[0]) && +h[1] > 0 && +h[1] < 260).map((h) => [Number(h[0]), Number(h[1])]);
   if (points.length < 2) return c.json({ error: 'too few points' }, 400);
-  // History from an export (scripts/import-garmin.py): skipped when another source already has
-  // an activity starting within two minutes, so a ride is never counted twice.
+  // History from an export (scripts/import-garmin.py, import-googlefit.py): skipped when another
+  // source already has an activity that overlaps it in time and starts within 15 minutes of it
+  // (two apps on one ride start their clocks a little apart), so a ride is never counted twice.
   const source = IMPORT_SOURCES.includes(b.source) ? b.source : 'phone';
   if (source !== 'phone') {
-    const t0 = new Date(Math.min(...points.map((p) => p[0])));
+    let lo = Infinity, hi = -Infinity;
+    for (const p of points) { if (p[0] < lo) lo = p[0]; if (p[0] > hi) hi = p[0]; }
+    const t0 = new Date(lo), t1 = new Date(hi);
     const [dup] = await sql`SELECT id FROM activities WHERE source <> ${source}
-      AND started_at BETWEEN ${t0}::timestamptz - interval '2 minutes' AND ${t0}::timestamptz + interval '2 minutes' LIMIT 1`;
+      AND started_at < ${t1} AND started_at + make_interval(secs => greatest(elapsed_s, duration_s)) > ${t0}
+      AND started_at BETWEEN ${t0}::timestamptz - interval '15 minutes' AND ${t0}::timestamptz + interval '15 minutes'
+      ORDER BY abs(extract(epoch FROM started_at - ${t0}::timestamptz)) LIMIT 1`;
     if (dup) return c.json({ id: String(dup.id), skipped: true });
   }
   const id = await saveActivity({

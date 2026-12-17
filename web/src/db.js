@@ -137,11 +137,13 @@ const MIGRATIONS = [
      PRIMARY KEY (kind, started_at, source)
    );
    CREATE INDEX health_sessions_start ON health_sessions (started_at);`,
-  // History from other sources (2026-12-17), first the Garmin export: Garmin gives a resting heart
-  // rate per day but no minutes. health_day_best: one row per day, the watch's own row first.
+  // History from other sources (2026-12-17): the Garmin and Google Fit exports. Garmin gives a
+  // resting heart rate per day but no minutes. health_day_best: one row per day, in this order:
+  // the watch (Pebble), Garmin, Google Fit.
   `ALTER TABLE health_days ADD COLUMN rest_hr smallint;
    CREATE VIEW health_day_best AS
-     SELECT DISTINCT ON (day) * FROM health_days ORDER BY day, (source = 'pebble') DESC, updated_at DESC;`,
+     SELECT DISTINCT ON (day) * FROM health_days
+     ORDER BY day, CASE source WHEN 'pebble' THEN 0 WHEN 'garmin' THEN 1 ELSE 2 END, updated_at DESC;`,
 ];
 
 export async function migrate() {

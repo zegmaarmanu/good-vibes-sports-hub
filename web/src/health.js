@@ -6,9 +6,9 @@ import { sql } from './db.js';
 
 const TZ = 'Europe/Brussels';
 export const SESSION_KINDS = ['sleep', 'deep_sleep', 'walk', 'run', 'workout'];
-const int = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
+const int = (v, lo, hi) => { if (v == null || v === '') return null; const n = Math.round(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
 const DAY_KEYS = ['steps', 'active_s', 'distance_m', 'sleep_s', 'deep_sleep_s', 'active_kcal', 'resting_kcal', 'rest_hr'];
-export const HEALTH_SOURCES = ['pebble', 'garmin'];
+export const HEALTH_SOURCES = ['pebble', 'garmin', 'googlefit'];
 
 /** Cleans what the phone sends; anything odd is dropped, not stored. */
 export function cleanHealth(b, now = Date.now()) {
@@ -66,8 +66,8 @@ export async function hasHealth() {
 }
 
 // Sleep of the night before `day`: sleep sessions that start between 18:00 the evening before
-// and 12:00 on the day; without sessions the day total. Garmin's sessions run from falling asleep to
-// waking up (awake moments included), so for a Garmin day the day total counts.
+// and 12:00 on the day; without sessions the day total. An export's sessions run from falling asleep
+// to waking up (awake moments included), so for a Garmin or Google Fit day the day total counts.
 async function sleepOf(day) {
   const [s] = await sql`
     SELECT coalesce(sum(duration_s) FILTER (WHERE kind = 'sleep'), 0)::int AS sleep,
@@ -103,8 +103,8 @@ export async function healthDay(day) {
   return {
     steps: d?.steps ?? m.steps, distance: d?.distance_m ?? null, active: d?.active_s ?? null,
     kcal: d ? (d.active_kcal ?? 0) + (d.resting_kcal ?? 0) : null,
-    sleep: (d?.source === 'garmin' && d.sleep_s) || sleep.sleep || d?.sleep_s || 0,
-    deep: (d?.source === 'garmin' && d.deep_sleep_s) || sleep.deep || d?.deep_sleep_s || 0,
+    sleep: (d && d.source !== 'pebble' && d.sleep_s) || sleep.sleep || d?.sleep_s || 0,
+    deep: (d && d.source !== 'pebble' && d.deep_sleep_s) || sleep.deep || d?.deep_sleep_s || 0,
     sleepFrom: sleep.from_t, sleepTo: sleep.to_t,
     restHr: m.rest_hr ?? d?.rest_hr ?? null, avgHr: m.avg_hr, maxHr: m.max_hr,
     hr: hr.map((r) => [Number(r.t), r.hr]), hours,   // hr: [seconds since local midnight, bpm]
@@ -129,7 +129,7 @@ export async function healthTrend(n = 30, end = null) {
     )
     SELECT to_char(days.day, 'YYYY-MM-DD') AS day,
            coalesce(hd.steps, mins.steps, 0) AS steps,
-           CASE WHEN hd.source = 'garmin' AND hd.sleep_s > 0 THEN hd.sleep_s ELSE coalesce(nights.sleep, hd.sleep_s, 0) END AS sleep,
+           CASE WHEN hd.source <> 'pebble' AND hd.sleep_s > 0 THEN hd.sleep_s ELSE coalesce(nights.sleep, hd.sleep_s, 0) END AS sleep,
            coalesce(mins.rest_hr, hd.rest_hr) AS rest_hr
     FROM days
     LEFT JOIN health_day_best hd ON hd.day = days.day
