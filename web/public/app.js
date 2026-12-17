@@ -61,6 +61,13 @@ document.querySelectorAll('form[data-autosave]').forEach(function (f) {
     });
   });
   f.querySelectorAll('select').forEach(function (s) { s.addEventListener('change', function () { f.requestSubmit(); }); });
+  // A date behind a title (Gezondheid): tapping the title opens the date picker, a choice goes there.
+  f.querySelectorAll('input[type=date]').forEach(function (d) {
+    d.addEventListener('change', function () { if (d.value) f.requestSubmit(); });
+    d.closest('label').addEventListener('click', function (e) {
+      if (e.target !== d && d.showPicker) { e.preventDefault(); try { d.showPicker(); } catch (_) { d.focus(); } }
+    });
+  });
 });
 
 // Tabs (views.js panes()): one panel at a time, so a page fits on one screen. Remembers the

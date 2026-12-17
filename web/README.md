@@ -31,8 +31,18 @@ TEST_DATABASE_URL=postgres://gvs:gvs@127.0.0.1:55432/gvs npm test   # wist de da
 
 - `GET /api/ping`
 - `POST /api/activities` `{clientId, sport, name, points: [[tMs, lat, lon, ele]], hr: [[tMs, bpm]], interrupted}` — dezelfde `clientId` opnieuw sturen overschrijft.
+  Met `source: 'garmin'` (en optioneel `ascentM`) komt ze uit een export; ze wordt overgeslagen als een andere bron al een activiteit heeft die binnen twee minuten start.
+- `POST /api/health` `{minutes, days, sessions, source}` — gezondheid van de watch (`source` weglaten) of uit een export (`garmin`).
 - `GET /api/routes`, `GET /api/routes/:id` → `{id, name, points: [[lat, lon, ele]]}`
 - `POST /api/pois` `{kind, pois: [[osmId, amenity, name, lat, lon, hours, brand, cuisine, cycling, food]]}` — vervangt alle plekken van één laag (`cafe`, `coffee`, `food`); gestuurd door `scripts/import-pois.py`.
+
+## Geschiedenis uit Garmin
+
+`scripts/import-garmin.py` leest de zip van Garmin Connect ("Exporteer je gegevens") en stuurt dagtotalen, slaap en activiteiten (GPS-spoor en hartslag uit de FIT-bestanden) naar de API, met bron `garmin`. Opnieuw sturen verandert niets. De export bevat persoonlijke gegevens: hou hem buiten de repo (staat in `~/claude-code/sports-hub-import/garmin/`).
+
+```
+uv run --with fitdecode web/scripts/import-garmin.py --zip "Garmin export.zip" --url https://sport.zegmaarmanu.be --token-file <token>
+```
 
 ## Plekken op de kaart (cafés, koffie, eten)
 

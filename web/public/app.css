@@ -591,7 +591,7 @@ dialog.savebox .routename input { font-size: 22px; max-width: calc(100% - 26px);
 
 /* Rides: choose several to merge or delete. "Selecteren" shows a check box per ride and a bar
    at the bottom (under the thumb) with what can be done with the chosen rides. */
-.rideselect .selhead { display: flex; justify-content: flex-end; margin: 0 0 10px; }
+.rideselect .selhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 10px; }
 .rideselect .pick { display: none; }
 .rideselect.selecting .pick { display: grid; place-items: center; flex: none; width: 44px; min-height: 64px; cursor: pointer; }
 .rideselect.selecting ul.list li { display: flex; align-items: center; gap: 4px; }
@@ -763,4 +763,10 @@ form.gpxdrop { margin: 12px var(--nb-s) 12px 0; }
 .todayline i { margin-left: auto; font-style: normal; font-weight: 800; font-size: 1.3rem; }
 .daynav { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 8px; margin-bottom: 8px; }
 .daynav h2 { margin: 0; text-align: center; text-transform: capitalize; }
+.pager { display: flex; align-items: center; gap: 10px; }
+.pager .button { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; font-size: 1.2rem; padding: 0 12px; }
+.pager .off { opacity: .35; box-shadow: none; }
+.dayjump label { position: relative; display: block; cursor: pointer; }
+.dayjump h2 { text-decoration: underline dotted; text-underline-offset: 5px; }
+.dayjump input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
 .daynav .button { min-height: 44px; display: flex; align-items: center; justify-content: center; font-size: 1.3rem; }

@@ -11,7 +11,7 @@ import * as V from './views.js';
 import { activityStats, ascentOf, hrPerPoint, hrZones, routeLength, routeKind, mergeRides } from './stats.js';
 import { parseActivityGpx, parseRouteGpx, activityToGpx, routeToGpx, safeFileName } from './gpx.js';
 import { lineChart, barChart } from './charts.js';
-import { cleanHealth, saveHealth, hasHealth, healthDay, healthTrend, healthWeeks, healthLast } from './health.js';
+import { cleanHealth, saveHealth, hasHealth, healthDay, healthTrend, healthWeeks, healthLast, healthFirstDay, HEALTH_SOURCES } from './health.js';
 import { localNodes, replaceNodes, routeNodes } from './nodes.js';
 import { POI_KINDS, PoiError, poisIn, replacePois } from './pois.js';
 import { cleanStops, insertStops, insertStopsOrdered, stopsAlong, sortAlong, itinerary, removeSpurs } from './stops.js';
@@ -21,6 +21,7 @@ import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, Plan
 
 export const app = new Hono();
 const SPORT_KEYS = ['cycling', 'running', 'walking'];
+const IMPORT_SOURCES = ['garmin'];
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://sport.zegmaarmanu.be').replace(/\/$/, '');
 
 app.use('*', secureHeaders({
@@ -94,11 +95,13 @@ api.use('*', async (c, next) => {
 api.get('/ping', async (c) => c.json({ ok: true, maxHr: await getSetting('maxHr', 190) }));
 
 // Health data from the watch, collected by the phone. Body: { minutes: [[t, steps, hr, vmc, light]],
-// days: [{ day, steps, ... }], sessions: [{ kind, start, duration }] }; t and start in unix seconds.
+// days: [{ day, steps, ... }], sessions: [{ kind, start, duration }], source? }; t and start in unix
+// seconds. source 'garmin' comes from scripts/import-garmin.py; without it the watch.
 api.post('/health', async (c) => {
   const b = await c.req.json().catch(() => null);
   if (!b || (Array.isArray(b.minutes) && b.minutes.length > 50000)) return c.json({ error: 'invalid body' }, 400);
-  return c.json({ ok: true, ...(await saveHealth(cleanHealth(b))) });
+  const source = HEALTH_SOURCES.includes(b.source) ? b.source : 'pebble';
+  return c.json({ ok: true, ...(await saveHealth(cleanHealth(b), source)) });
 });
 
 api.post('/activities', async (c) => {
@@ -107,12 +110,24 @@ api.post('/activities', async (c) => {
   const points = b.points.filter(validPoint).map((p) => [Number(p[0]), Number(p[1]), Number(p[2]), Number(p[3]) || 0]);
   const hr = (Array.isArray(b.hr) ? b.hr : []).filter((h) => Array.isArray(h) && h.length >= 2 && Number.isFinite(+h[0]) && +h[1] > 0 && +h[1] < 260).map((h) => [Number(h[0]), Number(h[1])]);
   if (points.length < 2) return c.json({ error: 'too few points' }, 400);
+  // History from an export (scripts/import-garmin.py): skipped when another source already has
+  // an activity starting within two minutes, so a ride is never counted twice.
+  const source = IMPORT_SOURCES.includes(b.source) ? b.source : 'phone';
+  if (source !== 'phone') {
+    const t0 = new Date(Math.min(...points.map((p) => p[0])));
+    const [dup] = await sql`SELECT id FROM activities WHERE source <> ${source}
+      AND started_at BETWEEN ${t0}::timestamptz - interval '2 minutes' AND ${t0}::timestamptz + interval '2 minutes' LIMIT 1`;
+    if (dup) return c.json({ id: String(dup.id), skipped: true });
+  }
   const id = await saveActivity({
     clientId: typeof b.clientId === 'string' ? b.clientId.slice(0, 100) : null,
     sport: SPORT_KEYS.includes(b.sport) ? b.sport : 'cycling',
     name: typeof b.name === 'string' ? b.name.slice(0, 120) : '',
-    points, hr, source: 'phone', interrupted: !!b.interrupted,
+    points, hr, source, interrupted: !!b.interrupted,
   });
+  // An export carries the device's own climbing figure (barometer): better than one from GPS heights.
+  const ascent = Number(b.ascentM);
+  if (source !== 'phone' && Number.isFinite(ascent) && ascent >= 0 && ascent < 20000) await sql`UPDATE activities SET ascent_m = ${ascent} WHERE id = ${id}`;
   return c.json({ id });
 });
 
@@ -278,10 +293,14 @@ web.all('/ritten/*', oldRides);
 
 web.get('/activiteiten', async (c) => {
   const sport = SPORT_KEYS.includes(c.req.query('sport')) ? c.req.query('sport') : null;
-  const list = sport
-    ? await sql`SELECT id, name, sport, started_at, distance_m, duration_s, avg_hr FROM activities WHERE sport = ${sport} ORDER BY started_at DESC LIMIT 500`
-    : await sql`SELECT id, name, sport, started_at, distance_m, duration_s, avg_hr FROM activities ORDER BY started_at DESC LIMIT 500`;
-  return c.html(V.activitiesPage({ list, sport, csrf: csrf(c) }));
+  // In pages: with years of history the list would otherwise run for dozens of screens.
+  const per = 10;
+  const [{ n }] = await sql`SELECT count(*)::int AS n FROM activities WHERE ${sport}::text IS NULL OR sport = ${sport}`;
+  const pages = Math.max(1, Math.ceil(n / per));
+  const page = Math.min(Math.max(Math.floor(Number(c.req.query('pagina')) || 1), 1), pages);
+  const list = await sql`SELECT id, name, sport, started_at, distance_m, duration_s, avg_hr FROM activities
+    WHERE ${sport}::text IS NULL OR sport = ${sport} ORDER BY started_at DESC LIMIT ${per} OFFSET ${(page - 1) * per}`;
+  return c.html(V.activitiesPage({ list, sport, page, pages, total: n, csrf: csrf(c) }));
 });
 
 web.post('/activiteiten/import', async (c) => {
@@ -711,16 +730,16 @@ web.get('/gezondheid', async (c) => {
     hr: lineChart({ title: 'Hartslag', unit: 'bpm', xs: d.hr.map((r) => r[0] / 3600), ys: d.hr.map((r) => r[1]), fmtX: hh, accent: true }),
     steps: barChart({ title: 'Stappen per uur', values: d.hours.map((h) => ({ label: String(h.hour), value: h.steps, title: `${h.hour}u: ${h.steps} stappen` })) }),
   };
-  const trend = await healthTrend(30);
+  const trend = await healthTrend(30, day);
   const lbl = (s) => s.slice(8, 10).replace(/^0/, '') + '/' + s.slice(5, 7).replace(/^0/, '');
   const month = {
     steps: barChart({ title: 'Stappen per dag', fmt: (v) => (v >= 1000 ? Math.round(v / 1000) + 'k' : v), values: trend.map((r) => ({ label: lbl(r.day), value: r.steps, title: `${V.dateShort(r.day)}: ${r.steps} stappen` })) }),
     sleep: barChart({ title: 'Slaap per nacht (uur)', fmt: (v) => (v / 3600).toFixed(1).replace('.', ','), values: trend.map((r) => ({ label: lbl(r.day), value: r.sleep, title: `nacht voor ${V.dateShort(r.day)}: ${V.duration(r.sleep)}` })) }),
     rest: lineChart({ title: 'Rusthartslag', unit: 'bpm', xs: trend.map((_, i) => i), ys: trend.map((r) => r.rest_hr), fmtX: (i) => lbl(trend[Math.round(i)]?.day || ''), accent: true }),
   };
-  const weeks = await healthWeeks();
-  const year = barChart({ title: 'Stappen per week (laatste jaar)', fmt: (v) => Math.round(v / 1000) + 'k', values: weeks.map((r) => ({ label: lbl(r.week), value: r.steps, title: `week van ${V.dateShort(r.week)}: ${r.steps} stappen` })) });
-  return c.html(V.healthPage({ day, today, prev: dayShift(day, -1), next: day < today ? dayShift(day, 1) : null, d, charts, month, year, last: await healthLast() }));
+  const weeks = await healthWeeks(day);
+  const year = barChart({ title: day === today ? 'Stappen per week (laatste jaar)' : `Stappen per week (jaar tot ${V.dateShort(day)})`, fmt: (v) => Math.round(v / 1000) + 'k', values: weeks.map((r) => ({ label: lbl(r.week), value: r.steps, title: `week van ${V.dateShort(r.week)}: ${r.steps} stappen` })) });
+  return c.html(V.healthPage({ day, today, prev: dayShift(day, -1), next: day < today ? dayShift(day, 1) : null, d, charts, month, year, last: await healthLast(), first: await healthFirstDay() }));
 });
 
 web.get('/instellingen', async (c) => {

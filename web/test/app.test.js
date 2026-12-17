@@ -118,6 +118,20 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   assert.match(hp, /6\.240/); assert.match(hp, /7u12/); assert.match(hp, /Hartslag/); assert.match(hp, /30 dagen/);
   assert.equal((await req('/gezondheid?dag=2026-02-31')).status, 200);
 
+  // History from Garmin (scripts/import-garmin.py): its own source, resting heart rate per day,
+  // its day total counts for sleep; an activity another source already has is skipped.
+  const gb = JSON.stringify({ source: 'garmin', days: [{ day: '2021-05-04', steps: 12345, rest_hr: 52, sleep_s: 27000, deep_sleep_s: 5400 }, { day: '2021-05-05', rest_hr: 999 }],
+    sessions: [{ kind: 'sleep', start: Date.UTC(2021, 4, 3, 21, 30) / 1000, duration: 30000 }] });
+  assert.deepEqual(Object.values(await (await req('/api/health', { method: 'POST', headers: auth, body: gb })).json()).slice(1, 4), [0, 2, 1]);
+  assert.equal((await sql`SELECT rest_hr FROM health_days WHERE day = '2021-05-05'`)[0].rest_hr, null);
+  const gp = await (await req('/gezondheid?dag=2021-05-04')).text();
+  assert.match(gp, /12\.345/); assert.match(gp, /7u30/); assert.match(gp, />52</); assert.match(gp, /2021/); assert.match(gp, /Gegevens vanaf 4 mei 2021/);
+  const gdup = await (await req('/api/activities', { method: 'POST', headers: auth, body: JSON.stringify({ clientId: 'garmin-1', source: 'garmin', sport: 'cycling', points: points.map((p) => [p[0] + 30000, p[1], p[2], p[3]]), hr: [] }) })).json();
+  assert.equal(gdup.skipped, true); assert.equal(gdup.id, id);
+  const gnew = await (await req('/api/activities', { method: 'POST', headers: auth, body: JSON.stringify({ clientId: 'garmin-2', source: 'garmin', sport: 'running', name: 'Ternat Lopen', ascentM: 42, points: points.map((p) => [p[0] - 86400000, p[1], p[2], p[3]]), hr: [] }) })).json();
+  assert.deepEqual({ ...(await sql`SELECT source, ascent_m FROM activities WHERE id = ${gnew.id}`)[0] }, { source: 'garmin', ascent_m: 42 });
+  await sql`DELETE FROM activities WHERE id = ${gnew.id}`;
+
   // Theme: dark by default, the switch sets a cookie and the page follows it.
   assert.match(home, /data-theme="dark"/);
   const sw = await req('/weergave', form({ theme: 'light', next: '/activiteiten', csrf: await csrfFrom('/') }));

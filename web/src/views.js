@@ -187,24 +187,25 @@ const todayLine = (t) => t ? html`<a class="todayline" href="/gezondheid"><b>Van
   ${t.sleep ? html`<span><b>${hm(t.sleep)}</b> slaap</span>` : ''}
   ${t.restHr ? html`<span><b>${t.restHr}</b> rust-hartslag</span>` : ''}<i aria-hidden="true">›</i></a>` : '';
 
-export function healthPage({ day, today, prev, next, d, charts, month, year, last }) {
+export function healthPage({ day, today, prev, next, d, charts, month, year, last, first }) {
   const isToday = day === today;
-  const title = isToday ? 'Vandaag' : new Intl.DateTimeFormat('nl-BE', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(day + 'T12:00:00Z'));
+  const thisYear = day.slice(0, 4) === today.slice(0, 4);
+  const title = isToday ? 'Vandaag' : new Intl.DateTimeFormat('nl-BE', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', ...(thisYear ? {} : { year: 'numeric' }) }).format(new Date(day + 'T12:00:00Z'));
   const dayBody = html`
-    <div class="daynav"><a class="button small" href="/gezondheid?dag=${prev}" aria-label="Vorige dag">‹</a><h2>${title}</h2>${next ? html`<a class="button small" href="${next === today ? '/gezondheid' : `/gezondheid?dag=${next}`}" aria-label="Volgende dag">›</a>` : html`<span></span>`}</div>
+    <div class="daynav"><a class="button small" href="/gezondheid?dag=${prev}" aria-label="Vorige dag">‹</a><form class="dayjump" action="/gezondheid" data-autosave><label><h2>${title}</h2><input type="date" name="dag" value="${day}" max="${today}" ${first ? html`min="${first}"` : ''} aria-label="Kies een dag"></label></form>${next ? html`<a class="button small" href="${next === today ? '/gezondheid' : `/gezondheid?dag=${next}`}" aria-label="Volgende dag">›</a>` : html`<span></span>`}</div>
     <div class="stats grid3">${stat(nf0.format(d.steps || 0), 'stappen')}${stat(d.sleep ? hm(d.sleep) : '–', d.sleepFrom ? `slaap ${clock(d.sleepFrom)}–${clock(d.sleepTo)}` : 'slaap')}${stat(d.restHr || '–', 'rust-hartslag')}
       ${stat(d.distance != null ? km(d.distance) : '–', 'gestapt')}${stat(d.active != null ? duration(d.active) : '–', 'actief')}${stat(d.deep ? hm(d.deep) : '–', 'diepe slaap')}</div>
     ${panes('dag', [{ key: 'hartslag', label: 'Hartslag', body: charts.hr || '<p class="muted small">Geen hartslag gemeten.</p>' }, { key: 'stappen', label: 'Stappen', body: charts.steps }])}`;
   return layout({
     title: 'Gezondheid', active: 'gezondheid', wide: true, body: html`
     <h1 class="sr-mobile">Gezondheid</h1>
-    ${last ? '' : html`<p class="empty">Nog geen gegevens van je watch. Open de Sports HUB-app op je watch met je telefoon in de buurt: de telefoon haalt dan alles op wat de watch nog bewaart (stappen, hartslag en slaap) en zet het hier.</p>`}
+    ${last || first ? '' : html`<p class="empty">Nog geen gegevens van je watch. Open de Sports HUB-app op je watch met je telefoon in de buurt: de telefoon haalt dan alles op wat de watch nog bewaart (stappen, hartslag en slaap) en zet het hier.</p>`}
     <div class="health">${panes('gezondheid', [
       { key: 'dag', label: isToday ? 'Vandaag' : 'Dag', body: dayBody },
       { key: 'maand', label: '30 dagen', body: [month.steps, month.sleep, month.rest].join('') },
       { key: 'jaar', label: 'Jaar', body: year },
     ])}</div>
-    ${last ? html`<p class="muted small">Laatst opgehaald van de watch: ${dateLong(last)}.</p>` : ''}` });
+    ${last || first ? html`<p class="muted small">${last ? html`Laatst opgehaald van de watch: ${dateLong(last)}.` : ''}${first ? html` Gegevens vanaf ${new Intl.DateTimeFormat('nl-BE', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(first + 'T12:00:00Z'))}; tik op de datum om naar een dag te springen.` : ''}</p>` : ''}` });
 }
 
 export function dashboardPage({ periods, weeks, recent, today }) {
@@ -241,7 +242,14 @@ function activityList(list, pickable = false) {
   </a></li>`)}</ul>`;
 }
 
-export function activitiesPage({ list, sport, csrf }) {
+export function activitiesPage({ list, sport, page = 1, pages = 1, total = list.length, csrf }) {
+  const at = (n) => `/activiteiten?${new URLSearchParams({ ...(sport ? { sport } : {}), ...(n > 1 ? { pagina: n } : {}) })}`.replace(/\?$/, '');
+  // Paging next to "Selecteren", above the list: no scrolling down to reach it.
+  const pager = pages > 1 ? html`<nav class="pager" aria-label="Pagina's">
+      ${page > 1 ? html`<a class="button small" href="${at(page - 1)}" rel="prev" aria-label="Nieuwere activiteiten">‹</a>` : html`<span class="button small off" aria-hidden="true">‹</span>`}
+      <span class="small"><b>${page}</b> / ${pages}<span class="muted"> · ${nf0.format(total)}</span></span>
+      ${page < pages ? html`<a class="button small" href="${at(page + 1)}" rel="next" aria-label="Oudere activiteiten">›</a>` : html`<span class="button small off" aria-hidden="true">›</span>`}
+    </nav>` : html`<span></span>`;
   const tab = (key, label) => html`<a href="/activiteiten${key ? `?sport=${key}` : ''}" class="${(sport || '') === key ? 'on' : ''}">${label}</a>`;
   return layout({
     title: 'Activiteiten', active: 'ritten', wide: true, body: html`
@@ -253,7 +261,7 @@ export function activitiesPage({ list, sport, csrf }) {
     ${list.length > 1 ? html`<form method="post" action="/activiteiten/selectie" class="rideselect" id="rideselect" data-one="activiteit" data-many="activiteiten">
       <input type="hidden" name="csrf" value="${csrf}">
       <input type="hidden" name="sport" value="${sport || ''}">
-      <div class="selhead"><button type="button" class="small" id="selstart" aria-pressed="false">Selecteren</button></div>
+      <div class="selhead">${pager}<button type="button" class="small" id="selstart" aria-pressed="false">Selecteren</button></div>
       ${activityList(list, true)}
       <div class="selbar" id="selbar" hidden>
         <span id="selcount" aria-live="polite">Niets gekozen</span>
