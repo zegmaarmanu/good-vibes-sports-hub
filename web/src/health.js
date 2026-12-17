@@ -38,6 +38,21 @@ export function cleanHealth(b, now = Date.now()) {
   return { minutes, days, sessions };
 }
 
+/**
+ * The watch gives the distance of older days in whole kilometres instead of metres (20 for 20,340
+ * steps). True for such a value: nobody walks less than 5 cm per step.
+ */
+const inKm = (steps, dist) => steps >= 100 && dist != null && dist < steps * 0.05;
+
+/** The distance to store, in metres: a kilometre value only where no exact one is known yet. */
+export function watchDistance(steps, dist, stored) {
+  if (!inKm(steps, dist)) return dist;
+  const known = stored != null && !inKm(steps, stored) ? stored : null;
+  if (!dist) return known;                                          // 0 km: too coarse to say
+  // Exact but from halfway the day: then the kilometres are closer.
+  return known != null && Math.abs(known - dist * 1000) <= 1000 ? known : dist * 1000;
+}
+
 /** Stores cleaned health data; sending the same again changes nothing. */
 export async function saveHealth({ minutes, days, sessions }, source = 'pebble') {
   for (let i = 0; i < minutes.length; i += 4000) {
@@ -47,6 +62,11 @@ export async function saveHealth({ minutes, days, sessions }, source = 'pebble')
   }
   if (days.length) {
     const rows = days.map((d) => ({ ...d, source }));
+    if (source === 'pebble') {
+      const had = new Map((await sql`SELECT to_char(day, 'YYYY-MM-DD') AS day, distance_m FROM health_days
+        WHERE source = ${source} AND day IN ${sql(rows.map((r) => r.day))}`).map((r) => [r.day, r.distance_m]));
+      for (const r of rows) r.distance_m = watchDistance(r.steps, r.distance_m, had.get(r.day));
+    }
     await sql`INSERT INTO health_days ${sql(rows, 'day', ...DAY_KEYS, 'source')}
       ON CONFLICT (day, source) DO UPDATE SET steps = excluded.steps, active_s = excluded.active_s,
         distance_m = excluded.distance_m, sleep_s = excluded.sleep_s, deep_sleep_s = excluded.deep_sleep_s,

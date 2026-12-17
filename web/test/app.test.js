@@ -113,6 +113,18 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   assert.equal((await sql`SELECT count(*)::int AS n FROM health_minutes`)[0].n, 91);
   assert.equal((await sql`SELECT count(*)::int AS n FROM health_minutes WHERE hr IS NULL`)[0].n, 1);
   assert.equal((await req('/api/health', { method: 'POST', body: hb })).status, 401);
+  // Older days come from the watch in whole kilometres: stored in metres, an exact value stays.
+  const dist = async (steps, distance_m) => {
+    await req('/api/health', { method: 'POST', headers: auth, body: JSON.stringify({ days: [{ day: '2014-02-03', steps, distance_m }] }) });
+    const [r] = await sql`SELECT distance_m FROM health_days WHERE day = '2014-02-03' AND source = 'pebble'`;
+    return r.distance_m;
+  };
+  assert.equal(await dist(20340, 20), 20000);
+  assert.equal(await dist(8590, 7625), 7625);
+  assert.equal(await dist(8590, 7), 7625);
+  assert.equal(await dist(8590, 0), 7625);
+  assert.equal(await dist(16000, 14), 14000);   // 7625 m was only half the day
+  await sql`DELETE FROM health_days WHERE day = '2014-02-03'`;
   assert.match(await (await req('/')).text(), /class="todayline"[\s\S]*6\.240/);
   const hp = await (await req('/gezondheid')).text();
   assert.match(hp, /6\.240/); assert.match(hp, /7u12/); assert.match(hp, /Hartslag/); assert.match(hp, /30 dagen/);
