@@ -86,11 +86,12 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Ui.PAPER)
         }
-        fun tab(key: String, label: String, onClick: () -> Unit) {
+        fun tab(key: String, label: String, weight: Float, onClick: () -> Unit) {   // wide labels get more room
             val t = TextView(this).apply {
                 text = label
                 gravity = Gravity.CENTER
-                textSize = 15f
+                textSize = 13f
+                maxLines = 1
                 setTypeface(Typeface.DEFAULT, Typeface.BOLD)
                 setTextColor(Ui.MUTED)
                 minHeight = Ui.dp(this@MainActivity, 60)
@@ -105,15 +106,16 @@ class MainActivity : AppCompatActivity() {
                     setCompoundDrawablesWithIntrinsicBounds(null, icon, null, null)
                     setPadding(0, Ui.dp(this@MainActivity, 16), 0, 0)
                 }
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, if (key == "gear") 0.6f else 1f)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight)
             }
             tabs[key] = t
             bar.addView(t)
         }
-        tab("home", "Overzicht") { open("/") }
-        tab("ritten", "Activiteiten") { open("/activiteiten") }
-        tab("routes", "Routes") { open("/routes") }
-        tab("gear", "⚙") { startActivity(Intent(this, SettingsActivity::class.java)) }
+        tab("home", "Overzicht", 0.95f) { open("/") }
+        tab("ritten", "Activiteiten", 1.1f) { open("/activiteiten") }
+        tab("routes", "Routes", 0.75f) { open("/routes") }
+        tab("gezondheid", "Gezondheid", 1.05f) { open("/gezondheid") }
+        tab("gear", "⚙", 0.6f) { startActivity(Intent(this, SettingsActivity::class.java)) }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -180,6 +182,7 @@ class MainActivity : AppCompatActivity() {
         val key = when {
             path.startsWith("/activiteiten") || path.startsWith("/ritten") -> "ritten"
             path.startsWith("/routes") -> "routes"
+            path.startsWith("/gezondheid") -> "gezondheid"
             path == "/" || path.isEmpty() -> "home"
             else -> ""
         }
