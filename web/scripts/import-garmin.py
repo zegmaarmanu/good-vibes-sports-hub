@@ -41,6 +41,21 @@ SPORTS = {
 SEMI = 180 / 2 ** 31   # FIT positions are in semicircles
 
 
+# Garmin names an activity after the place and the sport, in the language the account had then:
+# all in Dutch, as the rest of the site. Run garmin before strava: sending again resets the names
+# that a Strava import gave.
+DUTCH = {'Cycling': 'Fietsen', 'Road Cycling': 'Wielrennen', 'Mountain Biking': 'Mountainbiken', 'Gravel Cycling': 'Gravelrit',
+         'Running': 'Hardlopen', 'Trail Running': 'Traillopen', 'Walking': 'Wandelen', 'Hiking': 'Wandelen',
+         'Lopen': 'Wandelen'}   # Garmin's Dutch word for walking; the site says Wandelen
+
+
+def dutch_name(name):
+    for en in sorted(DUTCH, key=len, reverse=True):
+        if name.endswith(' ' + en) or name == en:
+            return name[: len(name) - len(en)] + DUTCH[en]
+    return name
+
+
 def log(*a):
     print(*a, file=sys.stderr, flush=True)
 
@@ -214,7 +229,7 @@ def send_activities(args, z):
                     continue
                 r = post(args, '/activities', {
                     'clientId': f'garmin-{a["activityId"]}', 'source': 'garmin', 'sport': a['sport'],
-                    'name': (a.get('name') or '')[:120], 'points': points, 'hr': hr,
+                    'name': dutch_name(a.get('name') or '')[:120], 'points': points, 'hr': hr,
                     # Garmin's own climbing (cm in the list), from the barometer where the device has one.
                     **({'ascentM': round(a['elevationGain'] / 100)} if a.get('elevationGain') is not None else {}),
                 })

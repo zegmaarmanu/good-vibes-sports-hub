@@ -21,7 +21,7 @@ import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, Plan
 
 export const app = new Hono();
 const SPORT_KEYS = ['cycling', 'running', 'walking'];
-const IMPORT_SOURCES = ['garmin', 'googlefit'];
+const IMPORT_SOURCES = ['garmin', 'googlefit', 'strava'];
 const PUBLIC_URL = (process.env.PUBLIC_URL || 'https://sport.zegmaarmanu.be').replace(/\/$/, '');
 
 app.use('*', secureHeaders({
@@ -110,26 +110,46 @@ api.post('/activities', async (c) => {
   const points = b.points.filter(validPoint).map((p) => [Number(p[0]), Number(p[1]), Number(p[2]), Number(p[3]) || 0]);
   const hr = (Array.isArray(b.hr) ? b.hr : []).filter((h) => Array.isArray(h) && h.length >= 2 && Number.isFinite(+h[0]) && +h[1] > 0 && +h[1] < 260).map((h) => [Number(h[0]), Number(h[1])]);
   if (points.length < 2) return c.json({ error: 'too few points' }, 400);
-  // History from an export (scripts/import-garmin.py, import-googlefit.py): skipped when another
-  // source already has an activity that overlaps it in time and starts within 15 minutes of it
-  // (two apps on one ride start their clocks a little apart), so a ride is never counted twice.
+  // History from an export (scripts/import-garmin.py, import-googlefit.py, import-strava.py): skipped
+  // when an activity from any source (an export can even hold one twice) is the same one: they
+  // overlap for at least 60% of the shorter one, and the distances differ by less than 30% or they
+  // start within 5 minutes of each other (a sparse old track measures shorter).
   const source = IMPORT_SOURCES.includes(b.source) ? b.source : 'phone';
+  const clientId = typeof b.clientId === 'string' ? b.clientId.slice(0, 100) : null;
   if (source !== 'phone') {
     let lo = Infinity, hi = -Infinity;
     for (const p of points) { if (p[0] < lo) lo = p[0]; if (p[0] > hi) hi = p[0]; }
-    const t0 = new Date(lo), t1 = new Date(hi);
-    const [dup] = await sql`SELECT id FROM activities WHERE source <> ${source}
-      AND started_at < ${t1} AND started_at + make_interval(secs => greatest(elapsed_s, duration_s)) > ${t0}
-      AND started_at BETWEEN ${t0}::timestamptz - interval '15 minutes' AND ${t0}::timestamptz + interval '15 minutes'
-      ORDER BY abs(extract(epoch FROM started_at - ${t0}::timestamptz)) LIMIT 1`;
-    if (dup) return c.json({ id: String(dup.id), skipped: true });
+    const t0 = new Date(lo), t1 = new Date(hi), len = (hi - lo) / 1000;
+    const d = activityStats([...points].sort((x, y) => x[0] - y[0]), []).distanceM;
+    const [dup] = await sql`
+      WITH c AS (
+        SELECT id, distance_m, started_at AS a0, started_at + make_interval(secs => greatest(elapsed_s, duration_s, 1)) AS a1
+        FROM activities
+        WHERE client_id IS DISTINCT FROM ${clientId} AND started_at < ${t1} AND started_at > ${t0}::timestamptz - interval '2 days')
+      SELECT id FROM c
+      WHERE a1 > ${t0}
+        AND extract(epoch FROM least(a1, ${t1}::timestamptz) - greatest(a0, ${t0}::timestamptz))
+            >= 0.6 * least(extract(epoch FROM a1 - a0), ${len}::float8)
+        AND (${d}::float8 < 100 OR distance_m BETWEEN 0.7 * ${d}::float8 AND 1.3 * ${d}::float8
+             OR abs(extract(epoch FROM a0 - ${t0}::timestamptz)) < 300)
+      ORDER BY abs(extract(epoch FROM a0 - ${t0}::timestamptz)) LIMIT 1`;
+    if (dup) {
+      // A name the person chose (from Strava) replaces an automatic one on the ride already here.
+      if (b.customName === true && typeof b.name === 'string' && b.name.trim()) {
+        await sql`UPDATE activities SET name = ${b.name.trim().slice(0, 120)}, updated_at = now() WHERE id = ${dup.id}
+          AND (source <> 'phone' OR name ~ '^(Ochtend|Middag|Avond)(rit|loop|wandeling|activiteit)$')`;
+      }
+      return c.json({ id: String(dup.id), skipped: true });
+    }
   }
   const id = await saveActivity({
-    clientId: typeof b.clientId === 'string' ? b.clientId.slice(0, 100) : null,
+    clientId,
     sport: SPORT_KEYS.includes(b.sport) ? b.sport : 'cycling',
     name: typeof b.name === 'string' ? b.name.slice(0, 120) : '',
     points, hr, source, interrupted: !!b.interrupted,
   });
+  // Sending an export again also brings its (corrected) name.
+  if (source !== 'phone' && typeof b.name === 'string' && b.name.trim()) await sql`UPDATE activities SET name = ${b.name.trim().slice(0, 120)} WHERE id = ${id}`;
   // An export carries the device's own climbing figure (barometer): better than one from GPS heights.
   const ascent = Number(b.ascentM);
   if (source !== 'phone' && Number.isFinite(ascent) && ascent >= 0 && ascent < 20000) await sql`UPDATE activities SET ascent_m = ${ascent} WHERE id = ${id}`;
