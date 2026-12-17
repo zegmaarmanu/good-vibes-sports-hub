@@ -252,6 +252,7 @@ def monitoring(data, hr, counts):
     """Reads one monitoring file: heart rate into hr {minute: [bpm]}, step counters into counts."""
     import fitdecode
     last = None   # last full timestamp, FIT seconds
+    serial = 0    # the device: two watches on one day each count from their own zero
     with fitdecode.FitReader(io.BytesIO(data), check_crc=fitdecode.CrcCheck.DISABLED,
                              error_handling=fitdecode.ErrorHandling.IGNORE) as fit:
         for frame in fit:
@@ -260,6 +261,7 @@ def monitoring(data, hr, counts):
             if frame.name == 'file_id':
                 if frame.get_value('type', fallback=None) != 'monitoring_b':
                     return False
+                serial = frame.get_value('serial_number', fallback=0) or 0
                 continue
             if frame.name != 'monitoring':
                 continue
@@ -277,8 +279,13 @@ def monitoring(data, hr, counts):
                 hr.setdefault(unix // 60 * 60, []).append(b)
             steps = frame.get_value('steps', fallback=None)
             kind = frame.get_value('activity_type', fallback=None)
+            if steps is None and str(kind) in ('walking', 'running'):
+                # Newer firmware sends the walking and running count as 'cycles' (half steps): the
+                # FIT profile only names it 'steps' when the message says so itself.
+                cycles = frame.get_value('cycles', fallback=None)
+                steps = None if cycles is None else round(cycles * 2)
             if steps is not None and kind is not None:
-                counts.add((unix, str(kind), int(steps)))
+                counts.add((unix, str(kind), int(steps), serial))
     return True
 
 
@@ -287,11 +294,12 @@ def minute_steps(counts):
     spread over the minutes since the previous count."""
     import zoneinfo
     tz = zoneinfo.ZoneInfo('Europe/Brussels')
-    out = collections.Counter()
+    per = collections.defaultdict(collections.Counter)   # (day, device) -> {minute: steps}
     prev = {}
-    for unix, kind, cum in sorted(counts):
-        day = datetime.datetime.fromtimestamp(unix, tz).date()
-        key = (day, kind)
+    for unix, kind, cum, serial in sorted(counts):
+        day = datetime.datetime.fromtimestamp(unix - 1, tz).date()   # the count at 00:00 closes the day before
+        key = (day, kind, serial)
+        out = per[(day, serial)]
         p_t, p_cum = prev.get(key, (None, 0))
         if p_t is None:
             midnight = int(datetime.datetime.combine(day, datetime.time(), tz).timestamp())
@@ -305,7 +313,15 @@ def minute_steps(counts):
         share, rest = divmod(delta, len(mins))
         for i, m in enumerate(mins):
             out[m] += share + (1 if i < rest else 0)
-    return out
+    # Two devices worn on one day would count the steps twice: keep the one that counted most.
+    best = {}
+    for (day, serial), mins in per.items():
+        if day not in best or sum(mins.values()) > sum(best[day].values()):
+            best[day] = mins
+    total = collections.Counter()
+    for mins in best.values():
+        total.update(mins)
+    return total
 
 
 def send_minutes(args, z):
