@@ -99,7 +99,8 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 ## Routes kiezen op de watch
 
 - Sportscherm: UP/DOWN kiest de sport, onder de sport staat in grijs de route die de rit volgt.
-- SELECT opent de lijst "ROUTE" als de telefoon bewaarde routes heeft: eerst "No route", dan de routes (naam, km of "Target - compass"). De laatst gekozen route staat geselecteerd; geselecteerde rij limoen met zwarte tekst. SELECT start de rit met die route.
+- SELECT opent de lijst "ROUTES" als de telefoon bewaarde routes heeft: eerst "No route", dan de routes (naam; km met het aantal knooppunten, "loop", of "Target - compass"; tijdens een rit "now" bij de route die je volgt). De laatst gekozen route staat geselecteerd; geselecteerde rij limoen met zwarte tekst. "No route" start meteen; SELECT op een route opent eerst haar fiche, lang SELECT start meteen.
+- **Fiche van een route:** bovenaan een vlak met het soort (JUNCTIONS, JUNCTION LOOP, ROUTE, LOOP, TARGET) en "2/4"; de naam groot (twee regels); de afstand in het cijferlettertype; hoogtemeters en stops in grijs; de knooppunten in volgorde als limoen bordjes (twee rijen van vijf, het laatste "+n" als er meer zijn). Naast de SELECT-knop een limoen knop START (tijdens een rit FOLLOW; bij de route die je al volgt een omlijnde NOW die je gewoon terugbrengt naar de rit). UP en DOWN bladeren door de andere routes zonder terug naar de lijst; BACK gaat terug naar de lijst, en nog eens BACK naar het hoofdscherm. Zo kies je tijdens een rit een andere route zonder de opname te stoppen.
 - Zonder bewaarde routes (of als de telefoon nog niet antwoordde) start SELECT meteen, zoals vroeger.
 
 ## Volgend knooppunt (watch-vak 12)

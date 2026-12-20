@@ -158,7 +158,11 @@ static char s_nav_name[25]  = "";
 
 // Saved routes from the phone (message ROUTES), for the route menu before a ride.
 #define ROUTES_MAX 10
-typedef struct { char id[16]; char name[48]; int16_t km10; } RouteItem;  // km10 -1 = target
+// kind: 'T' target, 'N' over a junction network, 'R' other route, 0 = sent by an older phone app.
+typedef struct {
+  char id[16]; char name[48]; int16_t km10;   // km10 -1 = target
+  char kind; bool loop; uint8_t junctions; uint8_t stops; int16_t ascent; char refs[64];
+} RouteItem;
 static RouteItem s_routes[ROUTES_MAX];
 static int   s_route_n      = 0;
 static bool  s_routes_known = false;   // false until the phone sent its list
@@ -166,6 +170,9 @@ static char  s_route_active[16] = "";  // id of the route the phone follows, "" 
 static bool  s_route_picked = false;   // send ROUTE_PICK with the next CMD_START
 static Window    *s_route_win;
 static MenuLayer *s_route_menu;
+static Window    *s_rdet_win;     // one route: its info, START at SELECT, UP/DOWN the other routes
+static Layer     *s_rdet_layer;
+static int        s_rdet_idx;
 static TextLayer *s_sel_route;
 static char s_sel_route_buf[56];
 static int16_t s_nav_path[NAV_PATH_MAX * 2];   // x east, y north, metres from the rider
@@ -234,6 +241,9 @@ static void prv_nav_apply(DictionaryIterator *iter);
 static void prv_stop_apply(DictionaryIterator *iter);
 static void prv_routes_apply(const char *text);
 static void prv_update_route_label(void);
+static void prv_route_km(char *buf, size_t n, const RouteItem *r);
+static void prv_draw_node_sign(GContext *ctx, GPoint c, int r, const char *ref);
+static GFont prv_num_font(int i);
 static void prv_sel_busy_refresh(void);
 static void prv_check_split(void);
 static void prv_health_start(uint32_t since);
@@ -866,6 +876,17 @@ static void prv_routes_apply(const char *text) {
     p = prv_copy_field(num, sizeof(num), p);       if (*p != '\t') break; p++;
     p = prv_copy_field(r->name, sizeof(r->name), p);
     r->km10 = (int16_t)atoi(num);
+    // Since 2.13.0-beta.7 the phone adds: kind, junctions, stops, ascent, junction numbers.
+    r->kind = 0; r->loop = false; r->junctions = 0; r->stops = 0; r->ascent = 0; r->refs[0] = 0;
+    if (*p == '\t') {
+      char f[8];
+      p = prv_copy_field(f, sizeof(f), p + 1);
+      r->kind = f[0]; r->loop = f[0] && f[1] == 'L';
+      if (*p == '\t') { p = prv_copy_field(f, sizeof(f), p + 1); r->junctions = (uint8_t)atoi(f); }
+      if (*p == '\t') { p = prv_copy_field(f, sizeof(f), p + 1); r->stops = (uint8_t)atoi(f); }
+      if (*p == '\t') { p = prv_copy_field(f, sizeof(f), p + 1); r->ascent = (int16_t)atoi(f); }
+      if (*p == '\t') p = prv_copy_field(r->refs, sizeof(r->refs), p + 1);
+    }
     if (r->id[0]) s_route_n++;
     while (*p && *p != '\n') p++;
     if (*p == '\n') p++;
@@ -873,6 +894,11 @@ static void prv_routes_apply(const char *text) {
   s_routes_known = true;
   prv_update_route_label();
   if (s_route_menu) menu_layer_reload_data(s_route_menu);
+  if (s_rdet_layer) {
+    if (s_rdet_idx >= s_route_n) s_rdet_idx = s_route_n - 1;
+    if (s_rdet_idx < 0) window_stack_remove(s_rdet_win, false);
+    else layer_mark_dirty(s_rdet_layer);
+  }
 }
 
 static int prv_route_index(const char *id) {
@@ -887,7 +913,7 @@ static int16_t prv_route_header_h(MenuLayer *m, uint16_t section, void *ctx) { r
 static void prv_route_header(GContext *ctx, const Layer *cell, uint16_t section, void *data) {
   GRect b = layer_get_bounds(cell);
   graphics_context_set_text_color(ctx, C_DIM);
-  graphics_draw_text(ctx, prv_riding() ? "SWITCH ROUTE" : "ROUTE", fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+  graphics_draw_text(ctx, prv_riding() ? "SWITCH ROUTE" : "ROUTES", fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
                      GRect(0, 2, b.size.w, 24), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, NULL);
 }
@@ -895,26 +921,42 @@ static void prv_route_header(GContext *ctx, const Layer *cell, uint16_t section,
 static int16_t prv_route_row_h(MenuLayer *m, MenuIndex *idx, void *ctx) { return 52; }
 
 static void prv_route_row(GContext *ctx, const Layer *cell, MenuIndex *idx, void *data) {
-  static char sub[24];
+  static char sub[40];
   if (idx->row == 0) {
     menu_cell_basic_draw(ctx, cell, "No route", prv_riding() ? "Keep recording" : "Record only", NULL);
     return;
   }
   RouteItem *r = &s_routes[idx->row - 1];
+  char d[12];
   if (r->km10 < 0) snprintf(sub, sizeof(sub), "Target - compass");
-  else if (s_imperial) {
-    int mi10 = (r->km10 * 1000 + 804) / 1609;
-    snprintf(sub, sizeof(sub), "%d.%d mi", mi10 / 10, mi10 % 10);
-  } else snprintf(sub, sizeof(sub), "%d.%d km", r->km10 / 10, r->km10 % 10);
+  else {
+    prv_route_km(d, sizeof(d), r);
+    if (prv_riding() && strcmp(r->id, s_route_active) == 0) snprintf(sub, sizeof(sub), "%s \xc2\xb7 now", d);
+    else if (r->junctions) snprintf(sub, sizeof(sub), "%s \xc2\xb7 %d junctions", d, r->junctions);
+    else if (r->loop) snprintf(sub, sizeof(sub), "%s \xc2\xb7 loop", d);
+    else snprintf(sub, sizeof(sub), "%s", d);
+  }
   menu_cell_basic_draw(ctx, cell, r->name, sub, NULL);
 }
 
-static void prv_route_pick(MenuLayer *m, MenuIndex *idx, void *ctx) {
-  if (idx->row == 0) s_route_active[0] = 0;
-  else snprintf(s_route_active, sizeof(s_route_active), "%s", s_routes[idx->row - 1].id);
+/** "42.3 km" or "26.3 mi". */
+static void prv_route_km(char *buf, size_t n, const RouteItem *r) {
+  if (s_imperial) {
+    int mi10 = (r->km10 * 1000 + 804) / 1609;
+    snprintf(buf, n, "%d.%d mi", mi10 / 10, mi10 % 10);
+  } else snprintf(buf, n, "%d.%d km", r->km10 / 10, r->km10 % 10);
+}
+
+/** Follows route i (-1 = none): starts the ride, or during a ride switches to it. */
+static void prv_route_choose(int i) {
+  bool same = prv_riding() && i >= 0 && strcmp(s_routes[i].id, s_route_active) == 0;
+  if (i < 0) s_route_active[0] = 0;
+  else snprintf(s_route_active, sizeof(s_route_active), "%s", s_routes[i].id);
   s_route_picked = true;
   prv_update_route_label();
+  if (s_rdet_layer) window_stack_remove(s_rdet_win, false);
   window_stack_remove(s_route_win, false);
+  if (same) { window_stack_push(s_workout_win, true); return; }   // already following it
   if (prv_riding()) {
     // During a ride: only the route changes, the recording goes on. The old guidance goes
     // away at once; the phone sends the new route with the next GPS fix.
@@ -931,6 +973,149 @@ static void prv_route_pick(MenuLayer *m, MenuIndex *idx, void *ctx) {
   action_start();
 }
 
+// SELECT on a route: its info first (START there); "No route" starts at once.
+// A long SELECT on a route starts it without the info.
+static void prv_route_pick(MenuLayer *m, MenuIndex *idx, void *ctx) {
+  if (idx->row == 0) { prv_route_choose(-1); return; }
+  s_rdet_idx = idx->row - 1;
+  window_stack_push(s_rdet_win, true);
+}
+
+static void prv_route_pick_long(MenuLayer *m, MenuIndex *idx, void *ctx) {
+  prv_route_choose((int)idx->row - 1);
+}
+
+// === One route ===
+
+static void prv_rdet_update(Layer *layer, GContext *ctx) {
+  if (s_rdet_idx < 0 || s_rdet_idx >= s_route_n) return;
+  RouteItem *r = &s_routes[s_rdet_idx];
+  GRect b = layer_get_bounds(layer);
+  int w = b.size.w;
+  GFont f18 = fonts_get_system_font(FONT_KEY_GOTHIC_18);
+  GFont f18b = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  GFont f24b = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
+  char buf[40];
+  bool now = prv_riding() && strcmp(r->id, s_route_active) == 0;
+
+  graphics_context_set_fill_color(ctx, C_BG);
+  graphics_fill_rect(ctx, b, 0, GCornerNone);
+
+  // Band: what kind of route, and which of how many.
+  const char *kind = r->km10 < 0 ? "TARGET" : r->kind == 'N' ? (r->loop ? "JUNCTION LOOP" : "JUNCTIONS")
+                   : r->loop ? "LOOP" : "ROUTE";
+  graphics_context_set_fill_color(ctx, C_FG);
+  graphics_fill_rect(ctx, GRect(0, 0, w, 24), 0, GCornerNone);
+  graphics_context_set_text_color(ctx, C_BG);
+  graphics_draw_text(ctx, kind, f18b, GRect(8, 0, w - 60, 22), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+  snprintf(buf, sizeof(buf), "%d/%d", s_rdet_idx + 1, s_route_n);
+  graphics_draw_text(ctx, buf, f18b, GRect(w - 60, 0, 52, 22), GTextOverflowModeFill, GTextAlignmentRight, NULL);
+
+  // Name, up to two lines.
+  graphics_context_set_text_color(ctx, C_FG);
+  graphics_draw_text(ctx, r->name, f24b, GRect(6, 24, w - 28, 56), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+
+  // Distance, and START (or FOLLOW, NOW) next to the SELECT button.
+  if (r->km10 >= 0) {
+    char num[12], *unit;
+    prv_route_km(num, sizeof(num), r);
+    unit = strchr(num, ' ');
+    if (unit) *unit++ = 0;
+    GFont nf = prv_num_font(3);
+    GSize sz = graphics_text_layout_get_content_size(num, nf, GRect(0, 0, 120, 40), GTextOverflowModeFill, GTextAlignmentLeft);
+    graphics_draw_text(ctx, num, nf, GRect(6, 82, 120, 40), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+    if (unit) graphics_draw_text(ctx, unit, f18, GRect(10 + sz.w, 94, 40, 22), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+  } else {
+    graphics_draw_text(ctx, "Compass", f24b, GRect(6, 84, 110, 30), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+  }
+  const char *act = now ? "NOW" : prv_riding() ? "FOLLOW" : "START";
+  // The route already followed: an outline (nothing to do), the others a lime button.
+  if (now) {
+    graphics_context_set_stroke_color(ctx, C_FG);
+    graphics_context_set_stroke_width(ctx, 2);
+    graphics_draw_round_rect(ctx, GRect(w - 83, 91, 90, 30), 6);
+    graphics_context_set_text_color(ctx, C_FG);
+  } else {
+    graphics_context_set_fill_color(ctx, C_LIME);
+    graphics_fill_rect(ctx, GRect(w - 84, 90, 84, 32), 6, GCornersLeft);
+    graphics_context_set_text_color(ctx, GColorBlack);
+  }
+  graphics_draw_text(ctx, act, f18b, GRect(w - 80, 94, 56, 22), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+  graphics_draw_text(ctx, "\xe2\x96\xb6", s_icon_font_14, GRect(w - 20, 97, 20, 20), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+
+  // Climb and stops.
+  buf[0] = 0;
+  if (r->ascent > 0) {
+    if (s_imperial) snprintf(buf, sizeof(buf), "+%d ft", (int)(r->ascent * 328 / 100));
+    else snprintf(buf, sizeof(buf), "+%d m", r->ascent);
+  }
+  if (r->stops) snprintf(buf + strlen(buf), sizeof(buf) - strlen(buf), "%s%d stop%s", buf[0] ? " \xc2\xb7 " : "", r->stops, r->stops == 1 ? "" : "s");
+  if (r->kind == 0 && r->km10 >= 0) snprintf(buf, sizeof(buf), "Update the phone app for more");
+  graphics_context_set_text_color(ctx, C_DIM);
+  graphics_draw_text(ctx, buf, f18, GRect(6, 124, w - 28, 22), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+
+  // The junctions in order, as signs: two rows of five, the last one "+n" when there are more.
+  if (r->refs[0]) {
+    const int rad = 16, step = 35, x0 = 6 + rad;
+    int n = 0;
+    const char *p = r->refs;
+    while (*p && n < 10) {
+      while (*p == ' ') p++;
+      if (!*p) break;
+      char ref[8]; int k = 0;
+      while (*p && *p != ' ' && k < (int)sizeof(ref) - 1) ref[k++] = *p++;
+      while (*p && *p != ' ') p++;
+      ref[k] = 0;
+      if (strcmp(ref, "...") == 0) break;
+      int left = r->junctions - n;
+      GPoint c = GPoint(x0 + (n % 5) * step, 166 + (n / 5) * 38);
+      if (n == 9 && left > 1) {
+        snprintf(ref, sizeof(ref), "+%d", left);
+        graphics_context_set_text_color(ctx, C_FG);
+        graphics_draw_text(ctx, ref, f18b, GRect(c.x - rad, c.y - 12, 2 * rad + 4, 22), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+      } else prv_draw_node_sign(ctx, c, rad, ref);
+      n++;
+    }
+  } else if (r->km10 < 0) {
+    graphics_draw_text(ctx, "An arrow points the way, no route to follow.", f18, GRect(6, 150, w - 28, 50), GTextOverflowModeWordWrap, GTextAlignmentLeft, NULL);
+  }
+
+  // UP and DOWN: the other routes.
+  if (s_route_n > 1) {
+    graphics_context_set_text_color(ctx, C_DIM);
+    graphics_draw_text(ctx, "\xe2\x96\xb2", s_icon_font_14, GRect(w - 20, 36, 20, 20), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    graphics_draw_text(ctx, "\xe2\x96\xbc", s_icon_font_14, GRect(w - 20, 196, 20, 20), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+  }
+}
+
+static void prv_rdet_move(int d) {
+  if (s_route_n < 2) return;
+  s_rdet_idx = (s_rdet_idx + d + s_route_n) % s_route_n;
+  if (s_route_menu) menu_layer_set_selected_index(s_route_menu, MenuIndex(0, s_rdet_idx + 1), MenuRowAlignCenter, false);
+  layer_mark_dirty(s_rdet_layer);
+}
+static void prv_rdet_up(ClickRecognizerRef rec, void *ctx)   { prv_rdet_move(-1); }
+static void prv_rdet_down(ClickRecognizerRef rec, void *ctx) { prv_rdet_move(1); }
+static void prv_rdet_select(ClickRecognizerRef rec, void *ctx) { prv_route_choose(s_rdet_idx); }
+
+static void prv_rdet_click_config(void *ctx) {
+  window_single_repeating_click_subscribe(BUTTON_ID_UP, 300, prv_rdet_up);
+  window_single_repeating_click_subscribe(BUTTON_ID_DOWN, 300, prv_rdet_down);
+  window_single_click_subscribe(BUTTON_ID_SELECT, prv_rdet_select);
+}
+
+static void prv_rdet_load(Window *win) {
+  Layer *root = window_get_root_layer(win);
+  s_rdet_layer = layer_create(layer_get_bounds(root));
+  layer_set_update_proc(s_rdet_layer, prv_rdet_update);
+  layer_add_child(root, s_rdet_layer);
+}
+
+static void prv_rdet_unload(Window *win) {
+  layer_destroy(s_rdet_layer);
+  s_rdet_layer = NULL;
+}
+
 static void prv_route_load(Window *win) {
   Layer *root = window_get_root_layer(win);
   s_route_menu = menu_layer_create(layer_get_bounds(root));
@@ -941,6 +1126,7 @@ static void prv_route_load(Window *win) {
     .get_cell_height   = prv_route_row_h,
     .draw_row          = prv_route_row,
     .select_click      = prv_route_pick,
+    .select_long_click = prv_route_pick_long,
   });
   menu_layer_set_normal_colors(s_route_menu, C_BG, C_FG);
   menu_layer_set_highlight_colors(s_route_menu, C_LIME, GColorBlack);
@@ -1158,6 +1344,7 @@ static const uint32_t NUM_FONT_RES[NUM_FONTS - 1] = {
   RESOURCE_ID_FONT_ROBOTO_NUM_25, RESOURCE_ID_FONT_ROBOTO_NUM_20,
 };
 static const int NUM_FONT_PX[NUM_FONTS] = { 49, 42, 36, 30, 25, 20 };
+static GFont prv_num_font(int i) { return s_num_fonts[i]; }
 
 static bool prv_field_needs_route(int f) { return f == F_TO_END || f == F_NEXT_TURN || f == F_MAP || f == F_NODE || f == F_NODE_DIST || f == F_STOP; }
 
@@ -2115,6 +2302,8 @@ static void prv_apply_theme(void) {
   s_col_alarm  = s_light ? GColorDarkCandyAppleRed : GColorRed;
   if (s_select_win)  window_set_background_color(s_select_win, C_BG);
   if (s_route_win)   window_set_background_color(s_route_win, C_BG);
+  if (s_rdet_win)    window_set_background_color(s_rdet_win, C_BG);
+  if (s_rdet_layer)  layer_mark_dirty(s_rdet_layer);
   if (s_workout_win) window_set_background_color(s_workout_win, C_BG);
   // Text layers and the route menu keep the colours they were given: set them again.
   if (s_select_win && window_is_loaded(s_select_win)) {
@@ -2520,6 +2709,14 @@ static void prv_init(void) {
     .unload = prv_route_unload,
   });
 
+  s_rdet_win = window_create();
+  window_set_background_color(s_rdet_win, C_BG);
+  window_set_click_config_provider(s_rdet_win, prv_rdet_click_config);
+  window_set_window_handlers(s_rdet_win, (WindowHandlers){
+    .load   = prv_rdet_load,
+    .unload = prv_rdet_unload,
+  });
+
   s_workout_win = window_create();
   window_set_background_color(s_workout_win, C_BG);
   window_set_click_config_provider(s_workout_win, prv_wk_click_config);
@@ -2530,7 +2727,7 @@ static void prv_init(void) {
     .unload    = prv_workout_unload,
   });
 
-  app_message_open(1024, 512);   // inbox: status answer with screens and the route list
+  app_message_open(2048, 512);   // inbox: status answer with screens and the route list
   app_message_register_inbox_received(prv_inbox_received);
   app_message_register_outbox_sent(prv_outbox_sent);
   app_message_register_outbox_failed(prv_outbox_failed);
@@ -2571,6 +2768,7 @@ static void prv_deinit(void) {
   if (s_upload_done_timer) { app_timer_cancel(s_upload_done_timer); s_upload_done_timer = NULL; }
   window_destroy(s_select_win);
   window_destroy(s_route_win);
+  window_destroy(s_rdet_win);
   window_destroy(s_workout_win);
   prv_compass_stop();
   fonts_unload_custom_font(s_icon_font_14);
