@@ -8,6 +8,8 @@
   var $ = function (sel) { return root.querySelector(sel); };
   var byId = function (id) { return document.getElementById(id); };
   var csrf = root.dataset.csrf;
+  var dragJustEnded = false;   // a dragged route was just let go: that release is no click
+  var fineMq = window.matchMedia('(hover: hover) and (pointer: fine)');   // a mouse: the route can be dragged
   var configured = !!root.dataset.configured;
   var accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#aaff00';
 
@@ -438,10 +440,12 @@
       var n = x.n, on = x.on;
       if (!room(x, on ? 38 : labels ? 30 : 18, dimAll && on)) return;
       var m = L.circleMarker([n.lat, n.lon], on
-        ? { radius: 17, color: '#000', weight: 2, fillColor: '#fff', fillOpacity: 1, pane: 'dots', renderer: dotRenderer }
-        : { radius: labels ? 12 : 7, color: '#000', weight: 1.5, fillColor: '#9a9a9a', fillOpacity: 0.7, pane: 'dots', renderer: dotRenderer });
+        ? { radius: 17, color: '#000', weight: 2, fillColor: '#fff', fillOpacity: 1, pane: 'dots', renderer: dotRenderer, bubblingMouseEvents: false }
+        : { radius: labels ? 12 : 7, color: '#000', weight: 1.5, fillColor: '#9a9a9a', fillOpacity: 0.7, pane: 'dots', renderer: dotRenderer, bubblingMouseEvents: false });
+      // bubblingMouseEvents off: a tapped junction is not also a tap on the map (an extra stop).
       if (on || labels) m.bindTooltip(n.ref, { permanent: true, direction: 'center', className: on ? 'node' : 'node dim' });
       m.on('click', function () {
+        if (dragJustEnded) return;                  // the dragged route was let go on this junction
         var p = { lat: n.lat, lon: n.lon, ref: n.ref, name: 'Knooppunt ' + n.ref };
         if (needStart() || mode() === 'loop') { setStart(p); return; }
         if (mode() !== 'nodes') { openCard({ lat: n.lat, lon: n.lon, ref: n.ref, kind: 'node', name: 'Knooppunt ' + n.ref }); return; }
@@ -491,8 +495,121 @@
     redraw(); autoPlan();
   }
 
+  // --- drag the route with the mouse (desktop) ---
+  // Press on the planned route and drag: a dashed bend follows the mouse. Let go on a junction
+  // (junction routes) or anywhere (roads, round trips): the route then goes via that point, in
+  // the place along the route where you took hold of it.
+  function pointAlong(m) {
+    var line = routeLine, acc = 0;
+    if (m <= 0) return L.latLng(line[0][0], line[0][1]);
+    for (var i = 1; i < line.length; i++) {
+      var k = Math.cos(line[i][0] * Math.PI / 180);
+      var dy = (line[i][0] - line[i - 1][0]) * 111320, dx = (line[i][1] - line[i - 1][1]) * 111320 * k, d = Math.sqrt(dx * dx + dy * dy);
+      if (acc + d >= m) { var t = d ? (m - acc) / d : 0; return L.latLng(line[i - 1][0] + t * (line[i][0] - line[i - 1][0]), line[i - 1][1] + t * (line[i][1] - line[i - 1][1])); }
+      acc += d;
+    }
+    var l = line[line.length - 1];
+    return L.latLng(l[0], l[1]);
+  }
+  // The junction under the mouse: the nearest one within 30 px on screen.
+  function nearNode(ll) {
+    var pt = map.latLngToContainerPoint(ll), best = null, bd = 30 * 30;
+    nodes.forEach(function (n) {
+      var q = map.latLngToContainerPoint([n.lat, n.lon]), d = (q.x - pt.x) * (q.x - pt.x) + (q.y - pt.y) * (q.y - pt.y);
+      if (d < bd) { bd = d; best = n; }
+    });
+    return best;
+  }
+  // Screen distance in px from a container point to the planned route, and where along it.
+  function nearRoute(pt) {
+    if (!routeLine) return null;
+    var best = Infinity, bestLL = null, prev = null;
+    for (var i = 0; i < routeLine.length; i++) {
+      var q = map.latLngToContainerPoint(routeLine[i]);
+      if (prev) {
+        var dx = q.x - prev.x, dy = q.y - prev.y, l2 = dx * dx + dy * dy;
+        var t = l2 ? Math.max(0, Math.min(1, ((pt.x - prev.x) * dx + (pt.y - prev.y) * dy) / l2)) : 0;
+        var x = prev.x + t * dx - pt.x, y = prev.y + t * dy - pt.y, d = x * x + y * y;
+        if (d < best) { best = d; bestLL = map.containerPointToLatLng([prev.x + t * dx, prev.y + t * dy]); }
+      }
+      prev = q;
+    }
+    return { px: Math.sqrt(best), ll: bestLL };
+  }
+  // The junctions lie on a layer above the route, so the map itself watches the mouse: pressed
+  // within 8 px of the route, it takes hold of the route instead of moving the map.
+  var dragMode = null, dragging = false;
+  function routeDrag(line, m) { dragMode = fineMq.matches && m !== 'target' ? m : null; }
+  map.on('mousemove', function (e) {
+    var on = !!dragMode && !!routeLine && mode() === dragMode && nearRoute(e.containerPoint).px <= 8;
+    el.classList.toggle('nearroute', on);
+    if (on) el.title = dragMode === 'nodes' ? 'Sleep de route naar een ander knooppunt' : 'Sleep de route om ze via een ander punt te laten lopen';
+    else if (el.title) el.title = '';
+  });
+  map.on('mousedown', function (e) {
+    var m = dragMode;
+    if (!m || dragging || e.originalEvent.button !== 0 || !routeLine || mode() !== m) return;
+    var hit = nearRoute(e.containerPoint);
+    if (!hit || hit.px > 8) return;
+    dragging = true;                              // the map can report one press twice (canvas layers)
+    map.dragging.disable();
+    var start = hit.ll;
+    var at = alongLine({ lat: start.lat, lon: start.lng }), len = lastRes ? lastRes.distanceM : 0;
+    var span = Math.max(150, Math.min(600, len / 8));
+    var a = pointAlong(at - span), b = pointAlong(at + span);
+    var bend = null, dotm = null, target = null, to = start, moved = false, done = false;
+    el.classList.add('dragroute');
+    function move(ev) {
+      var ll = map.mouseEventToLatLng(ev);
+      if (!moved && map.latLngToContainerPoint(ll).distanceTo(e.containerPoint) < 6) return;
+      if (!moved) {
+        moved = true;
+        // Lime dashes on a black casing: readable on the light and the dark map.
+        bend = L.layerGroup([
+          L.polyline([a, start, b], { color: '#000', weight: 7, opacity: 0.85, interactive: false }),
+          L.polyline([a, start, b], { color: accent, weight: 4, dashArray: '8 8', interactive: false }),
+        ]).addTo(map);
+        dotm = L.circleMarker(start, { radius: 9, color: '#000', weight: 2, fillColor: accent, fillOpacity: 1, interactive: false }).addTo(map);
+      }
+      target = m === 'nodes' ? nearNode(ll) : null;
+      to = target ? L.latLng(target.lat, target.lon) : ll;
+      bend.eachLayer(function (l) { l.setLatLngs([a, to, b]); });
+      dotm.setLatLng(to);
+      dotm.setStyle({ fillColor: m === 'nodes' && !target ? '#9a9a9a' : accent });
+    }
+    function up() {
+      if (done) return;
+      done = true; dragging = false;
+      document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up);
+      if (bend) map.removeLayer(bend);
+      if (dotm) map.removeLayer(dotm);
+      map.dragging.enable();
+      el.classList.remove('dragroute');
+      if (!moved) return;                         // a plain click: as before (the map decides)
+      dragJustEnded = true; setTimeout(function () { dragJustEnded = false; }, 50);
+      dropOnRoute(m, at, to, target);
+    }
+    document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
+  });
+  // Where a dragged route was let go: a junction (junction routes) or a stop, in route order.
+  function dropOnRoute(m, at, ll, node) {
+    if (m === 'nodes') {
+      if (!node) { hint('Laat de route los op een knooppunt: ze loopt over knooppunten.'); return; }
+      var i = 0;
+      while (i < picked.length - 1 && alongLine(picked[i]) <= at) i++;
+      picked.splice(i, 0, { lat: node.lat, lon: node.lon, ref: node.ref, name: 'Knooppunt ' + node.ref });
+      syncRefs(); redraw(); showActions(); autoPlan();
+      return;
+    }
+    if (stops.length >= MAX_STOPS) { hint('Hooguit ' + MAX_STOPS + ' tussenstops. Haal er eerst een weg.'); return; }
+    var k = stops.length;
+    if (stopsOrdered) { k = 0; while (k < stops.length && alongLine(stops[k]) <= at) k++; }
+    tapStop({ lat: ll.lat, lon: ll.lng }, k);
+  }
+
   map.on('click', function (e) {
     var m = mode();
+    if (dragJustEnded) return;                      // the mouse let go of a dragged route
     if (takeOwnTap(e)) return;                      // "Eigen stop": this tap marks the stop
     if (!byId('poicard').hidden) { closeCard(); return; }   // a tap beside an open card only closes it
     var p = { lat: e.latlng.lat, lon: e.latlng.lng };
@@ -533,14 +650,19 @@
     openCard({ lat: r.lat, lon: r.lon, kind: 'place', name: p.name });
   }
   // What a found place or a card can be: the start, the end (or the target) or a stop.
-  function tapStop(p) {
+  function tapStop(p, at) {
     if (stops.length >= MAX_STOPS) { hint('Hooguit ' + MAX_STOPS + ' tussenstops. Tik een stop aan om hem weg te halen.'); return; }
     var st = { lat: p.lat, lon: p.lon, name: 'Eigen stop', kind: 'own' };
-    stops.push(st); stopsChanged();
-    // Its address as the name, unless it was renamed in the meantime.
-    fetch('/plannen/adres?' + new URLSearchParams({ lat: p.lat, lon: p.lon }), { credentials: 'same-origin' })
+    if (at >= 0 && at < stops.length) stops.splice(at, 0, st); else stops.push(st);
+    stopsChanged();
+    nameOwn(st);
+  }
+  // An own stop gets its address as the name, unless it was renamed in the meantime.
+  function nameOwn(st) {
+    var was = st.name;
+    fetch('/plannen/adres?' + new URLSearchParams({ lat: st.lat, lon: st.lon }), { credentials: 'same-origin' })
       .then(function (r) { return r.json(); }).then(function (res) {
-        if (res && res.name && st.name === 'Eigen stop' && stops.indexOf(st) >= 0) { st.name = res.name.slice(0, 60); drawStops(); renderList(); autoPlan(); }
+        if (res && res.name && st.name === was && stops.indexOf(st) >= 0) { st.name = res.name.slice(0, 60); st.auto = true; drawStops(); renderList(); autoPlan(); }
       }).catch(function () {});
   }
   function act(what, p) {
@@ -905,7 +1027,20 @@
   map.on('zoomend', function () { if (pois.length) drawPois(); });
   function drawStops() {
     stopLayer.clearLayers();
-    stops.forEach(function (s, i) { placeMarker(s, true, stops.length > 1 ? i + 1 : 0).addTo(stopLayer); });
+    stops.forEach(function (s, i) {
+      var mk = placeMarker(s, true, stops.length > 1 ? i + 1 : 0).addTo(stopLayer);
+      // With a mouse an own stop can be dragged to another spot; it keeps its place in the order.
+      if (s.kind === 'own' && fineMq.matches && mk.dragging) {
+        mk.dragging.enable();
+        mk.on('dragend', function () {
+          var ll = mk.getLatLng();
+          s.lat = ll.lat; s.lon = ll.lng;
+          var named = s.auto || s.name === 'Eigen stop';
+          stopsChanged();
+          if (named) { s.name = 'Eigen stop'; nameOwn(s); }
+        });
+      }
+    });
     var list = byId('planstops');
     list.innerHTML = '';
     list.hidden = !stops.length || mode() === 'target';
@@ -1172,9 +1307,10 @@
         if (!typedName()) byId('routename').value = res.name;
         resultLayer.clearLayers();
         var line = L.polyline(res.line, { color: '#000', weight: 9, opacity: 0.9 }).addTo(resultLayer);
-        L.polyline(res.line, { color: accent, weight: 5 }).addTo(resultLayer);
+        L.polyline(res.line, { color: accent, weight: 5, interactive: false }).addTo(resultLayer);
         if (window.routeArrows) routeArrows(map, resultLayer, res.line, 'arrows');
         routeLine = res.line;
+        routeDrag(line, m);
         if (nodes.length) drawNodes();
         // A round trip is always shown whole; otherwise zoom out only when the route does not
         // fit, so tapping junctions keeps its place on the map.
@@ -1302,7 +1438,12 @@
     }
     var items = [];
     vias().forEach(function (v) { items.push({ type: 'via', p: v, name: viaLabel(v, picked.indexOf(v)), at: alongLine(v) }); });
-    lastRes.nodes.forEach(function (n) { items.push({ type: 'node', ref: n.ref, at: n.at }); });
+    var chosen = vias();
+    lastRes.nodes.forEach(function (n) {
+      // A junction you chose has its own row already.
+      if (chosen.some(function (v) { return v.ref === n.ref && Math.abs(alongLine(v) - n.at) < 300; })) return;
+      items.push({ type: 'node', ref: n.ref, at: n.at });
+    });
     lastRes.stops.forEach(function (x) { items.push({ type: 'stop', name: x.name, kind: x.kind, lat: x.lat, lon: x.lon, at: x.at }); });
     items.sort(function (a, b) { return a.at - b.at || (a.type === 'node' ? -1 : 1); });
     var len = lastRes.distanceM;
@@ -1312,8 +1453,26 @@
     return [{ type: 'start', ref: first && first.ref, name: s && s.name, at: 0 }].concat(items,
       [{ type: 'end', ref: last ? last.ref : lastRes.loop && first ? first.ref : null, name: !lastRes.loop && e ? e.name : '', at: len, loop: lastRes.loop }]);
   }
-  // Via points (not the end; in the junction mode the junctions have their own rows).
-  function vias() { return mode() === 'point' ? picked.filter(function (p) { return !p.end; }) : []; }
+  // Via points, not the end: in the junction mode the junctions you chose (they get their own
+  // rows, to move or remove), on roads the searched via points.
+  function vias() {
+    var m = mode();
+    return m === 'point' ? picked.filter(function (p) { return !p.end; }) : m === 'nodes' ? picked.slice(0, -1) : [];
+  }
+  // The chosen points in the order they can be moved in: in the junction mode the end (the last
+  // junction) moves along, on roads the end stays the end.
+  function viaOrder() { return mode() === 'nodes' ? picked.slice() : vias(); }
+  function setViaOrder(list) {
+    picked = mode() === 'nodes' ? list : list.concat(picked.filter(function (p) { return p.end; }));
+    if (mode() === 'nodes') syncRefs();
+    redraw(); showActions(); autoPlan();
+  }
+  function moveVia(p, d) {
+    var list = viaOrder(), i = list.indexOf(p), j = i + d;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    list.splice(j, 0, list.splice(i, 1)[0]);
+    setViaOrder(list);
+  }
   // Metres along the planned line to the point nearest p (for the list order and the km).
   function alongLine(p) {
     var line = routeLine || [], best = 0, bd = Infinity, acc = 0, k = Math.cos(p.lat * Math.PI / 180);
@@ -1353,7 +1512,7 @@
       var what = document.createElement('span'); what.className = 'what';
       var t = document.createElement('b'), sub = document.createElement('small');
       if (it.type === 'node') { t.textContent = 'Knooppunt ' + it.ref; sub.textContent = ''; }
-      else if (it.type === 'via') { t.textContent = it.name; sub.textContent = 'Via-punt'; }
+      else if (it.type === 'via') { t.textContent = it.name; sub.textContent = it.p.ref ? 'Gekozen knooppunt' : 'Via-punt'; }
       else if (it.type === 'stop') {
         // The name of a stop: tap it and type (Enter or tapping elsewhere keeps it).
         t = document.createElement('input');
@@ -1430,6 +1589,40 @@
         li.dataset.stop = String(si);
       }
       if (it.type === 'via') {
+        var vlist = viaOrder(), vi = vlist.indexOf(it.p);
+        if (vlist.length > 1) {
+          var vgrip = document.createElement('button');
+          vgrip.type = 'button'; vgrip.className = 'grip small';
+          vgrip.setAttribute('aria-label', it.name + ' verplaatsen (pijltjestoetsen)');
+          vgrip.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 8h14M5 12h14M5 16h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+          vgrip.addEventListener('pointerdown', function (e) {
+            dragRows(e, li, 'li.via', function (from, to) {
+              var rows = viaRows(), list = viaOrder(), moved = rows.splice(from, 1)[0];
+              rows.splice(to, 0, moved);
+              // The rows in their new order, then whatever is not a row (the end) where it was.
+              var rest = list.filter(function (x) { return rows.indexOf(x) < 0; });
+              setViaOrder(mode() === 'nodes' ? rows.concat(rest) : rows);
+            });
+          });
+          vgrip.addEventListener('keydown', function (e) {
+            var d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+            if (!d) return;
+            e.preventDefault();
+            var p0 = it.p;
+            moveVia(p0, d);
+            var k = viaRows().indexOf(p0), again = rlist.querySelectorAll('li.via .grip')[k]; if (again) again.focus();
+          });
+          side.appendChild(vgrip);
+          [['▲', -1, 'eerder'], ['▼', 1, 'later']].forEach(function (x) {
+            var b = document.createElement('button');
+            b.type = 'button'; b.className = 'mv small'; b.textContent = x[0];
+            b.setAttribute('aria-label', it.name + ' ' + x[2]);
+            b.disabled = x[1] < 0 ? vi <= 0 : vi >= vlist.length - 1;
+            b.addEventListener('click', function () { moveVia(it.p, x[1]); });
+            side.appendChild(b);
+          });
+        }
+        li.dataset.via = String(picked.indexOf(it.p));
         var vdel = document.createElement('button');
         vdel.type = 'button'; vdel.className = 'del small'; vdel.textContent = '✕';
         vdel.setAttribute('aria-label', it.name + ' weghalen');
@@ -1441,7 +1634,8 @@
     });
     var note = byId('rlnote');
     note.textContent = !lastRes ? (stops.length ? 'Kilometers volgen zodra de route gepland is.' : 'Nog geen route.')
-      : drag ? 'Sleep een stop aan ' + '≡' + ' naar een andere plek in de volgorde.' : '';
+      : drag || vias().length ? 'Sleep een rij aan ' + '≡' + ' naar een andere plek in de volgorde.' : '';
+    if (lastRes && fineMq.matches && mode() !== 'target') note.textContent += (note.textContent ? ' ' : '') + 'Op de kaart sleep je de route met de muis via een ander punt.';
     byId('rladdbtn').disabled = stops.length >= MAX_STOPS || mode() === 'target';
     byId('rladdbtn').textContent = stops.length >= MAX_STOPS ? 'Hooguit ' + MAX_STOPS + ' tussenstops' : '+ Tussenstop';
   }
@@ -1451,10 +1645,18 @@
     stopsOrdered = true;                             // in riding order; plan() sends it reversed when needed
     stopsChanged();
   }
-  // Drag a stop by its handle: the row follows the finger; where it is let go decides the order.
+  function viaRows() { return Array.prototype.map.call(rlist.querySelectorAll('li.via'), function (li) { return picked[Number(li.dataset.via)]; }); }
   function dragStop(e, li) {
+    dragRows(e, li, 'li.stop', function (from, to) {
+      var order = stopOrder();
+      order.splice(to, 0, order.splice(from, 1)[0]);
+      reorder(order);
+    });
+  }
+  // Drag a row by its handle: the row follows the finger; where it is let go decides the order.
+  function dragRows(e, li, sel, done) {
     e.preventDefault();
-    var h = e.currentTarget, y0 = e.clientY, rows = Array.prototype.slice.call(rlist.querySelectorAll('li.stop'));
+    var h = e.currentTarget, y0 = e.clientY, rows = Array.prototype.slice.call(rlist.querySelectorAll(sel));
     var from = rows.indexOf(li), to = from;
     h.setPointerCapture(e.pointerId);
     li.classList.add('dragging');
@@ -1467,9 +1669,7 @@
       h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up);
       li.classList.remove('dragging'); li.style.transform = '';
       if (to === from) return;
-      var order = stopOrder();
-      order.splice(to, 0, order.splice(from, 1)[0]);
-      reorder(order);
+      done(from, to);
     }
     h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
   }
