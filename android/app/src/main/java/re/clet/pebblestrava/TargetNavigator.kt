@@ -8,7 +8,7 @@ import kotlin.math.roundToInt
 /** What the GPS service needs from a guide: a route (Navigator) or a single target point. */
 interface Guide {
     fun update(lat: Double, lon: Double): Navigator.Guidance
-    fun localPath(behindM: Double = 120.0, aheadM: Double = 500.0, maxPoints: Int = 40): List<Pair<Int, Int>>
+    fun localPath(behindM: Double = 200.0, aheadM: Double = 1500.0, maxPoints: Int = 60): List<Pair<Int, Int>>
 }
 
 /**

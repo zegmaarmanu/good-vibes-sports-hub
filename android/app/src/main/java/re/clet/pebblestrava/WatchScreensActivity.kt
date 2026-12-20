@@ -42,7 +42,7 @@ class WatchScreensActivity : AppCompatActivity() {
         screens = load(this)
         val page = Ui.page(this)
         page.addView(Ui.title(this, "Watch-schermen"))
-        page.addView(Ui.hint(this, "Tijdens een activiteit wissel je met de onderste knop van scherm. Tik een vak aan om te kiezen wat erin staat. Volg je geen route, dan tonen de route-vakken (kaart, afslag, tot het einde) een doorgestreept route-icoontje."))
+        page.addView(Ui.hint(this, "Tijdens een activiteit wissel je met de onderste knop van scherm. Tik een vak aan om te kiezen wat erin staat. Volg je geen route, dan tonen de route-vakken (kaart, afslag, tot het einde) een doorgestreept route-icoontje. Op een scherm met de routekaart zoom je met de middelste knop lang ingedrukt: 125 m, 250 m, 500 m, 1 km. Je kunt tot ${WatchScreens.MAX_PAGES} schermen maken."))
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         page.addView(list)
         setContentView(ScrollView(this).apply {

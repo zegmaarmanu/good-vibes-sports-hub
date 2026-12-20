@@ -39,8 +39,8 @@ class WatchScreensTest {
         val again = s.withNodes(true)
         assertEquals(s.pages.size, again.pages.size)
         assertEquals(s.pages, s.withNodes(false).pages)
-        // Five screens full: none is overwritten.
-        val five = List(5) { WatchScreens.Page(5, listOf(1, 4, 5, 7)) }
+        // All screens full: none is overwritten.
+        val five = List(WatchScreens.MAX_PAGES) { WatchScreens.Page(5, listOf(1, 4, 5, 7)) }
         val full = WatchScreens(false, five).withNodes(true)
         assertEquals(five, full.pages)
         assert(full.nodes && !full.hasNodeScreen)
@@ -51,5 +51,27 @@ class WatchScreensTest {
         for (l in WatchScreens.LAYOUTS) for (b in l.boxes) {
             assert(b[0] >= 0 && b[1] >= 0 && b[0] + b[2] <= WatchScreens.W && b[1] + b[3] <= WatchScreens.H)
         }
+    }
+
+    @Test
+    fun version2OnlyWhenNeeded() {
+        val four = WatchScreens.Page(5, listOf(1, 4, 5, 7))
+        // Fits an older watch app: version 1, four fields per page.
+        assertEquals(1, WatchScreens(false, List(5) { four }).toBytes()[0].toInt())
+        // Six pages: version 2, five fields per page.
+        val six = WatchScreens(false, List(6) { four }).toBytes()
+        assertEquals(2, six[0].toInt()); assertEquals(6, six[2].toInt())
+        assertEquals(3 + 6 * 6 + 3, six.size)
+        assertArrayEquals(byteArrayOf(5, 1, 4, 5, 7, 0), six.copyOfRange(3, 9))
+        // The five-box layout: version 2, the fifth field sent too.
+        val center = WatchScreens(false, listOf(WatchScreens.Page(8, listOf(11, 1, 4, 5, 7)))).toBytes()
+        assertArrayEquals(byteArrayOf(2, 4, 1, 8, 11, 1, 4, 5, 7), center.copyOfRange(0, 9))
+        // The new field "Afstand tot knooppunt": version 2.
+        assertEquals(2, WatchScreens(false, listOf(WatchScreens.Page(5, listOf(18, 0, 0, 0)))).toBytes()[0].toInt())
+        // A leftover fifth field after switching back to four boxes does not force version 2.
+        assertEquals(1, WatchScreens(false, listOf(WatchScreens.Page(5, listOf(1, 4, 5, 7, 18)))).toBytes()[0].toInt())
+        // Five fields survive the JSON round trip.
+        val s = WatchScreens(false, listOf(WatchScreens.Page(8, listOf(11, 1, 4, 5, 7))))
+        assertEquals(s, WatchScreens.fromJson(s.toJson()))
     }
 }

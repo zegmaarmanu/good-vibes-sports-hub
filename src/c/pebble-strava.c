@@ -29,13 +29,14 @@
 #define PERSIST_KEY_RIDE_PAUSED   12
 #define PERSIST_KEY_RIDE_ELAPSED  13  // seconds, at PERSIST_KEY_RIDE_SAVED_AT
 #define PERSIST_KEY_RIDE_SAVED_AT 14
+#define PERSIST_KEY_MAP_ZOOM      15  // index in MAP_ZOOM_M
 
 // Ride screens: pages of boxes, see "Ride screens" below.
-#define MAX_PAGES 5
-#define CELLS     4
+#define MAX_PAGES 10
+#define CELLS     5
 enum { F_NONE, F_SPEED, F_AVG, F_PACE, F_DIST, F_TIME, F_CLOCK, F_HR, F_TO_END, F_NEXT_TURN, F_COMPASS, F_MAP, F_NODE, F_STOP,
-       F_LAST_KM, F_AVG_PACE, F_ZONE, F_COACH, F_COUNT };
-enum { L_ONE = 1, L_TWO_ROWS, L_BIG_TWO, L_TWO_BIG, L_GRID, L_THREE_ROWS, L_FOUR_ROWS, L_COUNT };
+       F_LAST_KM, F_AVG_PACE, F_ZONE, F_COACH, F_NODE_DIST, F_COUNT };
+enum { L_ONE = 1, L_TWO_ROWS, L_BIG_TWO, L_TWO_BIG, L_GRID, L_THREE_ROWS, L_FOUR_ROWS, L_CENTER_FOUR, L_COUNT };
 typedef struct { uint8_t layout; uint8_t f[CELLS]; } Page;
 static Page s_pages[MAX_PAGES] = {
   { L_GRID,       { F_SPEED, F_DIST, F_TIME, F_HR } },
@@ -82,8 +83,13 @@ static GColor s_col_bg, s_col_fg, s_col_dim, s_col_faint, s_col_accent, s_col_al
 #define C_ALARM   s_col_alarm       // red: something does not work (heart rate, GPS, upload)
 
 #define NAV_TURN_WARN_M 60
-#define NAV_MAP_M       250  // metres from the rider to the top of the map
-#define NAV_PATH_MAX    40   // points in the route piece sent by the phone   // vibrate once when the next turn comes within this distance
+// Map zoom: metres from the rider to the top of the map. Long SELECT on a map screen
+// steps through them; the phone sends the route up to 1500 m ahead.
+static const int MAP_ZOOM_M[] = { 125, 250, 500, 1000 };
+#define MAP_ZOOMS 4
+static int s_map_zoom = 1;   // 250 m
+#define NAV_MAP_M       (MAP_ZOOM_M[s_map_zoom])
+#define NAV_PATH_MAX    60   // points in the route piece sent by the phone
 
 // === App state ===
 
@@ -233,6 +239,7 @@ static void prv_sel_busy_update(Layer *layer, GContext *ctx);
 static Layer *s_sel_busy;   // main screen during a ride: covers the sport choice
 static void prv_toggle_light(void);
 static bool prv_riding(void);
+static bool prv_page_has(int p, int f1, int f2);
 
 // === AppMessage ===
 
@@ -800,10 +807,24 @@ static void prv_wk_down(ClickRecognizerRef r, void *ctx) {
 
 static void prv_long_down(ClickRecognizerRef r, void *ctx) { prv_toggle_light(); }
 
+// Long SELECT on a screen with the map: next zoom step (125, 250, 500, 1000 m, then back).
+// Elsewhere it does what a short press does, so a long press never gets lost.
+static void prv_wk_select_long(ClickRecognizerRef r, void *ctx) {
+  if ((s_state == STATE_ACTIVE || s_state == STATE_PAUSED) && prv_page_has(s_page, F_MAP, F_MAP)) {
+    s_map_zoom = (s_map_zoom + 1) % MAP_ZOOMS;
+    persist_write_int(PERSIST_KEY_MAP_ZOOM, s_map_zoom + 1);
+    vibes_short_pulse();
+    update_workout_display();
+    return;
+  }
+  prv_wk_select(r, ctx);
+}
+
 static void prv_wk_click_config(void *ctx) {
   window_single_click_subscribe(BUTTON_ID_DOWN,   prv_wk_down);
   window_long_click_subscribe(BUTTON_ID_DOWN, 700, prv_long_down, NULL);
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_wk_select);
+  window_long_click_subscribe(BUTTON_ID_SELECT, 600, prv_wk_select_long, NULL);
   window_single_click_subscribe(BUTTON_ID_UP,     prv_wk_up);
   window_single_click_subscribe(BUTTON_ID_BACK,   prv_wk_back);
   window_long_click_subscribe(BUTTON_ID_BACK, 2000, prv_wk_back_long, NULL);
@@ -1128,7 +1149,7 @@ static const uint32_t NUM_FONT_RES[NUM_FONTS - 1] = {
 };
 static const int NUM_FONT_PX[NUM_FONTS] = { 49, 42, 36, 30, 25, 20 };
 
-static bool prv_field_needs_route(int f) { return f == F_TO_END || f == F_NEXT_TURN || f == F_MAP || f == F_NODE || f == F_STOP; }
+static bool prv_field_needs_route(int f) { return f == F_TO_END || f == F_NEXT_TURN || f == F_MAP || f == F_NODE || f == F_NODE_DIST || f == F_STOP; }
 
 static bool prv_page_has(int p, int f1, int f2) {
   for (int i = 0; i < CELLS; i++) if (s_pages[p].f[i] == f1 || s_pages[p].f[i] == f2) return true;
@@ -1159,6 +1180,11 @@ static int prv_layout_cells(int layout, GRect *r) {
       r[0] = GRect(0, 0, 200, 69); r[1] = GRect(0, 69, 200, 69); r[2] = GRect(0, 138, 200, 68); return 3;
     case L_FOUR_ROWS:
       r[0] = GRect(0, 0, 200, 52); r[1] = GRect(0, 52, 200, 51); r[2] = GRect(0, 103, 200, 52); r[3] = GRect(0, 155, 200, 51); return 4;
+    case L_CENTER_FOUR:
+      // One big box in the middle, two small ones above it and two below.
+      r[0] = GRect(0, 52, 200, 102);
+      r[1] = GRect(0, 0, 100, 52);   r[2] = GRect(100, 0, 100, 52);
+      r[3] = GRect(0, 154, 100, 52); r[4] = GRect(100, 154, 100, 52); return 5;
     case L_GRID:
     default:
       r[0] = GRect(0, 0, 100, 103); r[1] = GRect(100, 0, 100, 103);
@@ -1264,6 +1290,16 @@ static void prv_field_text(int f, CellText *c) {
       c->label = "HR"; c->unit = "bpm";
       if (s_hr_bpm > 0) snprintf(c->val, n, "%d", s_hr_bpm); else snprintf(c->val, n, "--");
       break;
+    case F_NODE_DIST: {
+      // Distance to the next junction as a plain number; the label names the junction.
+      static char nlabel[16];
+      if (s_node_known && s_node_ref[0]) {
+        snprintf(nlabel, sizeof(nlabel), "TO %s", s_node_ref);
+        c->label = nlabel;
+        c->unit = prv_num_dist(c->val, n, (uint32_t)s_node_dist);
+      } else { c->label = "TO NODE"; snprintf(c->val, n, "--"); }
+      break;
+    }
     case F_TO_END:
       c->label = NAV_IS_TARGET ? "TO TARGET" : "TO END";
       c->unit = prv_num_dist(c->val, n, (uint32_t)s_nav_dist_end);
@@ -1574,6 +1610,19 @@ static void prv_draw_node(GContext *ctx, GRect b) {
   char after[16] = "";
   if (s_node_next[0]) snprintf(after, sizeof(after), "then %s", s_node_next);
 
+  if (row && b.size.w < 150) {
+    // Small box (five-box screen): sign left, distance right of it.
+    int r = b.size.h / 2 - 5;
+    prv_draw_node_sign(ctx, GPoint(4 + r, b.size.h / 2), r, s_node_ref);
+    int x = 2 * r + 8;
+    graphics_context_set_text_color(ctx, C_FG);
+    graphics_draw_text(ctx, d, mid, GRect(x, b.size.h / 2 - 20, b.size.w - x - 2, 22),
+                       GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    graphics_context_set_text_color(ctx, C_DIM);
+    graphics_draw_text(ctx, unit, small, GRect(x, b.size.h / 2, b.size.w - x - 2, 18),
+                       GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    return;
+  }
   if (row) {
     // Row: sign left, arrow, distance right.
     int r = b.size.h / 2 - 3;
@@ -1667,6 +1716,19 @@ static void prv_draw_map(GContext *ctx, GRect b) {
     graphics_fill_circle(ctx, me, 8);
     graphics_context_set_fill_color(ctx, C_FG);
     graphics_fill_circle(ctx, me, 6);
+  }
+
+  // Zoom: how far ahead the top of the map is, bottom left (long SELECT changes it).
+  if (b.size.h >= 80) {
+    static const char *const ZL_M[]  = { "125 m", "250 m", "500 m", "1 km" };
+    static const char *const ZL_YD[] = { "140 yd", "270 yd", "550 yd", "0.6 mi" };
+    const char *zl = (s_imperial ? ZL_YD : ZL_M)[s_map_zoom];
+    GFont zf = fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
+    GSize zs = prv_text_size(zl, zf);
+    graphics_context_set_fill_color(ctx, C_BG);
+    graphics_fill_rect(ctx, GRect(2, b.size.h - 18, zs.w + 8, 16), 3, GCornersAll);
+    graphics_context_set_text_color(ctx, C_DIM);
+    graphics_draw_text(ctx, zl, zf, GRect(6, b.size.h - 20, zs.w + 4, 18), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
   }
 
   // Small compass, top right under the band.
@@ -1782,7 +1844,7 @@ static void prv_cell_update(Layer *layer, GContext *ctx) {
     bool no_route = prv_field_needs_route(f) && s_nav_state == NAV_NONE;
     char label[24];
     snprintf(label, sizeof(label), c.unit[0] && !no_route ? "%s %s" : "%s", c.label, c.unit);
-    if (b.size.h < 60) {
+    if (b.size.h < 60 && b.size.w >= 150) {
       // Row: label left, number right.
       graphics_context_set_text_color(ctx, dim);
       graphics_draw_text(ctx, label, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
@@ -1933,29 +1995,32 @@ static void prv_next_page(void) {
   update_workout_display();
 }
 
-// --- settings from the phone: SCREENS = [version 1, flags, n, (layout, f0..f3) x n] ---
+// --- settings from the phone ---
+// SCREENS = [version, flags, n, (layout, f0..f3) x n] in version 1 (at most 5 pages),
+// [2, flags, n, (layout, f0..f4) x n] in version 2 (five boxes, at most 10 pages).
 
 static bool prv_screens_from_bytes(const uint8_t *d, int len) {
-  if (len < 3 || d[0] != 1) return false;
+  if (len < 3 || (d[0] != 1 && d[0] != 2)) return false;
+  int cells = d[0] == 2 ? 5 : 4;
   int n = d[2];
-  if (n < 1 || n > MAX_PAGES || len < 3 + n * (1 + CELLS)) return false;
+  if (n < 1 || n > MAX_PAGES || len < 3 + n * (1 + cells)) return false;
   for (int p = 0; p < n; p++) {
-    const uint8_t *q = d + 3 + p * (1 + CELLS);
+    const uint8_t *q = d + 3 + p * (1 + cells);
     if (q[0] < 1 || q[0] >= L_COUNT) return false;
-    for (int i = 0; i < CELLS; i++) if (q[1 + i] >= F_COUNT) return false;
+    for (int i = 0; i < cells; i++) if (q[1 + i] >= F_COUNT) return false;
   }
   s_light  = d[1] & 1;
   s_nodes  = (d[1] & 2) != 0;
   s_page_n = n;
   for (int p = 0; p < n; p++) {
-    const uint8_t *q = d + 3 + p * (1 + CELLS);
+    const uint8_t *q = d + 3 + p * (1 + cells);
     s_pages[p].layout = q[0];
-    for (int i = 0; i < CELLS; i++) s_pages[p].f[i] = q[1 + i];
+    for (int i = 0; i < CELLS; i++) s_pages[p].f[i] = i < cells ? q[1 + i] : F_NONE;
   }
   if (s_page >= s_page_n) s_page = 0;
   // Extras after the pages (newer phone app): max. heart rate, target pace (2 bytes, little
   // endian, s per km), flags bit 2 = splits. An older phone sends none: keep the defaults.
-  int x = 3 + n * (1 + CELLS);
+  int x = 3 + n * (1 + cells);
   if (len >= x + 3) {
     if (d[x] >= 120) s_max_hr = d[x];
     s_target_pace = d[x + 1] | (d[x + 2] << 8);
@@ -2072,8 +2137,8 @@ static void prv_nav_apply(DictionaryIterator *iter) {
   if (prv_node_mode()) {
     // Junction route: the next junction stays in front, also off route (its arrow points the way).
     bool start = !had_node || prev_state == NAV_NONE;
-    if ((start || (s_nav_state == NAV_OFF_ROUTE && prev_state != NAV_OFF_ROUTE)) && !prv_page_has(s_page, F_NODE, F_NODE)) {
-      for (int p = 0; p < s_page_n; p++) if (prv_page_has(p, F_NODE, F_NODE)) { prv_goto_page(p); break; }
+    if ((start || (s_nav_state == NAV_OFF_ROUTE && prev_state != NAV_OFF_ROUTE)) && !prv_page_has(s_page, F_NODE, F_NODE_DIST)) {
+      for (int p = 0; p < s_page_n; p++) if (prv_page_has(p, F_NODE, F_NODE_DIST)) { prv_goto_page(p); break; }
     }
   } else if (s_nav_state == NAV_OFF_ROUTE && prev_state != NAV_OFF_ROUTE && !prv_page_has(s_page, F_MAP, F_NEXT_TURN)) {
     // Off route: jump to a page that shows the way back, if this one does not.
@@ -2280,7 +2345,7 @@ static void prv_toggle_light(void) {
     persist_read_data(PERSIST_KEY_SCREENS, buf, len);
   } else {
     // Never received screens from the phone: store the defaults in use.
-    buf[0] = 1; buf[1] = s_nodes ? 2 : 0; buf[2] = (uint8_t)s_page_n;
+    buf[0] = 2; buf[1] = s_nodes ? 2 : 0; buf[2] = (uint8_t)s_page_n;
     for (int p = 0; p < s_page_n; p++) {
       buf[3 + p * (1 + CELLS)] = s_pages[p].layout;
       for (int i = 0; i < CELLS; i++) buf[4 + p * (1 + CELLS) + i] = s_pages[p].f[i];
@@ -2343,6 +2408,8 @@ static void prv_init(void) {
   }
   prv_apply_theme();
   int iv;
+  iv = persist_read_int(PERSIST_KEY_MAP_ZOOM);
+  if (iv >= 1 && iv <= MAP_ZOOMS) s_map_zoom = iv - 1;
   iv = persist_read_int(PERSIST_KEY_HR_CYCLING);
   if (iv >= 1 && iv <= 30) s_hr_interval_s[SPORT_CYCLING] = iv;
   iv = persist_read_int(PERSIST_KEY_HR_RUNNING);
