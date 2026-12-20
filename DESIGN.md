@@ -193,6 +193,7 @@ Een kort BACK na de vraag houdt de rit; na 5 s verdwijnt de vraag vanzelf.
 
 - Schakelaar in de app bij "Watch-schermen indelen" (Uit/Aan); gaat mee als bit 1 van de vlaggen in de SCREENS-bytes, dus geen nieuw berichttype.
 - Alleen actief bij een route met knooppunten. Dan: geen dubbele tril voor elke afslag; bij de start en bij afwijken springt de watch naar het scherm met "Volgend knooppunt" (de pijl wijst de weg). Drie korte trillen bij elk bereikt knooppunt, de afwijk-tril en de finish-tril blijven.
+- **Knooppunt bereikt (2026-12-20):** naast de drie trillen een kaart over het hele scherm, 10 s: bovenaan een lime band "AT JUNCTION" met het bereikte nummer en een vinkje, eronder NEXT met het volgende knooppunt groot, de pijl ernaartoe (draait mee met het kompas), de afstand en "then …". Was het het laatste: "LAST JUNCTION, follow the route to the finish". DOWN of BACK sluit de kaart; SELECT en UP doen gewoon hun werk.
 - Aanzetten voegt een scherm "Volgend knooppunt + tot het einde" toe als er nog geen is en er plaats is; bij een volle set schermen (10) wordt niets overschreven, de app toont dan een hint.
 
 ## Eén volgende stap per scherm (mobile first, 2026-12-11)

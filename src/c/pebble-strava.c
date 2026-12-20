@@ -192,6 +192,10 @@ static int  s_banner_alert = 0;        // 0 = no banner
 static char s_banner_name[96] = "";
 #define BANNER_SPLIT 9                 // s_banner_alert for a km (or mile) split
 static char s_banner_title[24] = "";
+// Junction reached: a screen-filling card for 10 s with the junction you are at and, big,
+// the next one with its arrow and distance. DOWN or BACK closes it.
+static AppTimer *s_node_pop_timer = NULL;
+static char s_node_reached[9] = "";
 
 // Running aids (2026-12-16): splits per km (per mile in imperial units), heart-rate zone and a
 // target pace, the last two sent by the phone after the screens (SCREENS extras).
@@ -240,6 +244,10 @@ static Layer *s_sel_busy;   // main screen during a ride: covers the sport choic
 static void prv_toggle_light(void);
 static bool prv_riding(void);
 static bool prv_page_has(int p, int f1, int f2);
+static void prv_compass_start(void);
+static void prv_compass_stop(void);
+static void prv_node_pop_close(void);
+static Layer *s_node_pop;
 
 // === AppMessage ===
 
@@ -762,6 +770,7 @@ static void prv_wk_back(ClickRecognizerRef r, void *ctx) {
     return;
   }
   if (s_state == STATE_UPLOADING) return;
+  if (s_node_pop && !layer_get_hidden(s_node_pop)) { prv_node_pop_close(); return; }
   // Asked "discard?": a short BACK keeps the ride.
   if (s_cancel_armed) { prv_cancel_disarm(); update_workout_display(); return; }
 
@@ -802,6 +811,7 @@ static void prv_wk_back_long(ClickRecognizerRef r, void *ctx) {
 // DOWN: next page of the ride screens.
 static void prv_wk_down(ClickRecognizerRef r, void *ctx) {
   if (s_state != STATE_ACTIVE && s_state != STATE_PAUSED) return;
+  if (s_node_pop && !layer_get_hidden(s_node_pop)) { prv_node_pop_close(); return; }
   prv_next_page();
 }
 
@@ -1821,6 +1831,71 @@ static void prv_draw_stop(GContext *ctx, GRect b) {
   if (r >= 10) prv_draw_arrow(ctx, GPoint(b.size.w / 2, top + h / 2), r, s_stop_bearing - up);
 }
 
+// --- junction reached card ---
+
+static void prv_node_pop_update(Layer *layer, GContext *ctx) {
+  if (!s_node_reached[0]) return;
+  GRect b = layer_get_bounds(layer);
+  GFont small = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+  GFont big   = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
+  graphics_context_set_fill_color(ctx, C_BG);
+  graphics_fill_rect(ctx, b, 0, GCornerNone);
+  // Top: lime band "AT JUNCTION" with the junction just reached and a tick.
+  graphics_context_set_fill_color(ctx, C_LIME);
+  graphics_fill_rect(ctx, GRect(0, 0, b.size.w, 50), 0, GCornerNone);
+  graphics_context_set_text_color(ctx, GColorBlack);
+  graphics_draw_text(ctx, "AT JUNCTION", small, GRect(8, 2, 120, 22), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+  graphics_draw_text(ctx, s_node_reached, s_num_fonts[4], GRect(8, 18, 100, 32), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+  graphics_context_set_stroke_color(ctx, GColorBlack);
+  graphics_context_set_stroke_width(ctx, 5);
+  graphics_draw_line(ctx, GPoint(150, 26), GPoint(162, 38));
+  graphics_draw_line(ctx, GPoint(162, 38), GPoint(184, 12));
+  if (!s_node_ref[0]) {
+    // That was the last one.
+    graphics_context_set_text_color(ctx, C_FG);
+    graphics_draw_text(ctx, "LAST JUNCTION", big, GRect(0, 90, b.size.w, 30), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    graphics_context_set_text_color(ctx, C_DIM);
+    graphics_draw_text(ctx, "follow the route to the finish", small, GRect(10, 122, b.size.w - 20, 44),
+                       GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
+    return;
+  }
+  // Below: NEXT, the next junction big, the arrow towards it, the distance and the one after.
+  graphics_context_set_text_color(ctx, C_DIM);
+  graphics_draw_text(ctx, "NEXT", small, GRect(8, 54, 80, 22), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+  if (s_node_next[0]) {
+    char after[16];
+    snprintf(after, sizeof(after), "then %s", s_node_next);
+    graphics_draw_text(ctx, after, small, GRect(100, 54, b.size.w - 108, 22), GTextOverflowModeFill, GTextAlignmentRight, NULL);
+  }
+  int heading = prv_heading_deg();
+  int up = heading < 0 ? 0 : heading;
+  int r = 48;
+  prv_draw_node_sign(ctx, GPoint(8 + r, 80 + r), r, s_node_ref);
+  prv_draw_arrow(ctx, GPoint(150, 80 + r - 8), 34, s_node_bearing - up);
+  char d[16], dist[24];
+  const char *unit = prv_num_dist(d, sizeof(d), (uint32_t)s_node_dist);
+  snprintf(dist, sizeof(dist), "%s %s", d, unit);
+  graphics_context_set_text_color(ctx, C_FG);
+  graphics_draw_text(ctx, dist, big, GRect(108, 80 + 2 * r - 30, b.size.w - 112, 30), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+}
+
+static void prv_node_pop_close(void) {
+  if (s_node_pop_timer) { app_timer_cancel(s_node_pop_timer); s_node_pop_timer = NULL; }
+  s_node_reached[0] = 0;
+  if (s_node_pop) layer_set_hidden(s_node_pop, true);
+  if (!prv_page_has(s_page, F_MAP, F_COMPASS) && !prv_page_has(s_page, F_NODE, F_STOP)) prv_compass_stop();
+}
+
+static void prv_node_pop_done(void *ctx) { s_node_pop_timer = NULL; prv_node_pop_close(); }
+
+static void prv_node_pop_show(const char *reached) {
+  snprintf(s_node_reached, sizeof(s_node_reached), "%s", reached);
+  if (s_node_pop_timer) app_timer_cancel(s_node_pop_timer);
+  s_node_pop_timer = app_timer_register(10000, prv_node_pop_done, NULL);
+  if (s_node_pop) { layer_set_hidden(s_node_pop, false); layer_mark_dirty(s_node_pop); }
+  prv_compass_start();   // the arrow follows the way you face
+}
+
 // --- one box ---
 
 static void prv_cell_update(Layer *layer, GContext *ctx) {
@@ -1925,6 +2000,7 @@ static void prv_compass_handler(CompassHeadingData data) {
     s_compass_deg = -1;
   }
   if (s_compass_deg != prev && s_cells_root) layer_mark_dirty(s_cells_root);
+  if (s_compass_deg != prev && s_node_pop && s_node_reached[0]) layer_mark_dirty(s_node_pop);
 }
 
 static void prv_compass_start(void) {
@@ -1971,6 +2047,7 @@ static void prv_goto_page(int p) {
 }
 
 static void update_workout_display(void) {
+  if (s_node_pop && s_node_reached[0]) layer_mark_dirty(s_node_pop);
   if (s_cells_root) layer_mark_dirty(s_cells_root);
   if (s_status_layer) layer_mark_dirty(s_status_layer);
   prv_sel_busy_refresh();
@@ -2114,6 +2191,7 @@ static void prv_nav_apply(DictionaryIterator *iter) {
   if (s_state == STATE_ACTIVE && had_node && s_node_known && strcmp(prev_node, s_node_ref) != 0) {
     static const uint32_t seg[] = { 120, 100, 120, 100, 120 };
     vibes_enqueue_custom_pattern((VibePattern){ .durations = seg, .num_segments = 5 });
+    if (prev_node[0]) prv_node_pop_show(prev_node);
   }
 
   // Alerts, once per event (only while recording).
@@ -2378,6 +2456,10 @@ static void prv_workout_load(Window *win) {
   layer_set_update_proc(s_banner_layer, prv_banner_update);
   layer_set_hidden(s_banner_layer, s_banner_alert == 0);
   layer_add_child(root, s_banner_layer);
+  s_node_pop = layer_create(GRect(0, 0, 200, 206));
+  layer_set_update_proc(s_node_pop, prv_node_pop_update);
+  layer_set_hidden(s_node_pop, s_node_reached[0] == 0);
+  layer_add_child(root, s_node_pop);
   prv_build_page();
 }
 
@@ -2390,6 +2472,7 @@ static void prv_workout_unload(Window *win) {
   layer_destroy(s_cells_root);   s_cells_root = NULL;
   layer_destroy(s_status_layer); s_status_layer = NULL;
   layer_destroy(s_banner_layer); s_banner_layer = NULL;
+  layer_destroy(s_node_pop);     s_node_pop = NULL;
 }
 
 // === Init / Deinit ===
