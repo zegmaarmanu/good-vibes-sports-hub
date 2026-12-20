@@ -113,6 +113,10 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   assert.equal((await sql`SELECT count(*)::int AS n FROM health_minutes`)[0].n, 91);
   assert.equal((await sql`SELECT count(*)::int AS n FROM health_minutes WHERE hr IS NULL`)[0].n, 1);
   assert.equal((await req('/api/health', { method: 'POST', body: hb })).status, 401);
+  // The phone's log of the nightly fetch: kept, shown on the settings page; junk lines dropped.
+  assert.equal((await req('/api/phone-log', { method: 'POST', headers: auth, body: JSON.stringify({ log: [[Date.now(), 'Nachtwekker afgegaan'], ['x'], [1, 2]] }) })).status, 200);
+  assert.equal((await req('/api/phone-log', { method: 'POST', body: '{"log":[]}' })).status, 401);
+  assert.match(await (await req('/instellingen')).text(), /Nachtwekker afgegaan/);
   // Older days come from the watch in whole kilometres: stored in metres, an exact value stays.
   const dist = async (steps, distance_m) => {
     await req('/api/health', { method: 'POST', headers: auth, body: JSON.stringify({ days: [{ day: '2014-02-03', steps, distance_m }] }) });

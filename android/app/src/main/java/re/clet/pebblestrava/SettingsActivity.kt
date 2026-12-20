@@ -164,9 +164,10 @@ class SettingsActivity : AppCompatActivity() {
             .setMessage("Stappen, hartslag en slaap van je watch komen op de site bij Gezondheid. " +
                 "De watch bewaart minuutgegevens maar een week. " +
                 (if (auto) "Elke nacht rond 3:30 opent de telefoon even de app op de watch om alles op te halen." else "Ophalen gebeurt alleen als je de app op de watch opent.") +
-                (HealthStore(this).pendingCount().let { if (it > 0) "\n\n$it berichten wachten nog op internet." else "" }))
+                (HealthStore(this).pendingCount().let { if (it > 0) "\n\n$it berichten wachten nog op internet." else "" }) +
+                HealthSync.logLines(this, 8).let { if (it.isEmpty()) "" else "\n\nLaatst gebeurd:\n" + it.joinToString("\n") })
             .setPositiveButton("Nu ophalen") { _, _ ->
-                HealthSync.fetchNow(this, false)
+                HealthSync.fetchNow(this)
                 Toast.makeText(this, "De app op de watch gaat open en stuurt alles door.", Toast.LENGTH_LONG).show()
             }
             .setNeutralButton(if (auto) "'s Nachts uit" else "'s Nachts aan") { _, _ -> HealthSync.setAuto(this, !auto); updateUi() }

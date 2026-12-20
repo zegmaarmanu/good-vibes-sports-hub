@@ -47,13 +47,18 @@ class HealthStore(private val context: Context) {
                                 if (src != null) for (i in 0 until src.length()) dst.put(src.get(i))
                         } catch (_: Exception) { f.delete() }   // unreadable: never sendable
                     }
-                    if (!server.uploadHealth(JSONObject().put("minutes", m).put("days", d).put("sessions", s).toString())) return@Thread
+                    if (!server.uploadHealth(JSONObject().put("minutes", m).put("days", d).put("sessions", s).toString())) {
+                        HealthSync.log(context, "Doorsturen naar de site mislukt, later opnieuw")
+                        return@Thread
+                    }
                     batch.forEach { it.delete() }
                 }
+                if (files.isNotEmpty()) HealthSync.log(context, "Naar de site gestuurd (${files.size} berichten)")
                 prefs().edit().putLong(Constants.PREF_HEALTH_UPLOADED, System.currentTimeMillis()).apply()
             } catch (e: Exception) {
                 Log.w("HealthStore", "upload failed: $e")
             } finally {
+                try { server.uploadLog(JSONObject().put("log", HealthSync.logJson(context)).toString()) } catch (_: Exception) {}
                 uploading = false
             }
         }.start()

@@ -668,7 +668,7 @@ export function pairPage({ link, token, csrf }) {
     </section>` });
 }
 
-export function settingsPage({ maxHr, home, tokens, csrf, saved, homeMissed }) {
+export function settingsPage({ maxHr, home, phoneLog, tokens, csrf, saved, homeMissed }) {
   const rc = requestCtx.getStore() || {};
   const current = rc.theme || 'dark';
   const look = rc.app ? '' : html`<div class="choices">${Object.entries(THEMES).map(([k, label]) => html`<form method="post" action="/weergave">
@@ -694,7 +694,9 @@ export function settingsPage({ maxHr, home, tokens, csrf, saved, homeMissed }) {
       <form method="post" action="/instellingen/tokens/${t.id}/intrekken" data-confirm="Deze telefoon ontkoppelen?">
         <input type="hidden" name="csrf" value="${csrf}"><button class="danger small">Ontkoppelen</button></form>
     </div></li>`)}</ul>` : html`<p class="empty">Nog geen telefoon gekoppeld.</p>`}
-    <p><a class="button" href="/koppel">Telefoon koppelen</a></p></div>`;
+    <p><a class="button" href="/koppel">Telefoon koppelen</a></p>
+    ${phoneLog && phoneLog.log.length ? html`<details class="phonelog"><summary>Gezondheid ophalen: wat de telefoon deed</summary>
+      <ul class="small">${phoneLog.log.slice(-15).reverse().map(([t, msg]) => html`<li><span class="muted">${dateLong(new Date(t))}</span> ${msg}</li>`)}</ul></details>` : ''}</div>`;
   // Phone: one tab at a time; wide screens: all four side by side.
   return layout({
     title: 'Instellingen', active: 'instellingen', wide: true, body: html`

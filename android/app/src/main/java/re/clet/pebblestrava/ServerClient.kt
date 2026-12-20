@@ -86,6 +86,13 @@ class ServerClient(private val context: Context) {
         false
     }
 
+    /** The log of the nightly health fetch (HealthSync.log), for the settings page on the site. */
+    fun uploadLog(body: String): Boolean = try {
+        request("POST", "/api/phone-log", body).first == 200
+    } catch (e: Exception) {
+        false
+    }
+
     /** The max. heart rate set on the site, for the zones on the watch; sent on when it changed. */
     private fun keepMaxHr(text: String) {
         val hr = try { org.json.JSONObject(text).optInt("maxHr", 0) } catch (_: Exception) { 0 }

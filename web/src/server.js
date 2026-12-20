@@ -104,6 +104,17 @@ api.post('/health', async (c) => {
   return c.json({ ok: true, ...(await saveHealth(cleanHealth(b), source)) });
 });
 
+// What the phone did to fetch health from the watch at night (HealthSync.log on the phone):
+// the last 60 lines, shown on the settings page.
+api.post('/phone-log', async (c) => {
+  const b = await c.req.json().catch(() => null);
+  if (!b || !Array.isArray(b.log)) return c.json({ error: 'invalid body' }, 400);
+  const log = b.log.slice(-60).filter((e) => Array.isArray(e) && Number.isFinite(+e[0]) && typeof e[1] === 'string')
+    .map((e) => [Number(e[0]), e[1].slice(0, 200)]);
+  await setSetting('phoneLog', { at: Date.now(), log });
+  return c.json({ ok: true });
+});
+
 api.post('/activities', async (c) => {
   const b = await c.req.json().catch(() => null);
   if (!b || !Array.isArray(b.points) || b.points.length > 300000) return c.json({ error: 'invalid body' }, 400);
@@ -769,7 +780,7 @@ web.get('/gezondheid', async (c) => {
 
 web.get('/instellingen', async (c) => {
   const tokens = await sql`SELECT id, name, created_at, last_used_at FROM api_tokens ORDER BY created_at DESC`;
-  return c.html(V.settingsPage({ maxHr: await getSetting('maxHr', 190), home: await getSetting('home', null), tokens, csrf: csrf(c), saved: c.req.query('ok'), homeMissed: c.req.query('thuis') === '0' }));
+  return c.html(V.settingsPage({ maxHr: await getSetting('maxHr', 190), home: await getSetting('home', null), phoneLog: await getSetting('phoneLog', null), tokens, csrf: csrf(c), saved: c.req.query('ok'), homeMissed: c.req.query('thuis') === '0' }));
 });
 web.post('/instellingen', async (c) => {
   const maxHr = Math.round(Number(c.get('body').maxHr));
