@@ -49,6 +49,34 @@ export const NETWORKS = { rcn: 'Fietsknooppunten', rwn: 'Wandelknooppunten' };
 export const plannerConfigured = () => !!process.env.ORS_API_KEY;
 
 export class PlanError extends Error {}
+/** openrouteservice takes no more requests for now: retryS says when to try again. */
+export class BusyError extends PlanError {
+  constructor(retryS) { super('Even te veel routes na elkaar berekend.'); this.retryS = retryS; }
+}
+
+// The free openrouteservice plan allows a limited number of requests a minute (and 2000 a day).
+// Trying other lengths, sides and surfaces asks the same thing often, so answers are kept a while,
+// and the count of the last minute says when to stop trying for something better.
+const ORS_PER_MIN = Number(process.env.ORS_PER_MIN) || 38;
+const MINUTE = 60_000, ROUTE_TTL = 3600_000;
+const routeCache = new Map();   // request -> { at, plan: Promise }
+let sent = [], busyUntil = 0;
+/** Requests to openrouteservice still free in this minute. */
+export function orsRoom(now = Date.now()) {
+  if (now < busyUntil) return 0;
+  sent = sent.filter((t) => now - t < MINUTE);
+  return Math.max(0, ORS_PER_MIN - sent.length);
+}
+function busySeconds(now = Date.now()) {
+  const until = now < busyUntil ? busyUntil : sent.length ? sent[0] + MINUTE : now;
+  return Math.min(Math.max(Math.ceil((until - now) / 1000), 5), 60);
+}
+/** For tests: forget the kept answers and the count. */
+export function resetOrs() { routeCache.clear(); sent = []; busyUntil = 0; }
+/** A better try for a route that is already there: none when the minute is used up. */
+async function tryMore(best, plan) {
+  try { return await plan(); } catch (e) { if (best && e instanceof BusyError) return null; throw e; }
+}
 
 const validLatLon = (p) => Array.isArray(p) && Number.isFinite(+p[0]) && Number.isFinite(+p[1])
   && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180;
@@ -71,15 +99,36 @@ export async function planRoute({ profile, points, roundTripKm = 0, seed = 0 }, 
     extra_info: ['surface', 'waytype'],
   };
   if (round) body.options = { round_trip: { length: Math.min(Math.max(roundTripKm, 1), 200) * 1000, points: 5, seed: seed | 0 } };
+  const text = JSON.stringify(body), key = profile + text;
+  const hit = routeCache.get(key);
+  if (hit && Date.now() - hit.at < ROUTE_TTL) return hit.plan;
+  const plan = askOrs(profile, text, fetchImpl);
+  if (routeCache.size >= 200) routeCache.delete(routeCache.keys().next().value);
+  const entry = { at: Date.now(), plan };
+  routeCache.set(key, entry);
+  // A failed request is not an answer to keep.
+  plan.catch(() => { if (routeCache.get(key) === entry) routeCache.delete(key); });
+  return plan;
+}
+
+async function askOrs(profile, body, fetchImpl) {
+  if (orsRoom() < 1) throw new BusyError(busySeconds());
+  sent.push(Date.now());
   const res = await fetchImpl(`${ORS_URL}/v2/directions/${profile}/geojson`, {
     method: 'POST',
     headers: { authorization: process.env.ORS_API_KEY, 'content-type': 'application/json', accept: 'application/geo+json', 'user-agent': UA },
-    body: JSON.stringify(body),
+    body,
     signal: AbortSignal.timeout(30000),
   });
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const msg = data?.error?.message || data?.error || `HTTP ${res.status}`;
+    if (res.status === 429 || /rate limit/i.test(String(msg))) {
+      // The day is used up as well: waiting half a minute does not help then.
+      if (res.headers.get('x-ratelimit-remaining') === '0' && Number(res.headers.get('x-ratelimit-limit')) > 500) throw new PlanError('De routeplanner heeft zijn aantal routes voor vandaag bereikt. Morgen kan het weer; routes over knooppunten kunnen nu wel nog.');
+      busyUntil = Date.now() + Math.min(Math.max(Number(res.headers.get('retry-after')) || 30, 5), 60) * 1000;
+      throw new BusyError(busySeconds());
+    }
     throw new PlanError(`De routeplanner gaf een fout: ${typeof msg === 'string' ? msg : JSON.stringify(msg)}`);
   }
   const f = data?.features?.[0];
@@ -208,7 +257,8 @@ export async function planNodeLoop({ net, start, km, seed = 0, heading = null, s
       if (near && nd < radius * 0.6 && !picked.some((q) => q.ref === near.ref && q.lat === near.lat)) picked.push(near);
     }
     if (picked.length < 2) throw new PlanError('Te weinig knooppunten in de buurt voor zo\'n rondje. Kies een ander vertrekpunt of een andere lengte.');
-    const plan = await planRoute({ profile, points: [s0, ...picked.map((q) => [q.lat, q.lon]), s0] }, fetchImpl);
+    const plan = await tryMore(best, () => planRoute({ profile, points: [s0, ...picked.map((q) => [q.lat, q.lon]), s0] }, fetchImpl));
+    if (!plan) break;
     const result = { ...plan, refs: picked.map((q) => q.ref) };
     if (!best || Math.abs(result.distanceM - target) < Math.abs(best.distanceM - target)) best = result;
     const ratio = result.distanceM / target;
@@ -249,7 +299,8 @@ export async function planDirectedLoop({ profile, start, km, heading, seed = 0 }
     const center = offset(s0, radius, dir);
     const via = [1, 2, 3].map((i) => offset(center, radius, dir + Math.PI + (2 * Math.PI * i) / 4));
     // Measured without the bits it would ride in and out of a dead end, so the length still fits.
-    const plan = await tidyLoop(planRoute({ profile, points: [s0, ...via, s0] }, fetchImpl));
+    const plan = await tryMore(best, () => tidyLoop(planRoute({ profile, points: [s0, ...via, s0] }, fetchImpl)));
+    if (!plan) break;
     if (!best || Math.abs(plan.distanceM - target) < Math.abs(best.distanceM - target)) best = plan;
     const ratio = plan.distanceM / target;
     if (ratio > 0.85 && ratio < 1.15) break;
@@ -288,12 +339,14 @@ export async function planLoopVia({ profile, start, km, heading = null, seed = 0
       .filter((f) => stopPts.every((p) => distM(f, p) > radius * 0.5));
     const around = orderAround(center, s0, [...stopPts, ...fill], (p) => p);
     const via = ordered ? keep(around) : around;
-    const plan = await tidyLoop(planRoute({ profile, points: [s0, ...via, s0] }, fetchImpl), stops);
+    const plan = await tryMore(best || min, () => tidyLoop(planRoute({ profile, points: [s0, ...via, s0] }, fetchImpl), stops));
+    if (!plan) break;
     if (!best || Math.abs(plan.distanceM - target) < Math.abs(best.distanceM - target)) best = plan;
     const ratio = plan.distanceM / target;
     if (ratio > 0.85 && ratio < 1.15) break;
     radius *= target / Math.max(plan.distanceM, 1);
   }
+  if (!best) return min;
   return Math.abs(min.distanceM - target) < Math.abs(best.distanceM - target) ? min : best;
 }
 
@@ -325,7 +378,8 @@ export async function planLongerTo({ profile, points, km, seed = 0, heading = nu
   let best = shortest;
   for (let attempt = 0; attempt < 3; attempt++) {
     const via = [0.25, 0.5, 0.75].map((t) => offset([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], h * Math.sin(Math.PI * t), bearing + side * Math.PI / 2));
-    const plan = await tidyLoop(planRoute({ profile, points: [...pts.slice(0, leg + 1), ...via, ...pts.slice(leg + 1)] }, fetchImpl), pts.map((p) => ({ lat: p[0], lon: p[1] })));
+    const plan = await tryMore(best, () => tidyLoop(planRoute({ profile, points: [...pts.slice(0, leg + 1), ...via, ...pts.slice(leg + 1)] }, fetchImpl), pts.map((p) => ({ lat: p[0], lon: p[1] }))));
+    if (!plan) break;
     if (Math.abs(plan.distanceM - target) < Math.abs(best.distanceM - target)) best = plan;
     const ratio = plan.distanceM / target;
     if (ratio > 0.9 && ratio < 1.1) break;

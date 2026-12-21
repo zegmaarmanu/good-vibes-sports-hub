@@ -17,7 +17,7 @@ import { POI_KINDS, PoiError, poisIn, replacePois } from './pois.js';
 import { cleanStops, insertStops, insertStopsOrdered, stopsAlong, sortAlong, itinerary, removeSpurs } from './stops.js';
 import { storeLinks, commitLinks, linesInBox } from './network.js';
 import { planOnNetwork, planOnNetworkLonger, planNetworkLoop } from './netplan.js';
-import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, planRoute, planNodeLoop, planDirectedLoop, planLoopVia, planLongerTo, networkNodes, plannerConfigured, searchAddress, suggestAddress, nameAt, reverseRefName } from './planner.js';
+import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, BusyError, orsRoom, planRoute, planNodeLoop, planDirectedLoop, planLoopVia, planLongerTo, networkNodes, plannerConfigured, searchAddress, suggestAddress, nameAt, reverseRefName } from './planner.js';
 
 export const app = new Hono();
 const SPORT_KEYS = ['cycling', 'running', 'walking'];
@@ -604,7 +604,9 @@ web.post('/plannen', async (c) => {
           : mode === 'point' && (Number(b.km) > 0 || Number.isFinite(heading))
             ? planLongerTo({ profile: profileFor(b.sport, surf), points: b.points, km: b.km, seed: Number(b.seed) || 0, heading })
             : planRoute({ profile: profileFor(b.sport, surf), points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed: Number(b.seed) || 0 });
-      const tries = surfaceCandidates(want, surface, nodeLoop ? (b.net === 'rwn' ? 'walk' : 'bike') : b.sport);
+      // The neighbour is an extra: not when this minute's requests are half used up already.
+      const all = surfaceCandidates(want, surface, nodeLoop ? (b.net === 'rwn' ? 'walk' : 'bike') : b.sport);
+      const tries = orsRoom() >= 20 ? all : all.slice(0, 1);
       const got = await Promise.allSettled(tries.map(viaOrs));
       let bestI = -1;
       got.forEach((r, i) => {
@@ -644,6 +646,7 @@ web.post('/plannen', async (c) => {
       line: plan.points.map((p) => [p[0], p[1]]), refs, network: !!plan.offNetwork, offNetwork: plan.offNetwork?.length || 0,
       noLinks: wanted && !plan.offNetwork, surface: plan.surface || null, stops: along, minKm: plan.minKm || null, nodes: passed });
   } catch (e) {
+    if (e instanceof BusyError) return c.json({ error: e.message, retryS: e.retryS }, 503);
     if (!(e instanceof PlanError)) console.error('plan failed', e);
     return c.json({ error: e instanceof PlanError ? e.message : 'Plannen lukte niet. Probeer het zo opnieuw.' }, e instanceof PlanError ? 400 : 502);
   }

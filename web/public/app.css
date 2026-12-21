@@ -525,6 +525,8 @@ nav.tabs a { flex: 1; justify-content: center; padding: 10px 6px; }
 }
 .actions > form { margin: 0 0 10px; }
 
+/* The zoom buttons stand above the credits, which run under them on a phone. */
+#planmap .leaflet-bottom.leaflet-left { bottom: 20px; }
 /* Map zoom buttons in the same hand: ink line and hard shadow. */
 .leaflet-bar, .leaflet-touch .leaflet-bar { border: 2px solid var(--ink) !important; border-radius: var(--nb-r) !important; box-shadow: 3px 3px 0 var(--ink) !important; }
 .leaflet-bar a, .leaflet-bar a:hover { background: var(--paper) !important; color: var(--ink) !important; border-bottom-color: var(--ink) !important; }
@@ -586,7 +588,7 @@ dialog.savebox .routename input { font-size: 22px; max-width: calc(100% - 26px);
 /* In the options: your answers (tap: the questions again) and taking the last tapped point away. */
 .plan-options .setupsum { box-shadow: 3px 3px 0 var(--ink); }
 #planundo { align-self: flex-start; }
-.startstep, .endline { gap: 0; }
+.startstep { gap: 0; }
 .plan-sheet .startline + .startline, .startstep + .endline { margin-top: -8px; }
 
 /* Rides: choose several to merge or delete. "Selecteren" shows a check box per ride and a bar

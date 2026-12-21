@@ -305,6 +305,7 @@ test('stops: checked, put in where the detour is smallest, ordered round a loop,
 
 test('planLoopVia: a road loop past the stops, filled up to the length, or the shortest loop when the stops are far', async () => {
   const { planLoopVia } = await import('../src/planner.js');
+  const { resetOrs } = await import('../src/planner.js'); resetOrs();
   const { distM } = await import('../src/stops.js');
   const old = process.env.ORS_API_KEY; process.env.ORS_API_KEY = 'test';
   const calls = [];
@@ -325,14 +326,14 @@ test('planLoopVia: a road loop past the stops, filled up to the length, or the s
     assert.ok(Math.abs(r.distanceM - 30000) < 30000 * 0.25, `about 30 km, got ${Math.round(r.distanceM)}`);
     assert.equal(r.minKm, undefined);
     // Two cafés 15 km away: even the shortest loop is longer than 10 km; that loop it is.
-    calls.length = 0;
+    calls.length = 0; resetOrs();
     const far = await planLoopVia({ profile: 'cycling-regular', start, km: 10, stops: [{ ...cafe, lat: 51.13 }, { ...cafe, lat: 51.12, lon: 4.08 }] }, fake);
     assert.equal(calls.length, 1);
     assert.ok(far.minKm >= 30, `minKm ${far.minKm}`);
     // Put in an order by hand: the loop passes the stops in that order, both ways round.
     const a = { ...cafe, lat: 51.13 }, b = { ...cafe, lat: 51.12, lon: 4.08 };
     for (const order of [[a, b], [b, a]]) {
-      calls.length = 0;
+      calls.length = 0; resetOrs();
       await planLoopVia({ profile: 'cycling-regular', start, km: 10, stops: order, ordered: true }, fake);
       assert.deepEqual(calls[0].slice(1, -1), order.map((x) => [x.lat, x.lon]));
     }
@@ -378,8 +379,8 @@ test('mergeRides: time order, overlap dropped, name and sport of the earliest', 
 });
 
 test('planLongerTo: a chosen direction bends the route to that side, also at the shortest length', async () => {
-  const { planLongerTo } = await import('../src/planner.js');
-  process.env.ORS_API_KEY = 'k';
+  const { planLongerTo, resetOrs } = await import('../src/planner.js');
+  process.env.ORS_API_KEY = 'k'; resetOrs();
   const asked = [];
   const R = 6371000, rad = Math.PI / 180;
   const fake = async (url, init) => {
@@ -393,13 +394,38 @@ test('planLongerTo: a chosen direction bends the route to that side, also at the
     return new Response(JSON.stringify({ features: [{ geometry: { coordinates: c.map((p) => [p[0], p[1], 0]) }, properties: { summary: { distance: d } } }] }));
   };
   for (const [heading, east] of [[90, true], [270, false]]) {
-    asked.length = 0;
+    asked.length = 0; resetOrs();
     await planLongerTo({ profile: 'cycling-regular', points: [[51, 4], [51.1, 4]], km: 0, heading }, fake);
     assert.ok(asked.length >= 2, 'the route was bent');
     const mids = asked[1].slice(1, -1);
     assert.ok(mids.length && mids.every((p) => (p[0] > 4) === east), `bent to the ${east ? 'east' : 'west'}`);
   }
-  asked.length = 0;
+  asked.length = 0; resetOrs();
   await planLongerTo({ profile: 'cycling-regular', points: [[51, 4], [51.1, 4]], km: 0 }, fake);
   assert.equal(asked.length, 1);   // no direction, shortest: just the shortest way
+});
+
+test('openrouteservice limit: answers are kept, a good route survives a 429, and busy says when to retry', async () => {
+  const { planRoute, planLongerTo, BusyError, PlanError, orsRoom, resetOrs } = await import('../src/planner.js');
+  process.env.ORS_API_KEY = 'k'; resetOrs();
+  const ok = () => new Response(JSON.stringify({ features: [{ geometry: { coordinates: [[4, 51, 0], [4, 51.1, 0]] }, properties: { summary: { distance: 11000 } } }] }));
+  const limited = (headers = {}) => new Response(JSON.stringify({ error: 'Rate Limit Exceeded' }), { status: 429, headers });
+  let n = 0;
+  const ask = { profile: 'cycling-regular', points: [[51, 4], [51.1, 4]] };
+  await Promise.all([1, 2, 3].map(() => planRoute(ask, async () => { n++; return ok(); })));
+  assert.equal(n, 1);                                       // the same question goes out once
+  assert.equal(orsRoom(), 37);
+  // The shortest way is known; the longer try is refused: the shortest way is still an answer.
+  const r = await planLongerTo({ ...ask, km: 30 }, async () => limited());
+  assert.equal(r.distanceM, 11000);
+  // Nothing to fall back on: busy, with the seconds to wait, and no new request meanwhile.
+  assert.equal(orsRoom(), 0);
+  n = 0;
+  await assert.rejects(planRoute({ ...ask, points: [[51, 4], [51.2, 4]] }, async () => { n++; return ok(); }), (e) => e instanceof BusyError && e.retryS >= 5 && e.retryS <= 60);
+  assert.equal(n, 0);
+  resetOrs();
+  // A failed request is not kept, and an empty day is told as such.
+  await assert.rejects(planRoute(ask, async () => limited({ 'x-ratelimit-remaining': '0', 'x-ratelimit-limit': '2000' })), (e) => e instanceof PlanError && !(e instanceof BusyError) && /vandaag/.test(e.message));
+  assert.equal((await planRoute(ask, async () => ok())).distanceM, 11000);
+  resetOrs();
 });

@@ -16,6 +16,7 @@ Webapp van Good Vibes Sports HUB: ritten met kaart, hoogte, snelheid en hartslag
 | `PUBLIC_URL` | `https://sport.zegmaarmanu.be` (komt in de koppellink voor de telefoon) |
 | `ORS_API_KEY` | sleutel van openrouteservice voor de routeplanner (zonder: plannen staat uit) |
 | `ORS_URL`, `OVERPASS_URL` | optioneel, andere server voor openrouteservice of Overpass (knooppunten) |
+| `ORS_PER_MIN` | optioneel, hoeveel aanvragen per minuut naar openrouteservice gaan (standaard 38) |
 - `NOMINATIM_URL` (optioneel): adres zoeken, standaard `https://nominatim.openstreetmap.org`.
 
 ## Lokaal

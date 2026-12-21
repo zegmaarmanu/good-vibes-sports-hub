@@ -25,9 +25,10 @@
 
   // Zoom buttons bottom left: the top of the map holds the map/list switch.
   var map = L.map(el, { zoomControl: false, preferCanvas: true }).setView([50.85, 4.35], 8);
+  map.attributionControl.setPrefix(false);          // the credits on one line, clear of the zoom buttons
   L.control.zoom({ position: 'bottomleft' }).addTo(map);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · knooppunten Vlaanderen: <a href="https://toerismevlaanderen.be/nl/cijfers/open-data">Toerisme Vlaanderen</a>',
+    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://toerismevlaanderen.be/nl/cijfers/open-data" title="Knooppunten Vlaanderen: Toerisme Vlaanderen">Toerisme Vlaanderen</a>',
   }).addTo(map);
 
   var here = null, hereMarker = null;
@@ -1238,7 +1239,7 @@
   setNetLayer(netShown || (via() !== 'road' ? via() : ''));   // a junction route: its network on the map
 
   // --- planning ---
-  var seed = 0, autoTimer = null, reqNo = 0, reversed = false;
+  var seed = 0, autoTimer = null, waitTimer = null, reqNo = 0, reversed = false;
 
   function points() {
     var pts = [], m = mode(), s = m === 'target' ? null : start();
@@ -1252,13 +1253,14 @@
     if (wzOpen || holdPlan) return;                  // first the questions; an opened route shows as saved
     var m = mode(), n = points().length;
     if (m === 'target' || (!configured && needsOrs()) || (m === 'loop' ? n < 1 : n < 2)) { if (preview) dropPreview(); return; }
-    autoTimer = setTimeout(function () { plan(); }, 350);
+    autoTimer = setTimeout(function () { plan(); }, 600);   // one plan per change of mind, not per step
   }
 
   function plan() {
     var err = byId('savebox').open ? byId('saveerror') : byId('planerror'), go = byId('plango');
     var m = mode(), pts = points();
     err.hidden = true;
+    clearInterval(waitTimer);
     if (fromHere() && !here && m !== 'target') {
       err.textContent = 'Je locatie is nog niet bekend. Wacht even of kies "Ander vertrekpunt".'; err.hidden = false; return;
     }
@@ -1291,14 +1293,28 @@
       root.classList.remove('busy');
       if (res.id) { location.href = '/routes/' + res.id + saveAfter; return; }
       if (res.preview) { showPlan(res, m); return; }
-      err.textContent = res.error || 'Plannen lukte niet.'; err.hidden = false;
       showActions();
+      if (res.retryS) { planAgainIn(res.retryS, err, my); return; }
+      err.textContent = res.error || 'Plannen lukte niet.'; err.hidden = false;
     }).catch(function () {
       if (my !== reqNo) return;
       root.classList.remove('busy');
       err.textContent = 'Geen verbinding met de server.'; err.hidden = false;
       showActions();
     });
+  }
+
+  // Too many routes in a minute: count down and plan by itself, unless something changes first.
+  function planAgainIn(s, err, my) {
+    var end = Date.now() + s * 1000;
+    clearInterval(waitTimer);
+    function tick() {
+      if (my !== reqNo) { clearInterval(waitTimer); return; }
+      var left = Math.ceil((end - Date.now()) / 1000);
+      if (left <= 0) { clearInterval(waitTimer); plan(); return; }
+      err.textContent = 'Even te veel routes na elkaar. Nieuwe poging over ' + left + ' s.'; err.hidden = false;
+    }
+    waitTimer = setInterval(tick, 1000); tick();
   }
 
   // A planned route on the map, with its length, notes and list (also a saved route opened to change it).
