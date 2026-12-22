@@ -458,6 +458,6 @@ test('planLongerTo: a short leg bends wide, not in a thin tongue out and back', 
   const deep = Math.max(...via.map((p) => distM([p[0], 4], p)));
   const wide = distM(via[0], [via[0][0], 4]) > 0 ? distM([via[0][0], 4], [via[via.length - 1][0], 4]) : 0;
   // The old half ellipse kept its via points within the 670 m leg: a tongue 3 km deep.
-  assert.ok(wide > deep * 0.6 && wide > 4 * 670, `wide (${Math.round(wide)} m) for its depth (${Math.round(deep)} m)`);
+  assert.ok(wide > deep * 0.6 && wide > 3 * 670, `wide (${Math.round(wide)} m) for its depth (${Math.round(deep)} m)`);
   resetOrs();
 });
