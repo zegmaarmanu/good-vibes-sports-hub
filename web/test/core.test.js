@@ -429,3 +429,35 @@ test('openrouteservice limit: answers are kept, a good route survives a 429, and
   assert.equal((await planRoute(ask, async () => ok())).distanceM, 11000);
   resetOrs();
 });
+
+test('retraced: riding back the same way counts, a clean loop does not', async () => {
+  const { retraced } = await import('../src/stops.js');
+  const line = (n, lat0 = 51, lon0 = 4) => Array.from({ length: n }, (_, i) => [lat0 + i * 0.001, lon0, 0]);
+  const out = line(21);                                            // ~2.2 km north
+  const back = [...out, ...out.slice(0, -1).reverse()];
+  const r = retraced(back);
+  assert.ok(r > 1900 && r < 2300, `out and back: ${Math.round(r)} m`);
+  const square = [[51, 4], [51.01, 4], [51.01, 4.016], [51, 4.016], [51, 4.0001]];
+  assert.ok(retraced(square) < 60, `a loop: ${Math.round(retraced(square))} m`);
+});
+
+test('planLongerTo: a short leg bends wide, not in a thin tongue out and back', async () => {
+  const { planLongerTo, resetOrs } = await import('../src/planner.js');
+  const { distM } = await import('../src/stops.js');
+  process.env.ORS_API_KEY = 'k'; resetOrs();
+  const asked = [];
+  const fake = async (url, init) => {
+    const c = JSON.parse(init.body).coordinates;
+    asked.push(c.map(([lo, la]) => [la, lo]));
+    let d = 0; for (let i = 1; i < c.length; i++) d += distM([c[i - 1][1], c[i - 1][0]], [c[i][1], c[i][0]]);
+    return new Response(JSON.stringify({ features: [{ geometry: { coordinates: c.map((p) => [p[0], p[1], 0]) }, properties: { summary: { distance: d * 1.2 } } }] }));
+  };
+  const a = [51, 4], b = [51.006, 4];                               // 670 m apart, 10 km wanted
+  await planLongerTo({ profile: 'cycling-regular', points: [a, b], km: 10, heading: 90 }, fake);
+  const via = asked[1].slice(1, -1);
+  const deep = Math.max(...via.map((p) => distM([p[0], 4], p)));
+  const wide = distM(via[0], [via[0][0], 4]) > 0 ? distM([via[0][0], 4], [via[via.length - 1][0], 4]) : 0;
+  // The old half ellipse kept its via points within the 670 m leg: a tongue 3 km deep.
+  assert.ok(wide > deep * 0.6 && wide > 4 * 670, `wide (${Math.round(wide)} m) for its depth (${Math.round(deep)} m)`);
+  resetOrs();
+});

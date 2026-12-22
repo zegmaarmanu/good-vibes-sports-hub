@@ -2,7 +2,7 @@
 // gives the junctions of the walking and cycling node networks (knooppunten).
 // The API key stays on the server (ORS_API_KEY); the phone and browser never see it.
 
-import { orderAround, towardsStops } from './stops.js';
+import { orderAround, towardsStops, retraced } from './stops.js';
 
 const ORS_URL = (process.env.ORS_URL || 'https://api.heigit.org/openrouteservice').replace(/\/$/, '');
 const OVERPASS_URL = process.env.OVERPASS_URL || 'https://overpass-api.de/api/interpreter';
@@ -278,6 +278,16 @@ function loopDir(heading, seed) {
  * Round trip along ordinary roads in a chosen direction: openrouteservice's own round trip
  * cannot be steered, so this rides via three points on a circle on that side of the start.
  */
+/**
+ * How far a route is from what was asked: metres off the wanted length, plus every metre it rides
+ * back over road it already rode, counted three times (nobody wants to ride the same road twice).
+ */
+export function routeCost(plan, target) {
+  if (plan.again === undefined) plan.again = retraced(plan.points);
+  return Math.abs(plan.distanceM - target) + 3 * plan.again;
+}
+const better = (plan, best, target) => !best || routeCost(plan, target) < routeCost(best, target);
+
 /** A loop without out-and-back bits, with its length counted again. */
 async function tidyLoop(planP, keep = []) {
   const { removeSpurs, distM } = await import('./stops.js');
@@ -301,7 +311,7 @@ export async function planDirectedLoop({ profile, start, km, heading, seed = 0 }
     // Measured without the bits it would ride in and out of a dead end, so the length still fits.
     const plan = await tryMore(best, () => tidyLoop(planRoute({ profile, points: [s0, ...via, s0] }, fetchImpl)));
     if (!plan) break;
-    if (!best || Math.abs(plan.distanceM - target) < Math.abs(best.distanceM - target)) best = plan;
+    if (better(plan, best, target)) best = plan;
     const ratio = plan.distanceM / target;
     if (ratio > 0.85 && ratio < 1.15) break;
     radius *= target / Math.max(plan.distanceM, 1);
@@ -341,13 +351,13 @@ export async function planLoopVia({ profile, start, km, heading = null, seed = 0
     const via = ordered ? keep(around) : around;
     const plan = await tryMore(best || min, () => tidyLoop(planRoute({ profile, points: [s0, ...via, s0] }, fetchImpl), stops));
     if (!plan) break;
-    if (!best || Math.abs(plan.distanceM - target) < Math.abs(best.distanceM - target)) best = plan;
+    if (better(plan, best, target)) best = plan;
     const ratio = plan.distanceM / target;
     if (ratio > 0.85 && ratio < 1.15) break;
     radius *= target / Math.max(plan.distanceM, 1);
   }
   if (!best) return min;
-  return Math.abs(min.distanceM - target) < Math.abs(best.distanceM - target) ? min : best;
+  return better(min, best, target) ? min : best;
 }
 
 /**
@@ -374,17 +384,41 @@ export async function planLongerTo({ profile, points, km, seed = 0, heading = nu
   // The bend goes to the side of the chosen direction (0 = north, clockwise), else the seed picks.
   const side = dir !== null ? (Math.cos(bearing + Math.PI / 2 - dir * Math.PI / 180) >= 0 ? 1 : -1) : seed % 2 ? -1 : 1;
   // Half an ellipse: half the extra length over the road factor gives the first guess of the bulge.
-  let h = Math.sqrt(Math.max(((legRoad + extra) / (2 * Math.min(road, 1.6))) ** 2 - (d / 2) ** 2, (d / 4) ** 2));
+  const halfP = (legRoad + extra) / Math.min(road, 1.6);       // wanted length of the half ellipse in a straight line
+  let h = Math.max(halfP / (Math.PI / 2 * 1.75), d / 4);
+  if (h * 0.75 < d / 2) h = Math.max(halfP / (Math.PI / 2) - d / 2, d / 4);
   let best = shortest;
+  // The bend is at least about as wide as it is deep: a thin tongue rides out and back on
+  // neighbouring (or the same) roads. When the leg is short, the bend starts behind a and ends past b.
+  const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const arc = (h, ts, tilt) => {
+    const w = Math.max(d / 2, h * 0.75);
+    return ts.map((t) => {
+      const along = offset(mid, (t - 0.5) * 2 * w, bearing);
+      return offset(along, h * Math.sin(Math.PI * t), bearing + side * (Math.PI / 2 + tilt));
+    });
+  };
+  const ride = (via) => tryMore(best, () => tidyLoop(planRoute({ profile, points: [...pts.slice(0, leg + 1), ...via, ...pts.slice(leg + 1)] }, fetchImpl), pts.map((p) => ({ lat: p[0], lon: p[1] }))));
+  const good = (plan) => plan.distanceM / target > 0.9 && plan.distanceM / target < 1.1 && plan.again < plan.distanceM * 0.05;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const via = [0.25, 0.5, 0.75].map((t) => offset([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], h * Math.sin(Math.PI * t), bearing + side * Math.PI / 2));
-    const plan = await tryMore(best, () => tidyLoop(planRoute({ profile, points: [...pts.slice(0, leg + 1), ...via, ...pts.slice(leg + 1)] }, fetchImpl), pts.map((p) => ({ lat: p[0], lon: p[1] }))));
+    const plan = await ride(arc(h, [0.25, 0.5, 0.75], 0));
     if (!plan) break;
-    if (Math.abs(plan.distanceM - target) < Math.abs(best.distanceM - target)) best = plan;
-    const ratio = plan.distanceM / target;
-    if (ratio > 0.9 && ratio < 1.1) break;
+    if (better(plan, best, target)) best = plan;
+    if (good(plan)) break;
     // The bulge grows faster than the length: correct a bit more than the ratio.
     h *= Math.min(Math.max((target / Math.max(plan.distanceM, 1)) ** 1.5, 0.4), 3);
+  }
+  // Still riding a stretch twice (a via point behind a river or in a dead end): the same bulge
+  // leaning forward and backward finds other roads. Only with requests to spare this minute.
+  if (best !== shortest && !good(best)) {
+    const hb = h;
+    for (const tilt of [0.35, -0.35]) {
+      if (orsRoom() < 10) break;
+      const plan = await ride(arc(hb, [0.2, 0.5, 0.8], tilt));
+      if (!plan) break;
+      if (better(plan, best, target)) best = plan;
+      if (good(best)) break;
+    }
   }
   return best;
 }

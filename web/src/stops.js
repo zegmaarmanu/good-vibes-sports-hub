@@ -186,3 +186,38 @@ export function sortAlong(points, stops) {
   });
   return stops.map((s, i) => [s, at[i]]).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
 }
+
+/**
+ * Metres of a route that ride over road it already rode (back the same way, or the same stretch
+ * twice), sampled every ~20 m. Close parallel streets within ~18 m count too; a crossing does not
+ * add up to much. points: [[lat, lon, ...], ...].
+ */
+export function retraced(points, stepM = 20, nearM = 18) {
+  const samples = [];   // [lat, lon, metres from the start]
+  let along = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i], d = distM(a, b);
+    for (let s = samples.length ? (samples[samples.length - 1][2] + stepM - along) : 0; s < d; s += stepM) {
+      const t = d ? s / d : 0;
+      samples.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, along + s]);
+    }
+    along += d;
+  }
+  const cell = 0.0004, grid = new Map(), key = (la, lo) => `${Math.floor(la / cell)},${Math.floor(lo / cell * 0.63)}`;
+  let again = 0;
+  for (const p of samples) {
+    let hit = false;
+    const ci = Math.floor(p[0] / cell), cj = Math.floor(p[1] / cell * 0.63);
+    for (let di = -1; di <= 1 && !hit; di++) for (let dj = -1; dj <= 1 && !hit; dj++) {
+      for (const q of grid.get(`${ci + di},${cj + dj}`) || []) {
+        // Only what was ridden a while ago: the stretch just behind you is always near.
+        if (p[2] - q[2] > 150 && distM(p, q) < nearM) { hit = true; break; }
+      }
+    }
+    if (hit) again += stepM;
+    const k = key(p[0], p[1]);
+    if (!grid.has(k)) grid.set(k, []);
+    grid.get(k).push(p);
+  }
+  return Math.min(again, along);
+}
