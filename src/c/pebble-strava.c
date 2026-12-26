@@ -154,6 +154,9 @@ static int  s_nav_off_dist  = 0;
 static int  s_nav_course    = -1;    // GPS course from the phone, -1 = unknown (standing still)
 static int  s_compass_deg   = -1;    // heading the watch top points to, -1 = no usable compass
 static bool s_compass_on    = false;
+static bool s_compass_tune  = false; // the compass still has to be calibrated: heading may be far off
+static time_t s_nav_course_at = 0;   // when the GPS course came in
+#define NAV_COURSE_MAX_S 6           // the phone sends it about every 2 s
 static char s_nav_name[25]  = "";
 
 // Saved routes from the phone (message ROUTES), for the route menu before a ride.
@@ -1667,9 +1670,26 @@ static bool prv_draw_alerts(GContext *ctx, GRect area, bool center) {
 #define ROT(cx, cy, rad, ang) (GPoint){ (cx) + sin_lookup(ang) * (rad) / TRIG_MAX_RATIO, \
                                        (cy) - cos_lookup(ang) * (rad) / TRIG_MAX_RATIO }
 
+/** Moving along a route: the GPS course is known and fresh. */
+static bool prv_course_ok(void) {
+  return s_nav_state != NAV_NONE && s_nav_course >= 0 && time(NULL) - s_nav_course_at <= NAV_COURSE_MAX_S;
+}
+
+/** The way the rider goes. GPS course first: the watch top seldom points straight ahead
+ *  on the wrist. Standing still: the compass. -1 when unknown. */
 static int prv_heading_deg(void) {
-  if (s_compass_deg >= 0) return s_compass_deg;
-  return s_nav_course;   // -1 when unknown
+  return prv_course_ok() ? s_nav_course : s_compass_deg;
+}
+
+/** "CALIBRATE" while the heading comes from a compass that is not calibrated yet. */
+static void prv_draw_tune(GContext *ctx, GRect r, GTextAlignment align) {
+  if (!s_compass_tune || prv_course_ok()) return;
+  GFont f = fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
+  graphics_context_set_fill_color(ctx, C_BG);
+  graphics_fill_rect(ctx, r, 0, GCornerNone);
+  graphics_context_set_text_color(ctx, C_ALARM);
+  graphics_draw_text(ctx, "CALIBRATE", f, GRect(r.origin.x, r.origin.y - 2, r.size.w, 18),
+                     GTextOverflowModeFill, align, NULL);
 }
 
 /** Compass needle: lime (or black on white) to north, outline tail. */
@@ -1729,9 +1749,11 @@ static void prv_draw_compass(GContext *ctx, GRect b) {
       graphics_draw_text(ctx, "N UP", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
                          GRect(4, 0, b.size.w - 8, 18), GTextOverflowModeFill, GTextAlignmentRight, NULL);
     }
+    prv_draw_tune(ctx, GRect(2, b.size.h - 17, 66, 16), GTextAlignmentLeft);
     return;
   }
   if (heading < 0) {
+    prv_draw_tune(ctx, GRect(2, b.size.h - 17, 66, 16), GTextAlignmentLeft);
     graphics_context_set_text_color(ctx, C_DIM);
     graphics_draw_text(ctx, "NO COMPASS", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
                        GRect(0, cc.y - 9, b.size.w, 18), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
@@ -1749,6 +1771,7 @@ static void prv_draw_compass(GContext *ctx, GRect b) {
   graphics_context_set_text_color(ctx, C_DIM);
   graphics_draw_text(ctx, deg, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
                      GRect(4, 2, 40, 16), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+  prv_draw_tune(ctx, GRect(2, b.size.h - 17, 66, 16), GTextAlignmentLeft);
 }
 
 /** Junction sign: lime disc with the number, as on the posts along the road. */
@@ -1860,7 +1883,7 @@ static void prv_draw_node(GContext *ctx, GRect b) {
 }
 
 // The route piece around the rider, turned so the way you face is up
-// (compass, else GPS course; north-up when neither is known).
+// (GPS course while moving, else compass; north-up when neither is known).
 static void prv_draw_map(GContext *ctx, GRect b) {
   if (s_nav_state == NAV_NONE) {
     graphics_context_set_text_color(ctx, C_DIM);
@@ -1936,6 +1959,7 @@ static void prv_draw_map(GContext *ctx, GRect b) {
   graphics_context_set_stroke_width(ctx, 1);
   graphics_draw_circle(ctx, cc, 14);
   prv_draw_needle(ctx, cc, 11, up);
+  prv_draw_tune(ctx, GRect(b.size.w - 68, 54, 66, 16), GTextAlignmentRight);
 
   graphics_context_set_fill_color(ctx, band);
   graphics_fill_rect(ctx, GRect(0, 0, b.size.w, 20), 0, GCornerNone);
@@ -2178,6 +2202,8 @@ static void prv_status_update(Layer *layer, GContext *ctx) {
 
 static void prv_compass_handler(CompassHeadingData data) {
   int prev = s_compass_deg;
+  bool prev_tune = s_compass_tune;
+  s_compass_tune = data.compass_status == CompassStatusDataInvalid || data.compass_status == CompassStatusCalibrating;
   if (data.compass_status >= CompassStatusCalibrating) {
     // magnetic_heading grows counter-clockwise (north is at +heading on screen, see
     // tools/compass-test), so the direction the watch top points to is 360 - heading.
@@ -2186,7 +2212,7 @@ static void prv_compass_handler(CompassHeadingData data) {
   } else {
     s_compass_deg = -1;
   }
-  if (s_compass_deg != prev && s_cells_root) layer_mark_dirty(s_cells_root);
+  if ((s_compass_deg != prev || s_compass_tune != prev_tune) && s_cells_root) layer_mark_dirty(s_cells_root);
   if (s_compass_deg != prev && s_node_pop && s_node_reached[0]) layer_mark_dirty(s_node_pop);
 }
 
@@ -2202,6 +2228,7 @@ static void prv_compass_stop(void) {
   compass_service_unsubscribe();
   s_compass_on = false;
   s_compass_deg = -1;
+  s_compass_tune = false;
 }
 
 static void prv_build_page(void) {
@@ -2351,7 +2378,7 @@ static void prv_nav_apply(DictionaryIterator *iter) {
   if ((t = dict_find(iter, MESSAGE_KEY_NAV_TURN_DIR)))   s_nav_turn_dir  = t->value->int8;
   if ((t = dict_find(iter, MESSAGE_KEY_NAV_DIST_END)))   s_nav_dist_end  = t->value->int32;
   if ((t = dict_find(iter, MESSAGE_KEY_NAV_OFF_DIST)))   s_nav_off_dist  = t->value->int32;
-  if ((t = dict_find(iter, MESSAGE_KEY_NAV_COURSE)))     s_nav_course    = t->value->int16;
+  if ((t = dict_find(iter, MESSAGE_KEY_NAV_COURSE)))   { s_nav_course    = t->value->int16; s_nav_course_at = time(NULL); }
   if ((t = dict_find(iter, MESSAGE_KEY_NAV_PATH))) {
     int n = t->length / 4;
     if (n > NAV_PATH_MAX) n = NAV_PATH_MAX;
