@@ -30,7 +30,7 @@ class WatchScreensActivity : AppCompatActivity() {
         }
 
         /** Sends the screens to the watch (also done each time the watch app opens). */
-        fun send(c: Context) = PebbleMessenger(c.applicationContext).sendScreens(load(c).toBytes())
+        fun send(c: Context) = PebbleMessenger(c.applicationContext).sendScreens(load(c).toBytes(), ScreenSets.load(c).watchText())
     }
 
     private lateinit var screens: WatchScreens
@@ -54,14 +54,78 @@ class WatchScreensActivity : AppCompatActivity() {
 
     private fun save(next: WatchScreens) {
         screens = next
-        getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putString(Constants.PREF_WATCH_SCREENS, next.toJson()).apply()
+        ScreenSets.save(this, ScreenSets.load(this).withCurrent(next))
         send(this)
         render()
     }
 
+    /** Another set, a new one or a changed name/sport: store, send, show its screens. */
+    private fun saveSets(s: ScreenSets) {
+        ScreenSets.save(this, s)
+        screens = load(this)
+        send(this)
+        render()
+    }
+
+    private fun setsSection() {
+        val sets = ScreenSets.load(this)
+        list.addView(Ui.title(this, "Schermsets"))
+        list.addView(Ui.hint(this, "Elke set heeft zijn eigen schermen en een sport. Start je een activiteit, dan kiest de app de set van die sport. " +
+            "Tijdens een activiteit wissel je van set in de app (Live) of op de watch: op het hoofdscherm onderste knop, SCREENS."))
+        sets.sets.forEachIndexed { i, e ->
+            list.addView(Ui.button(this, "${e.name}  ·  ${ScreenSets.sportName(e.sport)}", on = i == sets.active) {
+                if (i != sets.active) saveSets(sets.withActive(i)) else editSet(sets)
+            })
+        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun third(v: View) = v.apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = Ui.dp(this@WatchScreensActivity, 6); bottomMargin = Ui.dp(this@WatchScreensActivity, 12)
+            }
+        }
+        row.addView(third(Ui.button(this, "Naam en sport") { editSet(sets) }))
+        if (sets.sets.size < ScreenSets.MAX) row.addView(third(Ui.button(this, "Nieuwe set") {
+            saveSets(sets.added("Set ${sets.sets.size + 1}", ScreenSets.ANY)); editSet(ScreenSets.load(this))
+        }))
+        if (sets.sets.size > 1) row.addView(third(Ui.button(this, "Verwijderen") {
+            AlertDialog.Builder(this).setMessage("De set \"${sets.current.name}\" verwijderen?")
+                .setPositiveButton("Verwijderen") { _, _ -> saveSets(sets.removed(sets.active)) }
+                .setNegativeButton("Annuleren", null).show()
+        }))
+        list.addView(row)
+    }
+
+    /** Name and sport of the active set. */
+    private fun editSet(sets: ScreenSets) {
+        val e = sets.current
+        val name = android.widget.EditText(this).apply {
+            setText(e.name); setSingleLine(); filters = arrayOf(android.text.InputFilter.LengthFilter(ScreenSets.NAME_MAX))
+        }
+        val sports = listOf(Constants.SPORT_CYCLING, Constants.SPORT_RUNNING, Constants.SPORT_WALKING, ScreenSets.ANY)
+        var sport = e.sport
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = Ui.dp(this@WatchScreensActivity, 20); setPadding(pad, pad / 2, pad, 0)
+            addView(name)
+            val group = android.widget.RadioGroup(this@WatchScreensActivity)
+            sports.forEachIndexed { k, sp ->
+                group.addView(android.widget.RadioButton(this@WatchScreensActivity).apply {
+                    id = k + 1; text = ScreenSets.sportName(sp); isChecked = sp == e.sport
+                })
+            }
+            group.setOnCheckedChangeListener { _, id -> sport = sports[id - 1] }
+            addView(group)
+        }
+        AlertDialog.Builder(this).setTitle("Naam en sport").setView(box)
+            .setPositiveButton("Bewaren") { _, _ ->
+                saveSets(sets.withEntry(sets.active, e.copy(name = ScreenSets.cleanName(name.text.toString()), sport = sport)))
+            }
+            .setNegativeButton("Annuleren", null).show()
+    }
+
     private fun render() {
         list.removeAllViews()
+        setsSection()
         list.addView(Ui.title(this, "Kleuren op de watch"))
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun half(v: View) = v.apply {
@@ -103,6 +167,8 @@ class WatchScreensActivity : AppCompatActivity() {
         if (screens.nodes && !screens.hasNodeScreen) list.addView(Ui.hint(this,
             "Geen scherm met \"Volgend knooppunt\": zet dat veld op een van je schermen, anders blijft de watch op de kaart."))
 
+        list.addView(Ui.spacer(this, 12))
+        list.addView(Ui.title(this, "Schermen van \"${ScreenSets.load(this).current.name}\""))
         screens.pages.forEachIndexed { i, p ->
             list.addView(Ui.spacer(this, 12))
             list.addView(Ui.title(this, "Scherm ${i + 1}"))

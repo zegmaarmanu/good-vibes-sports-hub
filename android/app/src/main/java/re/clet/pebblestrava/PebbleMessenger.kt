@@ -33,11 +33,12 @@ class PebbleMessenger(context: Context) {
         }
     }
 
-    fun sendScreens(bytes: ByteArray) {
+    /** The ride screens, and with them the names of the screen sets for the watch menu. */
+    fun sendScreens(bytes: ByteArray, sets: String? = null) {
         scope.launch {
-            val result = sender.sendDataToPebble(Constants.APP_UUID, mapOf(
-                Constants.KEY_SCREENS.toUInt() to PebbleDictionaryItem.Bytes(bytes),
-            ))
+            val dict = mutableMapOf<UInt, PebbleDictionaryItem>(Constants.KEY_SCREENS.toUInt() to PebbleDictionaryItem.Bytes(bytes))
+            if (sets != null) dict[Constants.KEY_SCREEN_SETS.toUInt()] = PebbleDictionaryItem.Text(sets)
+            val result = sender.sendDataToPebble(Constants.APP_UUID, dict)
             Log.d(TAG, "sendScreens ${bytes.size} bytes result=$result")
         }
     }
@@ -96,7 +97,7 @@ class PebbleMessenger(context: Context) {
     // Response to CMD_STATUS — lets the watch restore an in-progress workout
     // (started, then left running in the background) when the app reopens.
     fun sendStatus(state: Int, sport: Int, elapsedS: Int, distanceM: Int, speedCms: Int, hrBpm: Int, hasFix: Boolean,
-                   screens: ByteArray? = null, routes: String? = null,
+                   screens: ByteArray? = null, routes: String? = null, sets: String? = null,
                    stopAlert: Int = 0, stopName: String? = null, healthSince: Long? = null) {
         scope.launch {
             val dict = mutableMapOf<UInt, PebbleDictionaryItem>(
@@ -105,6 +106,7 @@ class PebbleMessenger(context: Context) {
             )
             // Ride screens travel with the status answer: the watch has just started and listens.
             if (screens != null) dict[Constants.KEY_SCREENS.toUInt()] = PebbleDictionaryItem.Bytes(screens)
+            if (sets != null) dict[Constants.KEY_SCREEN_SETS.toUInt()] = PebbleDictionaryItem.Text(sets)
             if (routes != null) dict[Constants.KEY_ROUTES.toUInt()] = PebbleDictionaryItem.Text(routes)
             // The watch then sends its health history newer than this.
             if (healthSince != null) dict[Constants.KEY_HEALTH_SINCE.toUInt()] = PebbleDictionaryItem.Int32(healthSince.toInt())

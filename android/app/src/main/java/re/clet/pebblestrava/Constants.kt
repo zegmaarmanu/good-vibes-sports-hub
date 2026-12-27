@@ -52,6 +52,8 @@ object Constants {
     const val KEY_HEALTH_DAYS                       = 10043   // bytes: watch -> phone, day totals
     const val KEY_HEALTH_SESS                       = 10044   // bytes: watch -> phone, sleep, walks, runs
     const val KEY_HEALTH_DONE                       = 10045   // int8: watch -> phone, everything sent
+    const val KEY_SCREEN_SETS                       = 10046   // string: phone -> watch, "<active>\t<name>\t<name>...", see ScreenSets
+    const val KEY_SET_PICK                          = 10047   // int8: watch -> phone, screen set chosen on the watch
 
     // NAV_STATE values (phone -> watch)
     const val NAV_NONE      = 0   // no route active
@@ -100,7 +102,8 @@ object Constants {
     const val PREF_ACTIVE_ROUTE         = "active_route_id"      // id of the route to follow, "" = none
     const val PREF_SERVER_URL           = "server_url"           // e.g. https://sport.zegmaarmanu.be
     const val PREF_SERVER_TOKEN         = "server_token"         // API token from the web app
-    const val PREF_WATCH_SCREENS        = "watch_screens"        // JSON, see WatchScreens
+    const val PREF_WATCH_SCREENS        = "watch_screens"        // JSON, see WatchScreens: the screens of the active set
+    const val PREF_SCREEN_SETS          = "screen_sets"          // JSON, see ScreenSets
     const val PREF_MAX_HR               = "max_hr"               // int: max. heart rate from the site (zones)
     const val PREF_HEALTH_SINCE         = "health_since"         // long: last minute received from the watch (unix s)
     const val PREF_HEALTH_LAST_SYNC     = "health_last_sync"     // long: epoch ms the watch last sent everything

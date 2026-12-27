@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
@@ -44,6 +45,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
     private lateinit var offline: LinearLayout
     private val tabs = mutableMapOf<String, TextView>()
+    private lateinit var liveBar: TextView
+    private val liveCheck = Handler(Looper.getMainLooper())
+    private val liveTick = object : Runnable {
+        override fun run() { showLiveBar(); liveCheck.postDelayed(this, 3000) }
+    }
     private var loadedTheme = ""
     private var fileCallback: ValueCallback<Array<Uri>>? = null
 
@@ -117,9 +123,23 @@ class MainActivity : AppCompatActivity() {
         tab("gezondheid", "Gezondheid", 1.05f) { open("/gezondheid") }
         tab("gear", "⚙", 0.6f) { startActivity(Intent(this, SettingsActivity::class.java)) }
 
+        // During an activity: a bar on top that opens the live screen.
+        liveBar = TextView(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            textSize = 16f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(Color.BLACK)
+            setBackgroundColor(Ui.LIME)
+            val pad = Ui.dp(this@MainActivity, 16)
+            setPadding(pad, 0, pad, 0)
+            minHeight = Ui.dp(this@MainActivity, 52)
+            visibility = View.GONE
+            setOnClickListener { startActivity(Intent(this@MainActivity, LiveActivity::class.java)) }
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Ui.PAPER)
+            addView(liveBar)
             addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(offline, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(Ui.divider(this@MainActivity))
@@ -141,8 +161,17 @@ class MainActivity : AppCompatActivity() {
         if (!handleIntent(intent)) intent.getStringExtra(EXTRA_PATH)?.let { open(it) }
     }
 
+    override fun onPause() { super.onPause(); liveCheck.removeCallbacks(liveTick) }
+
+    private fun showLiveBar() {
+        val st = GpsService.currentWorkoutState
+        liveBar.visibility = if (st == Constants.STATUS_NONE) View.GONE else View.VISIBLE
+        liveBar.text = if (st == Constants.STATUS_PAUSED) "❚❚  Gepauzeerd · live bekijken ›" else "●  Opname loopt · live bekijken ›"
+    }
+
     override fun onResume() {
         super.onResume()
+        liveCheck.post(liveTick)
         // Theme changed in the settings: rebuild with the new colours.
         if (loadedTheme.isNotEmpty() && loadedTheme != Ui.theme(this)) { recreate(); return }
         if (!server.isPaired) showNotPaired()

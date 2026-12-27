@@ -112,7 +112,7 @@ class GpsService : Service() {
     private var activeStartMs        = 0L
     private var accumulatedElapsedMs = 0L
     private var workoutState = Constants.STATUS_NONE
-        set(value) { field = value; currentWorkoutState = value }
+        set(value) { field = value; currentWorkoutState = value; LiveRide.state = value }
 
     private fun currentElapsedMs(): Long =
         accumulatedElapsedMs + if (isActive) (System.currentTimeMillis() - activeStartMs) else 0L
@@ -129,6 +129,7 @@ class GpsService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
+        LiveRide.elapsed = { currentElapsedMs() }
         super.onCreate()
         Log.d(TAG, "onCreate")
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
@@ -164,11 +165,13 @@ class GpsService : Service() {
         Log.w(TAG, "Resuming ride ${rec.id} after restart (${data.points.size} points)")
         rideId = rec.id
         sport = rec.sport
+        LiveRide.sport = sport
         gpsTickLimit = if (sport == Constants.SPORT_WALKING) 10 else Constants.GPS_SEND_EVERY
         trackpoints.clear(); trackpoints.addAll(data.points)
         hrSamples.clear();   hrSamples.addAll(data.hr)
         lastHr = data.hr.lastOrNull()?.hr ?: 0
         totalDistM = distanceOf(data.points)
+        LiveRide.reset(); LiveRide.hr = lastHr; LiveRide.distM = totalDistM.toInt()
         accumulatedElapsedMs = rec.accumulatedElapsedMs
         activeStartMs = rec.activeStartMs
         isActive = rec.workoutState == Constants.STATUS_ACTIVE
@@ -216,6 +219,7 @@ class GpsService : Service() {
             val hr = intent.getIntExtra(EXTRA_HR_BPM, 0)
             if (hr > 0) {
                 lastHr = hr
+                LiveRide.hr = hr
                 if (workoutState != Constants.STATUS_NONE) {
                     val sample = RideStore.HrSample(hr, System.currentTimeMillis())
                     hrSamples.add(sample)
@@ -341,6 +345,8 @@ class GpsService : Service() {
             smoothSpeed = if (smoothSpeed < 0f) raw else smoothSpeed * 0.4f + raw * 0.6f
             if (smoothSpeed < 0.3f) smoothSpeed = 0f   // standing still: show 0, not GPS drift
             lastSpeedCms = (smoothSpeed * 100).toInt()
+            LiveRide.speedCms = lastSpeedCms
+            LiveRide.onDistance(totalDistM.toInt(), currentElapsedMs())
             updateNav(lat, lon, if (loc.hasBearing() && spd > 1.0f) loc.bearing.toInt() else -1)
             val st = lastStop
             if (st != null && autoPause.onActive(System.currentTimeMillis(), if (st.here) st.index else -1,
@@ -378,8 +384,11 @@ class GpsService : Service() {
         if (byWatch && (action == Constants.CMD_PAUSE || action == Constants.CMD_RESUME)) autoPause.forget()
         when (action) {
             Constants.CMD_START -> {
-                messenger.sendScreens(WatchScreensActivity.load(this).toBytes())
+                // The screen set for this sport (the watch can switch to another one later).
+                ScreenSets.activateForSport(this, sportVal)
+                messenger.sendScreens(WatchScreensActivity.load(this).toBytes(), ScreenSets.load(this).watchText())
                 sport        = sportVal
+                LiveRide.reset(); LiveRide.sport = sportVal
                 // Walking is a slow activity — send GPS to watch every 10 s to save BLE
                 gpsTickLimit = if (sportVal == Constants.SPORT_WALKING) 10 else Constants.GPS_SEND_EVERY
                 isActive     = true
@@ -467,6 +476,7 @@ class GpsService : Service() {
                     hrBpm     = lastHr,
                     hasFix    = lastGpsFix ?: false,
                     screens   = WatchScreensActivity.load(this).toBytes(),
+                    sets      = ScreenSets.load(this).watchText(),
                     routes    = watchRoutes(),
                     healthSince = HealthStore(this).since,
                 )
@@ -560,7 +570,10 @@ class GpsService : Service() {
         val node = (nav as? Navigator)?.let { n ->
             nodeTracker?.update(n.totalM - g.distEndM, g.state != Constants.NAV_OFF_ROUTE, lat, lon)
         }
-        messenger.sendNav(g, courseDeg, if (navNameSent) null else routeName, nav.localPath(), node, stop, alert)
+        val path = nav.localPath()
+        LiveRide.nav = g; LiveRide.courseDeg = courseDeg; LiveRide.path = path; LiveRide.node = node; LiveRide.stop = stop
+        LiveRide.routeName = routeName
+        messenger.sendNav(g, courseDeg, if (navNameSent) null else routeName, path, node, stop, alert)
         navNameSent = true
     }
 
@@ -588,6 +601,7 @@ class GpsService : Service() {
 
     private fun clearNav() {
         if (navigator != null) messenger.sendNav(null, -1, null)
+        LiveRide.nav = null; LiveRide.path = emptyList(); LiveRide.node = null; LiveRide.stop = null; LiveRide.routeName = ""
         navigator = null
         nodeTracker = null
         stopTracker = null
@@ -774,9 +788,11 @@ class GpsService : Service() {
     }
 
     private fun buildNotification(text: String): Notification {
+        // During an activity the notification opens the live screen, otherwise the app.
+        val open = if (workoutState != Constants.STATUS_NONE) LiveActivity::class.java else MainActivity::class.java
         val intent = PendingIntent.getActivity(this, 0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE)
+            Intent(this, open).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(this, Constants.NOTIF_CHANNEL_ID)
             .setContentTitle("Good Vibes Sports HUB")
             .setContentText(text)

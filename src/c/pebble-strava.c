@@ -173,6 +173,12 @@ static char  s_route_active[16] = "";  // id of the route the phone follows, "" 
 static bool  s_route_picked = false;   // send ROUTE_PICK with the next CMD_START
 static Window    *s_route_win;
 static MenuLayer *s_route_menu;
+// Screen sets from the phone ("Fietsen", "Lopen" ...): names and which one is in use.
+#define SETS_MAX 8
+static char s_set_names[SETS_MAX][21];
+static int  s_set_n = 0, s_set_active = 0;
+static Window    *s_opt_win;     // main screen during a ride, DOWN: another route or screen set
+static MenuLayer *s_opt_menu;
 static Window    *s_rdet_win;     // one route: its info, START at SELECT, UP/DOWN the other routes
 static Layer     *s_rdet_layer;
 static int        s_rdet_idx;
@@ -256,6 +262,7 @@ static void prv_sel_busy_update(Layer *layer, GContext *ctx);
 static Layer *s_sel_busy;   // main screen during a ride: covers the sport choice
 static void prv_toggle_light(void);
 static bool prv_riding(void);
+static bool prv_can_switch_route(void);
 static bool prv_page_has(int p, int f1, int f2);
 static void prv_compass_start(void);
 static void prv_compass_stop(void);
@@ -342,6 +349,27 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
   // On fresh install, JS sends CRED_REQUEST and watch sends them back.
   t = dict_find(iter, MESSAGE_KEY_ROUTES);
   if (t && t->type == TUPLE_CSTRING) prv_routes_apply(t->value->cstring);
+
+  // "<active>\t<name>\t<name>...": the screen sets for the DOWN menu on the main screen.
+  t = dict_find(iter, MESSAGE_KEY_SCREEN_SETS);
+  if (t && t->type == TUPLE_CSTRING) {
+    const char *v = t->value->cstring;
+    s_set_active = atoi(v);
+    s_set_n = 0;
+    const char *p = strchr(v, '\t');
+    while (p && s_set_n < SETS_MAX) {
+      p++;
+      const char *e = strchr(p, '\t');
+      int n = e ? (int)(e - p) : (int)strlen(p);
+      if (n > 20) n = 20;
+      memcpy(s_set_names[s_set_n], p, n); s_set_names[s_set_n][n] = 0;
+      s_set_n++;
+      p = e;
+    }
+    if (s_set_active < 0 || s_set_active >= s_set_n) s_set_active = 0;
+    if (s_opt_menu) menu_layer_reload_data(s_opt_menu);
+    prv_sel_busy_refresh();
+  }
 
   t = dict_find(iter, MESSAGE_KEY_CRED_URL);
   if (t) persist_write_string(PERSIST_KEY_URL, t->value->cstring);
@@ -1144,6 +1172,71 @@ static void prv_route_unload(Window *win) {
   s_route_menu = NULL;
 }
 
+// === Options during a ride: another route, or another set of screens ===
+
+static bool prv_opt_has_route(void) { return prv_can_switch_route(); }
+static uint16_t prv_opt_rows(MenuLayer *m, uint16_t section, void *ctx) { return (prv_opt_has_route() ? 1 : 0) + s_set_n; }
+static int16_t prv_opt_header_h(MenuLayer *m, uint16_t section, void *ctx) { return 28; }
+static void prv_opt_header(GContext *ctx, const Layer *cell, uint16_t section, void *data) {
+  GRect b = layer_get_bounds(cell);
+  graphics_context_set_text_color(ctx, C_DIM);
+  graphics_draw_text(ctx, "SCREENS", fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD), GRect(0, 2, b.size.w, 24),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+}
+static int16_t prv_opt_row_h(MenuLayer *m, MenuIndex *idx, void *ctx) { return 48; }
+static void prv_opt_row(GContext *ctx, const Layer *cell, MenuIndex *idx, void *data) {
+  int i = idx->row;
+  if (prv_opt_has_route()) {
+    if (i == 0) {
+      int r = prv_route_index(s_route_active);
+      menu_cell_basic_draw(ctx, cell, "Other route", r >= 0 ? s_routes[r].name : "No route", NULL);
+      return;
+    }
+    i--;
+  }
+  menu_cell_basic_draw(ctx, cell, s_set_names[i], i == s_set_active ? "In use" : NULL, NULL);
+}
+static void prv_opt_pick(MenuLayer *m, MenuIndex *idx, void *ctx) {
+  int i = idx->row;
+  if (prv_opt_has_route()) {
+    if (i == 0) { window_stack_remove(s_opt_win, false); window_stack_push(s_route_win, true); return; }
+    i--;
+  }
+  if (i != s_set_active) {
+    // The phone sends that set's screens back; they replace the pages as soon as they arrive.
+    DictionaryIterator *iter;
+    if (app_message_outbox_begin(&iter) == APP_MSG_OK) {
+      dict_write_int8(iter, MESSAGE_KEY_SET_PICK, (int8_t)i);
+      app_message_outbox_send();
+      s_set_active = i;
+    }
+    vibes_short_pulse();
+  }
+  window_stack_remove(s_opt_win, false);
+  window_stack_push(s_workout_win, true);
+}
+static void prv_opt_load(Window *win) {
+  Layer *root = window_get_root_layer(win);
+  s_opt_menu = menu_layer_create(layer_get_bounds(root));
+  menu_layer_set_callbacks(s_opt_menu, NULL, (MenuLayerCallbacks){
+    .get_num_rows      = prv_opt_rows,
+    .get_header_height = prv_opt_header_h,
+    .draw_header       = prv_opt_header,
+    .get_cell_height   = prv_opt_row_h,
+    .draw_row          = prv_opt_row,
+    .select_click      = prv_opt_pick,
+  });
+  menu_layer_set_normal_colors(s_opt_menu, C_BG, C_FG);
+  menu_layer_set_highlight_colors(s_opt_menu, C_LIME, GColorBlack);
+  menu_layer_set_click_config_onto_window(s_opt_menu, win);
+  menu_layer_set_selected_index(s_opt_menu, MenuIndex(0, s_set_active + (prv_opt_has_route() ? 1 : 0)), MenuRowAlignCenter, false);
+  layer_add_child(root, menu_layer_get_layer(s_opt_menu));
+}
+static void prv_opt_unload(Window *win) {
+  menu_layer_destroy(s_opt_menu);
+  s_opt_menu = NULL;
+}
+
 /** Route line on the sport screen: what the next ride will follow. */
 static void prv_update_route_label(void) {
   if (!s_sel_route) return;
@@ -1193,7 +1286,8 @@ static void prv_sel_down(ClickRecognizerRef r, void *ctx) {
   if (prv_riding()) {
     // During a ride: another route (recording goes on); light/dark stays on long DOWN.
     if (s_up_armed) return;
-    if (prv_can_switch_route()) window_stack_push(s_route_win, true);
+    if (s_set_n > 1) window_stack_push(s_opt_win, true);
+    else if (prv_can_switch_route()) window_stack_push(s_route_win, true);
     else prv_toggle_light();
     return;
   }
@@ -1775,13 +1869,21 @@ static void prv_draw_compass(GContext *ctx, GRect b) {
 }
 
 /** Junction sign: lime disc with the number, as on the posts along the road. */
-static void prv_draw_node_sign(GContext *ctx, GPoint c, int r, const char *ref) {
-  graphics_context_set_fill_color(ctx, C_LIME);
-  graphics_fill_circle(ctx, c, r);
-  if (s_light) {
-    graphics_context_set_stroke_color(ctx, GColorBlack);
-    graphics_context_set_stroke_width(ctx, 2);
+// A junction sign: lime disc with the number; "then" (the one after the next) is an outline only,
+// so the next junction stays the one that stands out.
+static void prv_draw_sign(GContext *ctx, GPoint c, int r, const char *ref, bool then) {
+  if (then) {
+    graphics_context_set_stroke_color(ctx, C_FG);
+    graphics_context_set_stroke_width(ctx, 3);
     graphics_draw_circle(ctx, c, r);
+  } else {
+    graphics_context_set_fill_color(ctx, C_LIME);
+    graphics_fill_circle(ctx, c, r);
+    if (s_light) {
+      graphics_context_set_stroke_color(ctx, GColorBlack);
+      graphics_context_set_stroke_width(ctx, 2);
+      graphics_draw_circle(ctx, c, r);
+    }
   }
   bool digits = ref[0] != 0;
   for (const char *p = ref; *p; p++) if (*p < '0' || *p > '9') digits = false;
@@ -1795,9 +1897,22 @@ static void prv_draw_node_sign(GContext *ctx, GPoint c, int r, const char *ref) 
   else                          { fi = 5; }
   if (fi < 0) { font = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD); fh = 24; }
   else        { font = s_num_fonts[fi]; fh = NUM_FONT_PX[fi]; }
-  graphics_context_set_text_color(ctx, GColorBlack);
+  graphics_context_set_text_color(ctx, then ? C_FG : GColorBlack);
   graphics_draw_text(ctx, ref, font, GRect(c.x - r, c.y - fh / 2 - (digits ? 2 : 6), 2 * r, fh + 8),
                      GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+}
+static void prv_draw_node_sign(GContext *ctx, GPoint c, int r, const char *ref) { prv_draw_sign(ctx, c, r, ref, false); }
+
+// "THEN" and the junction after the next as a small outlined sign, right-aligned at (right, cy).
+// Returns the x where it starts, so text beside it can stop there.
+static int prv_draw_then(GContext *ctx, int right, int cy, int r) {
+  if (!s_node_next[0]) return right;
+  GPoint c = GPoint(right - r - 2, cy);
+  prv_draw_sign(ctx, c, r, s_node_next, true);
+  graphics_context_set_text_color(ctx, C_DIM);
+  graphics_draw_text(ctx, "THEN", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD), GRect(c.x - r - 44, cy - 10, 40, 18),
+                     GTextOverflowModeFill, GTextAlignmentRight, NULL);
+  return c.x - r - 46;
 }
 
 // Next junction: its sign, the distance, an arrow towards it and the one after it.
@@ -1848,18 +1963,29 @@ static void prv_draw_node(GContext *ctx, GRect b) {
     int r = b.size.h / 2 - 3;
     prv_draw_node_sign(ctx, GPoint(4 + r, b.size.h / 2), r, s_node_ref);
     prv_draw_arrow(ctx, GPoint(2 * r + 26, b.size.h / 2), r - 2, s_node_bearing - up);
+    // The junction after it, small at the right end (without the word, there is no room).
+    int right = b.size.w - 4;
+    if (s_node_next[0] && b.size.w >= 150) {
+      int tr = r * 2 / 3;
+      prv_draw_sign(ctx, GPoint(right - tr, b.size.h / 2), tr, s_node_next, true);
+      right -= 2 * tr + 8;
+    }
     graphics_context_set_text_color(ctx, C_FG);
     graphics_draw_text(ctx, dist, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
-                       GRect(2 * r + 44, b.size.h / 2 - 16, b.size.w - 2 * r - 48, 28),
+                       GRect(2 * r + 44, b.size.h / 2 - 16, right - 2 * r - 44, 28),
                        GTextOverflowModeFill, GTextAlignmentRight, NULL);
     return;
   }
-  // Top line: distance, and the junction after this one on the right.
+  // Top line: distance, and the junction after this one on the right as a small sign.
+  bool then = s_node_next[0] && b.size.h >= 90;
+  int top = then ? 30 : 22, h = b.size.h - top;
   graphics_context_set_text_color(ctx, C_FG);
-  graphics_draw_text(ctx, dist, mid, GRect(4, 0, b.size.w - 8, 20), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
-  graphics_context_set_text_color(ctx, C_DIM);
-  graphics_draw_text(ctx, after, small, GRect(4, 2, b.size.w - 8, 18), GTextOverflowModeFill, GTextAlignmentRight, NULL);
-  int top = 22, h = b.size.h - top;
+  graphics_draw_text(ctx, dist, mid, GRect(4, then ? 4 : 0, b.size.w - 8, 20), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+  if (then) prv_draw_then(ctx, b.size.w - 2, 15, 13);
+  else if (s_node_next[0]) {
+    graphics_context_set_text_color(ctx, C_DIM);
+    graphics_draw_text(ctx, after, small, GRect(4, 2, b.size.w - 8, 18), GTextOverflowModeFill, GTextAlignmentRight, NULL);
+  }
   if (b.size.w >= 150) {
     // Wide box: sign left, arrow right.
     int r = (h < b.size.w / 2 ? h : b.size.w / 2) / 2 - 4;
@@ -2073,11 +2199,7 @@ static void prv_node_pop_update(Layer *layer, GContext *ctx) {
   // Below: NEXT, the next junction big, the arrow towards it, the distance and the one after.
   graphics_context_set_text_color(ctx, C_DIM);
   graphics_draw_text(ctx, "NEXT", small, GRect(8, 54, 80, 22), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
-  if (s_node_next[0]) {
-    char after[16];
-    snprintf(after, sizeof(after), "then %s", s_node_next);
-    graphics_draw_text(ctx, after, small, GRect(100, 54, b.size.w - 108, 22), GTextOverflowModeFill, GTextAlignmentRight, NULL);
-  }
+  prv_draw_then(ctx, b.size.w - 4, 70, 16);
   int heading = prv_heading_deg();
   int up = heading < 0 ? 0 : heading;
   int r = 48;
@@ -2330,6 +2452,7 @@ static void prv_apply_theme(void) {
   if (s_select_win)  window_set_background_color(s_select_win, C_BG);
   if (s_route_win)   window_set_background_color(s_route_win, C_BG);
   if (s_rdet_win)    window_set_background_color(s_rdet_win, C_BG);
+  if (s_opt_win)     window_set_background_color(s_opt_win, C_BG);
   if (s_rdet_layer)  layer_mark_dirty(s_rdet_layer);
   if (s_workout_win) window_set_background_color(s_workout_win, C_BG);
   // Text layers and the route menu keep the colours they were given: set them again.
@@ -2612,8 +2735,9 @@ static void prv_sel_busy_update(Layer *layer, GContext *ctx) {
     // Labels next to the buttons: open (SELECT is in the band), at DOWN another route,
     // or light/dark when there are no routes.
     graphics_context_set_text_color(ctx, C_FG);
-    if (prv_can_switch_route()) {
-      graphics_draw_text(ctx, "OTHER ROUTE", f18b, GRect(8, 158, w - 34, 22),
+    if (s_set_n > 1 || prv_can_switch_route()) {
+      const char *lab = s_set_n <= 1 ? "OTHER ROUTE" : prv_can_switch_route() ? "ROUTE \xc2\xb7 SCREENS" : "SCREENS";
+      graphics_draw_text(ctx, lab, f18b, GRect(8, 158, w - 34, 22),
                          GTextOverflowModeFill, GTextAlignmentRight, NULL);
     } else {
       graphics_draw_text(ctx, s_light ? "DARK" : "LIGHT", f18b, GRect(8, 158, w - 54, 22),
@@ -2736,6 +2860,13 @@ static void prv_init(void) {
     .unload = prv_route_unload,
   });
 
+  s_opt_win = window_create();
+  window_set_background_color(s_opt_win, C_BG);
+  window_set_window_handlers(s_opt_win, (WindowHandlers){
+    .load   = prv_opt_load,
+    .unload = prv_opt_unload,
+  });
+
   s_rdet_win = window_create();
   window_set_background_color(s_rdet_win, C_BG);
   window_set_click_config_provider(s_rdet_win, prv_rdet_click_config);
@@ -2796,6 +2927,7 @@ static void prv_deinit(void) {
   window_destroy(s_select_win);
   window_destroy(s_route_win);
   window_destroy(s_rdet_win);
+  window_destroy(s_opt_win);
   window_destroy(s_workout_win);
   prv_compass_stop();
   fonts_unload_custom_font(s_icon_font_14);

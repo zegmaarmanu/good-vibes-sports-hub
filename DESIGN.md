@@ -50,6 +50,8 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 - Alle schermen zijn er altijd. Zonder route tonen route-vakken (kaart, afslag, tot het einde) een doorgestreept route-icoontje. Van de route af: de watch springt naar een scherm met kaart of afslag.
 - Statusregel onderaan: niets als alles werkt; een rood icoontje enkel voor wat niet werkt (hartje = geen hartslag, speld = geen GPS, pijl omhoog = uploadserver), of een limoen balk bij pauze en "nog eens UP om te stoppen"; rechts bolletjes voor het aantal schermen.
 - Donker of licht, ook in te stellen bij Watch-schermen.
+- **Schermsets (2026-12-27):** benoemde sets schermen ("Fietsen", "Lopen training"), elk met een sport (of alle sporten), tot 8. Bij de start kiest de telefoon de eerste set van die sport. Wisselen tijdens een activiteit: in de app (Live, knop "Schermset") of op de watch (hoofdscherm, onderste knop: menu SCREENS met eventueel "Other route" bovenaan; de set in gebruik heeft "In use"). Donker of licht geldt voor alle sets. Eerste keer: drie sets Fietsen, Lopen, Wandelen, elk een kopie van de schermen die er waren.
+- **Live op de gsm (2026-12-27):** tijdens een activiteit een lime balk bovenaan de app ("Opname loopt · live bekijken") en de melding openen het live scherm: dezelfde schermen als de watch met dezelfde cijfers, groot, in de kleuren van de watch. Vegen of ‹ › voor een ander scherm, tik een vak om het veld te kiezen (de watch past meteen mee aan). Ook via Instellingen › Live scherm, dan zonder cijfers als voorbeeld.
 - **Knoppen hebben overal dezelfde rol:**
   - SELECT: hoofdactie (start, pauze, verder).
   - UP: stoppen (2× drukken).
@@ -105,7 +107,7 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 
 ## Volgend knooppunt (watch-vak 12)
 
-- Limoen bordje met het nummer van het volgende knooppunt (zoals de paaltjes langs de weg), de afstand erboven en "then 56" voor het knooppunt erna.
+- Limoen bordje met het nummer van het volgende knooppunt (zoals de paaltjes langs de weg), de afstand erboven en het knooppunt erna rechtsboven als kleiner, **omlijnd** bordje met "THEN" ervoor (2026-12-27; vroeger grijze tekst "then 56"). Omlijnd zodat het volgende knooppunt het enige gevulde bordje blijft. In een brede rij staat het omlijnde bordje rechts, zonder woord; in een smal vak blijft het bij tekst. Ook op de kaart "Knooppunt bereikt".
 - Breed vak: bordje links, grote pijl rechts (draait mee met kompas of GPS-koers). Smal vak: bordje in het midden met een pijltje op de rand. Rij: bordje, pijl, afstand.
 - Afstand langs de route als je erop zit, anders in vogelvlucht. 20 m voor het knooppunt springt het vak naar het volgende en trilt de watch drie keer kort.
 - Zonder route: doorgestreept route-icoon. Route zonder knooppunten: "NO NODES". Alles gehad: "ALL PASSED".

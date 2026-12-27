@@ -72,6 +72,9 @@ class SettingsActivity : AppCompatActivity() {
         page.addView(Ui.button(this, "Watch-schermen indelen", primary = true) {
             startActivity(Intent(this, WatchScreensActivity::class.java))
         })
+        page.addView(Ui.button(this, "Live scherm (zoals op de watch)") {
+            startActivity(Intent(this, LiveActivity::class.java))
+        })
 
         page.addView(Ui.section(this, "Weergave in de app"))
         val current = Ui.theme(this)

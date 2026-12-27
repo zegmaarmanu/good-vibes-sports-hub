@@ -30,10 +30,13 @@ class PebbleListenerService : BasePebbleListenerService() {
         // Light/dark switched on the watch: keep it in the watch screens, so the next
         // SCREENS the phone sends does not switch it back.
         getInt(data, Constants.KEY_SCREENS_LIGHT)?.let { l ->
-            val cur = WatchScreensActivity.load(this)
-            getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .putString(Constants.PREF_WATCH_SCREENS, cur.copy(light = l == 1).toJson()).apply()
+            ScreenSets.save(this, ScreenSets.load(this).withLight(l == 1))
             if (data.size == 1) return ReceiveResult.Ack
+        }
+        // Another screen set chosen on the watch: its screens go back at once.
+        getInt(data, Constants.KEY_SET_PICK)?.let { i ->
+            ScreenSets.activate(this, i)
+            return ReceiveResult.Ack
         }
 
         // Health history from the watch: kept on the phone, sent to the site when complete.

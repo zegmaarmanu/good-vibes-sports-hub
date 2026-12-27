@@ -75,7 +75,9 @@
       "HEALTH_MIN",
       "HEALTH_DAYS",
       "HEALTH_SESS",
-      "HEALTH_DONE"
+      "HEALTH_DONE",
+      "SCREEN_SETS",
+      "SET_PICK"
     ],
     "resources": {
       "media": [
