@@ -165,6 +165,7 @@ static char s_nav_name[25]  = "";
 typedef struct {
   char id[16]; char name[48]; int16_t km10;   // km10 -1 = target
   char kind; bool loop; uint8_t junctions; uint8_t stops; int16_t ascent; char refs[64];
+  char shape[65];   // outline for the little map: '0'+x, '0'+y pairs (0..63, north up)
 } RouteItem;
 static RouteItem s_routes[ROUTES_MAX];
 static int   s_route_n      = 0;
@@ -908,7 +909,7 @@ static void prv_routes_apply(const char *text) {
     p = prv_copy_field(r->name, sizeof(r->name), p);
     r->km10 = (int16_t)atoi(num);
     // Since 2.13.0-beta.7 the phone adds: kind, junctions, stops, ascent, junction numbers.
-    r->kind = 0; r->loop = false; r->junctions = 0; r->stops = 0; r->ascent = 0; r->refs[0] = 0;
+    r->kind = 0; r->loop = false; r->junctions = 0; r->stops = 0; r->ascent = 0; r->refs[0] = 0; r->shape[0] = 0;
     if (*p == '\t') {
       char f[8];
       p = prv_copy_field(f, sizeof(f), p + 1);
@@ -917,6 +918,8 @@ static void prv_routes_apply(const char *text) {
       if (*p == '\t') { p = prv_copy_field(f, sizeof(f), p + 1); r->stops = (uint8_t)atoi(f); }
       if (*p == '\t') { p = prv_copy_field(f, sizeof(f), p + 1); r->ascent = (int16_t)atoi(f); }
       if (*p == '\t') p = prv_copy_field(r->refs, sizeof(r->refs), p + 1);
+      // Since 2.13.0-beta.10: the shape of a route without junctions.
+      if (*p == '\t') p = prv_copy_field(r->shape, sizeof(r->shape), p + 1);
     }
     if (r->id[0]) s_route_n++;
     while (*p && *p != '\n') p++;
@@ -1018,6 +1021,31 @@ static void prv_route_pick_long(MenuLayer *m, MenuIndex *idx, void *ctx) {
 
 // === One route ===
 
+/** The route's outline in r, north up: a lime line, a dot at the start, a ring at the end. */
+static void prv_draw_shape(GContext *ctx, GRect r, const char *shape, bool loop) {
+  int n = (int)strlen(shape) / 2;
+  if (n < 2) return;
+  int side = r.size.w < r.size.h ? r.size.w : r.size.h;
+  int ox = r.origin.x + (r.size.w - side) / 2, oy = r.origin.y + (r.size.h - side) / 2;
+  #define SHAPE_PT(i) GPoint(ox + (shape[2 * (i)] - '0') * side / 63, oy + (shape[2 * (i) + 1] - '0') * side / 63)
+  for (int pass = s_light ? 0 : 1; pass < 2; pass++) {
+    graphics_context_set_stroke_color(ctx, pass ? C_LIME : GColorBlack);
+    graphics_context_set_stroke_width(ctx, pass ? 3 : 7);
+    for (int i = 1; i < n; i++) graphics_draw_line(ctx, SHAPE_PT(i - 1), SHAPE_PT(i));
+  }
+  if (!loop) {
+    graphics_context_set_stroke_color(ctx, C_FG);
+    graphics_context_set_stroke_width(ctx, 2);
+    graphics_draw_circle(ctx, SHAPE_PT(n - 1), 5);
+  }
+  graphics_context_set_fill_color(ctx, C_FG);
+  graphics_fill_circle(ctx, SHAPE_PT(0), 5);
+  graphics_context_set_stroke_color(ctx, C_BG);
+  graphics_context_set_stroke_width(ctx, 1);
+  graphics_draw_circle(ctx, SHAPE_PT(0), 5);
+  #undef SHAPE_PT
+}
+
 static void prv_rdet_update(Layer *layer, GContext *ctx) {
   if (s_rdet_idx < 0 || s_rdet_idx >= s_route_n) return;
   RouteItem *r = &s_routes[s_rdet_idx];
@@ -1107,6 +1135,8 @@ static void prv_rdet_update(Layer *layer, GContext *ctx) {
       } else prv_draw_node_sign(ctx, c, rad, ref);
       n++;
     }
+  } else if (r->shape[0]) {
+    prv_draw_shape(ctx, GRect(10, 150, w - 40, 72), r->shape, r->loop);
   } else if (r->km10 < 0) {
     graphics_draw_text(ctx, "An arrow points the way, no route to follow.", f18, GRect(6, 150, w - 28, 50), GTextOverflowModeWordWrap, GTextAlignmentLeft, NULL);
   }

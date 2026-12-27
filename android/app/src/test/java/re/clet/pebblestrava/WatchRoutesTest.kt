@@ -55,4 +55,26 @@ class WatchRoutesTest {
         val p = listOf(0.0, 3.0, 1.0, 4.0, 20.0, 18.0, 30.0).map { Navigator.GeoPoint(51.0, 4.0, it) }
         assertEquals(32, WatchRoutes.ascentM(p))   // 0 -> 20, then 18 -> 30; the small wiggles count not
     }
+
+    @Test fun shapeOfASquareFillsTheGrid() {
+        val sq = listOf(Navigator.GeoPoint(51.0, 4.0), Navigator.GeoPoint(51.01, 4.0),
+            Navigator.GeoPoint(51.01, 4.016), Navigator.GeoPoint(51.0, 4.016), Navigator.GeoPoint(51.0, 4.0))
+        val s = WatchRoutes.shape(sq)
+        assertEquals(10, s.length)
+        assertTrue(s.all { it in '0'..('0' + WatchRoutes.GRID) })
+        // Start bottom left (y down), then north: top left.
+        assertTrue(s[1] > s[3])
+    }
+
+    @Test fun longRouteShapeIsSimplified() {
+        val wiggle = (0..2000).map { Navigator.GeoPoint(51.0 + it * 0.0001, 4.0 + kotlin.math.sin(it / 50.0) * 0.01) }
+        val s = WatchRoutes.shape(wiggle)
+        assertTrue(s.length in 8..2 * WatchRoutes.SHAPE_MAX)
+    }
+
+    @Test fun shapeOnlyForRoutesWithoutJunctions() {
+        val a = WatchRoutes.Item("1", "Een", 1000.0, false, shape = "0011")
+        val b = WatchRoutes.Item("2", "Twee", 1000.0, false, refs = listOf("5"), shape = "0011")
+        assertEquals("\n1\t10\tEen\tR\t0\t0\t0\t\t0011\n2\t10\tTwee\tN\t1\t0\t0\t5\n", WatchRoutes.encode(listOf(a, b), ""))
+    }
 }
