@@ -10,7 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-class PebbleMessenger(context: Context) {
+class PebbleMessenger(private val context: Context) {
 
     private val TAG = "PebbleMessenger"
     private val STOP_NAME_MAX = 30   // characters; the watch keeps up to 95 bytes
@@ -38,6 +38,7 @@ class PebbleMessenger(context: Context) {
         scope.launch {
             val dict = mutableMapOf<UInt, PebbleDictionaryItem>(Constants.KEY_SCREENS.toUInt() to PebbleDictionaryItem.Bytes(bytes))
             if (sets != null) dict[Constants.KEY_SCREEN_SETS.toUInt()] = PebbleDictionaryItem.Text(sets)
+            dict[Constants.KEY_THEME.toUInt()] = PebbleDictionaryItem.Bytes(Look.watchBytes(context))
             val result = sender.sendDataToPebble(Constants.APP_UUID, dict)
             Log.d(TAG, "sendScreens ${bytes.size} bytes result=$result")
         }
@@ -106,6 +107,7 @@ class PebbleMessenger(context: Context) {
             )
             // Ride screens travel with the status answer: the watch has just started and listens.
             if (screens != null) dict[Constants.KEY_SCREENS.toUInt()] = PebbleDictionaryItem.Bytes(screens)
+            if (screens != null) dict[Constants.KEY_THEME.toUInt()] = PebbleDictionaryItem.Bytes(Look.watchBytes(context))
             if (sets != null) dict[Constants.KEY_SCREEN_SETS.toUInt()] = PebbleDictionaryItem.Text(sets)
             if (routes != null) dict[Constants.KEY_ROUTES.toUInt()] = PebbleDictionaryItem.Text(routes)
             // The watch then sends its health history newer than this.

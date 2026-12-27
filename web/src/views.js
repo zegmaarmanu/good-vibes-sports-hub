@@ -1,5 +1,6 @@
 // HTML views. The `html` tag escapes every value unless it is wrapped in raw().
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { PRESETS, WATCH_COLOURS, usableAccent, WATCH_FONTS, DEFAULT_LOOK } from './look.js';
 
 /** Per request: { theme: 'dark'|'light'|'auto', csrf, path, app } (app = shown inside the Android app). Set by a middleware in server.js. */
 export const requestCtx = new AsyncLocalStorage();
@@ -137,11 +138,22 @@ export function layout({ title, active = '', body, loggedIn = true, wide = false
 <meta name="robots" content="noindex, nofollow">
 <title>${title} · Sports HUB</title>
 <link rel="stylesheet" href="/static/app.css">
+${lookStyle(rc.look)}
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="icon" href="/static/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <script src="/static/app.js" defer></script>
 </head><body class="${[rc.app ? 'inapp' : '', wide ? 'wide' : ''].filter(Boolean).join(' ')}">${nav}<main>${body}</main></body></html>`}`;
+}
+
+/** The chosen accent and font on top of app.css (same specificity as the theme rules, later). */
+function lookStyle(look) {
+  const a = look && usableAccent(look.accent) ? look.accent : DEFAULT_LOOK.accent;
+  const font = look && look.font ? look.font : '';
+  if (a === DEFAULT_LOOK.accent && !font) return '';
+  let css = `:root[data-theme]{--accent:${a}}:root[data-theme="dark"]{--accent-ink:${a}}@media (prefers-color-scheme: dark){:root[data-theme="auto"]{--accent-ink:${a}}}`;
+  if (font) css += `body{font-family:"${font}",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}`;
+  return html`${font ? raw('<link rel="stylesheet" href="/font/look.css">') : ''}<style>${raw(css)}</style>`;
 }
 
 const stat = (value, label) => html`<div class="stat"><b>${value}</b><span>${label}</span></div>`;
@@ -668,13 +680,37 @@ export function pairPage({ link, token, csrf }) {
     </section>` });
 }
 
-export function settingsPage({ maxHr, home, phoneLog, tokens, csrf, saved, homeMissed }) {
+export function settingsPage({ maxHr, home, phoneLog, tokens, csrf, saved, homeMissed, look: chosen = DEFAULT_LOOK, fontMissed, watchFontIdx = 0 }) {
   const rc = requestCtx.getStore() || {};
   const current = rc.theme || 'dark';
-  const look = rc.app ? '' : html`<div class="choices">${Object.entries(THEMES).map(([k, label]) => html`<form method="post" action="/weergave">
+  const themes = rc.app ? '' : html`<div class="choices">${Object.entries(THEMES).map(([k, label]) => html`<form method="post" action="/weergave">
       <input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="theme" value="${k}">
       <input type="hidden" name="next" value="/instellingen">
       <button aria-pressed="${k === current ? 'true' : 'false'}">${label}</button></form>`)}</div>`;
+  // Accent: the tested colours, and any watch colour with enough contrast (the rest greyed out).
+  const swatch = (hex, label) => html`<label class="swatch" title="${label}"><input type="radio" name="accent" value="${hex}"${hex === chosen.accent ? raw(' checked') : ''}${usableAccent(hex) ? '' : raw(' disabled')}><i style="background:${hex}"></i>${label.startsWith('#') ? '' : html`<span>${label}</span>`}</label>`;
+  const presetHex = PRESETS.map(([h]) => h);
+  const accentForm = html`<form method="post" action="/instellingen/look" class="lookform" data-auto>
+      <input type="hidden" name="csrf" value="${csrf}">
+      <fieldset><legend>Accentkleur <span class="muted small">(knoppen, de route, de knooppunten; ook op de watch en in de app)</span></legend>
+        <div class="swatches">${PRESETS.map(([h, n]) => swatch(h, n))}</div>
+        <details${presetHex.includes(chosen.accent) ? '' : raw(' open')}><summary>Eigen kleur…</summary>
+          <p class="muted small">De watch kent 64 kleuren. Grijze vakjes hebben te weinig contrast met zwarte tekst en lijnen op zwart.</p>
+          <div class="swatches grid">${WATCH_COLOURS.filter((h) => !presetHex.includes(h)).map((h) => swatch(h, h))}</div>
+        </details></fieldset>
+      <button class="primary autohide">Kleur opslaan</button>
+    </form>`;
+  const fontForm = html`<form method="post" action="/instellingen/look" class="lookform" id="lettertype">
+      <input type="hidden" name="csrf" value="${csrf}">
+      <label for="fontpick" class="legend">Lettertype <span class="muted small">(elk Google Font; leeg = dat van het toestel)</span></label>
+      <div class="fontrow"><input id="fontpick" name="font" value="${chosen.font}" list="fontlist" maxlength="60" placeholder="bv. Barlow, Oswald" autocomplete="off" class="fontpick">
+        <button class="primary">Opslaan</button></div>
+      <datalist id="fontlist"></datalist>
+      ${fontMissed ? html`<p class="error">Dat lettertype vond ik niet bij Google Fonts. Kies er een uit de lijst.</p>` : ''}
+      <p class="fontpreview" aria-hidden="true"><b>42,7 km</b> · 1:38:05 · Rondje langs de Nete</p>
+      <p class="muted small">Op de watch: de cijfers in ${WATCH_FONTS[watchFontIdx] || 'Roboto'}${chosen.font && WATCH_FONTS[watchFontIdx] !== chosen.font ? ' (het dichtstbijzijnde ingebouwde)' : ''}.${chosen.font ? html` <button name="reset" value="1" class="linkbtn small">Terug naar standaard</button>` : ''}</p>
+    </form>`;
+  const look = html`${themes}${accentForm}${fontForm}`;
   const homeForm = html`<form method="post" action="/instellingen/thuis" class="stack" id="thuis">
       <input type="hidden" name="csrf" value="${csrf}">
       <label>Thuisadres <span class="muted small">(in de planner start of eindig je er met een tik)</span>

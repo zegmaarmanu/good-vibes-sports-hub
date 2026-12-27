@@ -150,3 +150,36 @@ document.querySelectorAll('[data-panes]').forEach(function (box) {
     picked();
   });
 })();
+
+// Settings, accent: a tap on a colour saves it at once.
+document.documentElement.classList.add('js');
+document.querySelectorAll('form[data-auto]').forEach(function (f) {
+  f.addEventListener('change', function () { f.submit(); });
+});
+
+// Settings, font: the Google Fonts list (fetched when the field is used) and a live preview.
+(function () {
+  var input = document.querySelector('input.fontpick');
+  if (!input) return;
+  var preview = document.querySelector('.fontpreview'), list = document.getElementById('fontlist');
+  var loaded = false, link = null, timer = null;
+  function fill() {
+    if (loaded) return;
+    loaded = true;
+    fetch('/instellingen/fonts.json', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (names) {
+      var frag = document.createDocumentFragment();
+      names.forEach(function (n) { var o = document.createElement('option'); o.value = n; frag.appendChild(o); });
+      list.appendChild(frag);
+    }).catch(function () { loaded = false; });
+  }
+  function show() {
+    var f = input.value.replace(/[^A-Za-z0-9 ]/g, '').trim();
+    if (!f) { preview.style.fontFamily = ''; return; }
+    if (!link) { link = document.createElement('link'); link.rel = 'stylesheet'; document.head.appendChild(link); }
+    link.href = '/instellingen/font.css?f=' + encodeURIComponent(f);
+    preview.style.fontFamily = '"' + f + '", system-ui, sans-serif';
+  }
+  input.addEventListener('focus', fill);
+  input.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(show, 400); });
+  show();
+})();

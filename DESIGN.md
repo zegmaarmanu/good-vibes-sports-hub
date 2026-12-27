@@ -32,9 +32,11 @@ Licht: `ink` `#000`, `paper` `#FFF`, `muted` `#555`, `line` `#D4D4D4`; het accen
 
 Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColorSpringBud` (limoen accent), `GColorLightGray` (labels, knophints), `GColorDarkGray` (uitgeschakeld), `GColorRed` / in licht `GColorDarkCandyAppleRed` (wat niet werkt).
 
+**Eigen look (2026-12-27):** het accent is instelbaar op de site (Instellingen › Weergave) en geldt voor site, app en watch samen. Standaard blijft de Good Vibes-limoen `#AAFF00`. Keuze uit tien geteste accenten (Lime, Groen, Mint, Cyaan, Blauw, Lila, Roze, Rood, Oranje, Geel) of een eigen kleur uit de 64 kleuren van de watch (elk kanaal 00, 55, AA of FF), zodat alle drie exact dezelfde kleur tonen. Alleen kleuren met contrast ≥ 4,5 tegen zwart (zwarte tekst erop, lijn op zwart) zijn kiesbaar; de rest staat grijs. Opgeslagen in de bestaande tabel `settings` (sleutel `look`); de app haalt het op met elke ping en stuurt de watch THEME (r, g, b, cijferletter). Zwart, wit en de grijzen veranderen niet; het rode alarm ook niet, ook niet als het accent rood is.
+
 ## Typografie
 
-- **Web en app:** systeemlettertype (`system-ui`). Cijfers met `font-variant-numeric: tabular-nums`, zodat ze niet verspringen.
+- **Web en app:** systeemlettertype (`system-ui`), tenzij er op de site een Google Font gekozen is (Instellingen › Weergave, 2026-12-27). De site haalt het font één keer bij Google en serveert het zelf (`/font/…`), zodat browsers en telefoon niet met Google praten. De app laadt de TrueType-bestanden (400 en 700) van de site en zet ze op alle tekst in zijn eigen schermen. De watch kan geen fonts laden: zijn cijfers komen in het dichtstbijzijnde ingebouwde font (Roboto, Roboto Slab, Roboto Mono of Oswald, volgens de categorie bij Google; smalle letters zoals Bebas Neue naar Oswald). Labels op de watch blijven Gothic. Cijfers met `font-variant-numeric: tabular-nums`, zodat ze niet verspringen.
 - **Schaal:** 14 (label) · 16 (tekst) · 20 (titel) · 32 (waarde) · 56 (hoofdwaarde).
 - **Watch:** `BITHAM_42_BOLD` voor de hoofdwaarde, `BITHAM_30_BLACK` voor andere waarden, `GOTHIC_18_BOLD` voor labels. Nooit kleiner dan 18 voor iets dat je onderweg moet lezen.
 

@@ -19,6 +19,8 @@ class ServerClient(private val context: Context) {
     companion object {
         private const val TAG = "ServerClient"
         @Volatile private var syncing = false
+        /** Set when a new look came in: open screens rebuild to show it. */
+        @Volatile var lookChanged = false
 
         fun sportName(sport: Int) = when (sport) {
             Constants.SPORT_CYCLING -> "cycling"
@@ -72,7 +74,7 @@ class ServerClient(private val context: Context) {
     fun ping(): Boolean = try {
         if (!isPaired) false else {
             val (code, text) = request("GET", "/api/ping")
-            if (code == 200) keepMaxHr(text)
+            if (code == 200) { keepMaxHr(text); keepLook(text) }
             code == 200
         }
     } catch (e: Exception) {
@@ -91,6 +93,12 @@ class ServerClient(private val context: Context) {
         request("POST", "/api/phone-log", body).first == 200
     } catch (e: Exception) {
         false
+    }
+
+    /** The look (accent colour, font) chosen on the site, for the app and the watch. */
+    private fun keepLook(text: String) {
+        val o = try { org.json.JSONObject(text).optJSONObject("look") } catch (_: Exception) { null }
+        if (Look.keep(context, o, serverUrl) { Look.download(it) }) lookChanged = true
     }
 
     /** The max. heart rate set on the site, for the zones on the watch; sent on when it changed. */

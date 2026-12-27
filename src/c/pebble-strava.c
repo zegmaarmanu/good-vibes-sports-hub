@@ -30,6 +30,7 @@
 #define PERSIST_KEY_RIDE_ELAPSED  13  // seconds, at PERSIST_KEY_RIDE_SAVED_AT
 #define PERSIST_KEY_RIDE_SAVED_AT 14
 #define PERSIST_KEY_MAP_ZOOM      15  // index in MAP_ZOOM_M
+#define PERSIST_KEY_THEME         16  // 4 bytes from the phone: accent r, g, b, number font family
 
 // Ride screens: pages of boxes, see "Ride screens" below.
 #define MAX_PAGES 10
@@ -74,12 +75,13 @@ static bool s_nodes  = false;
 // Dark (default) or light, set from the phone app. Lime stays lime as a fill (C_LIME,
 // black text on it); as text or line the accent is lime on black and black on white.
 static GColor s_col_bg, s_col_fg, s_col_dim, s_col_faint, s_col_accent, s_col_alarm;
+static GColor s_col_lime = { .argb = GColorSpringBudARGB8 };
 #define C_BG      s_col_bg
 #define C_FG      s_col_fg
 #define C_ACCENT  s_col_accent
 #define C_DIM     s_col_dim         // secondary text and button hints
 #define C_FAINT   s_col_faint       // disabled, lines between boxes
-#define C_LIME    GColorSpringBud   // #AAFF00
+#define C_LIME    s_col_lime        // the accent chosen on the site, #AAFF00 (Good Vibes lime) by default
 #define C_ALARM   s_col_alarm       // red: something does not work (heart rate, GPS, upload)
 
 #define NAV_TURN_WARN_M 60
@@ -250,6 +252,7 @@ static void prv_screens_apply(DictionaryIterator *iter);
 static void prv_nav_apply(DictionaryIterator *iter);
 static void prv_stop_apply(DictionaryIterator *iter);
 static void prv_routes_apply(const char *text);
+static void prv_theme_apply(const uint8_t *b);
 static void prv_update_route_label(void);
 static void prv_route_km(char *buf, size_t n, const RouteItem *r);
 static void prv_draw_node_sign(GContext *ctx, GPoint c, int r, const char *ref);
@@ -350,6 +353,10 @@ static void prv_inbox_received(DictionaryIterator *iter, void *ctx) {
   // On fresh install, JS sends CRED_REQUEST and watch sends them back.
   t = dict_find(iter, MESSAGE_KEY_ROUTES);
   if (t && t->type == TUPLE_CSTRING) prv_routes_apply(t->value->cstring);
+
+  // The look chosen on the site: accent colour and number font (r, g, b, family).
+  t = dict_find(iter, MESSAGE_KEY_THEME);
+  if (t && t->type == TUPLE_BYTE_ARRAY && t->length >= 4) prv_theme_apply(t->value->data);
 
   // "<active>\t<name>\t<name>...": the screen sets for the DOWN menu on the main screen.
   t = dict_find(iter, MESSAGE_KEY_SCREEN_SETS);
@@ -1466,10 +1473,30 @@ static int    s_cell_count = 0;
 // use the same face two sizes smaller, so 24.3 reads as one number (DESIGN.md).
 #define NUM_FONTS 6
 static GFont s_num_fonts[NUM_FONTS];
-static const uint32_t NUM_FONT_RES[NUM_FONTS - 1] = {
-  RESOURCE_ID_FONT_ROBOTO_NUM_42, RESOURCE_ID_FONT_ROBOTO_NUM_36, RESOURCE_ID_FONT_ROBOTO_NUM_30,
-  RESOURCE_ID_FONT_ROBOTO_NUM_25, RESOURCE_ID_FONT_ROBOTO_NUM_20,
+// Families for the numbers (THEME from the phone): Roboto, Roboto Slab, Roboto Mono, Oswald.
+// Roboto's largest size is the system font, so its slot 0 is not a resource.
+#define NUM_FAMILIES 4
+static const uint32_t NUM_FONT_RES[NUM_FAMILIES][NUM_FONTS] = {
+  { 0, RESOURCE_ID_FONT_ROBOTO_NUM_42, RESOURCE_ID_FONT_ROBOTO_NUM_36, RESOURCE_ID_FONT_ROBOTO_NUM_30,
+    RESOURCE_ID_FONT_ROBOTO_NUM_25, RESOURCE_ID_FONT_ROBOTO_NUM_20 },
+  { RESOURCE_ID_FONT_SLAB_NUM_49, RESOURCE_ID_FONT_SLAB_NUM_42, RESOURCE_ID_FONT_SLAB_NUM_36, RESOURCE_ID_FONT_SLAB_NUM_30,
+    RESOURCE_ID_FONT_SLAB_NUM_25, RESOURCE_ID_FONT_SLAB_NUM_20 },
+  { RESOURCE_ID_FONT_MONO_NUM_49, RESOURCE_ID_FONT_MONO_NUM_42, RESOURCE_ID_FONT_MONO_NUM_36, RESOURCE_ID_FONT_MONO_NUM_30,
+    RESOURCE_ID_FONT_MONO_NUM_25, RESOURCE_ID_FONT_MONO_NUM_20 },
+  { RESOURCE_ID_FONT_OSWALD_NUM_49, RESOURCE_ID_FONT_OSWALD_NUM_42, RESOURCE_ID_FONT_OSWALD_NUM_36, RESOURCE_ID_FONT_OSWALD_NUM_30,
+    RESOURCE_ID_FONT_OSWALD_NUM_25, RESOURCE_ID_FONT_OSWALD_NUM_20 },
 };
+static int s_num_family = 0;
+
+static void prv_num_fonts_load(void) {
+  for (int i = 0; i < NUM_FONTS; i++)
+    s_num_fonts[i] = NUM_FONT_RES[s_num_family][i] ? fonts_load_custom_font(resource_get_handle(NUM_FONT_RES[s_num_family][i]))
+                                                    : fonts_get_system_font(FONT_KEY_ROBOTO_BOLD_SUBSET_49);
+}
+
+static void prv_num_fonts_unload(void) {
+  for (int i = 0; i < NUM_FONTS; i++) if (NUM_FONT_RES[s_num_family][i]) fonts_unload_custom_font(s_num_fonts[i]);
+}
 static const int NUM_FONT_PX[NUM_FONTS] = { 49, 42, 36, 30, 25, 20 };
 static GFont prv_num_font(int i) { return s_num_fonts[i]; }
 
@@ -2477,7 +2504,7 @@ static void prv_apply_theme(void) {
   s_col_fg     = s_light ? GColorBlack : GColorWhite;
   s_col_dim    = s_light ? GColorDarkGray : GColorLightGray;
   s_col_faint  = s_light ? GColorLightGray : GColorDarkGray;
-  s_col_accent = s_light ? GColorBlack : GColorSpringBud;
+  s_col_accent = s_light ? GColorBlack : s_col_lime;
   s_col_alarm  = s_light ? GColorDarkCandyAppleRed : GColorRed;
   if (s_select_win)  window_set_background_color(s_select_win, C_BG);
   if (s_route_win)   window_set_background_color(s_route_win, C_BG);
@@ -2502,6 +2529,22 @@ static void prv_apply_theme(void) {
   }
   if (s_workout_win && window_is_loaded(s_workout_win))
     layer_mark_dirty(window_get_root_layer(s_workout_win));
+}
+
+/** THEME from the phone: accent r, g, b and number font family; kept for the next start. */
+static void prv_theme_apply(const uint8_t *b) {
+  GColor lime = GColorFromRGB(b[0], b[1], b[2]);
+  int fam = b[3] < NUM_FAMILIES ? b[3] : 0;
+  if (gcolor_equal(lime, s_col_lime) && fam == s_num_family) return;
+  uint8_t keep[4] = { b[0], b[1], b[2], (uint8_t)fam };
+  persist_write_data(PERSIST_KEY_THEME, keep, sizeof(keep));
+  s_col_lime = lime;
+  if (fam != s_num_family) { prv_num_fonts_unload(); s_num_family = fam; prv_num_fonts_load(); }
+  prv_apply_theme();
+  if (s_route_menu) menu_layer_set_highlight_colors(s_route_menu, C_LIME, GColorBlack);
+  if (s_opt_menu) { menu_layer_set_highlight_colors(s_opt_menu, C_LIME, GColorBlack); layer_mark_dirty(menu_layer_get_layer(s_opt_menu)); }
+  if (s_cells_root) layer_mark_dirty(s_cells_root);
+  if (s_status_layer) layer_mark_dirty(s_status_layer);
 }
 
 static void prv_screens_apply(DictionaryIterator *iter) {
@@ -2849,8 +2892,14 @@ static void prv_workout_unload(Window *win) {
 
 static void prv_init(void) {
   s_icon_font_14 = fonts_load_custom_font(resource_get_handle(RESOURCE_ID_FONT_ICONS_14));
-  s_num_fonts[0] = fonts_get_system_font(FONT_KEY_ROBOTO_BOLD_SUBSET_49);
-  for (int i = 1; i < NUM_FONTS; i++) s_num_fonts[i] = fonts_load_custom_font(resource_get_handle(NUM_FONT_RES[i - 1]));
+  {
+    uint8_t th[4];
+    if (persist_read_data(PERSIST_KEY_THEME, th, sizeof(th)) == (int)sizeof(th)) {
+      s_col_lime = GColorFromRGB(th[0], th[1], th[2]);
+      if (th[3] < NUM_FAMILIES) s_num_family = th[3];
+    }
+  }
+  prv_num_fonts_load();
   {
     uint8_t buf[3 + MAX_PAGES * (1 + CELLS) + 3];   // + extras: max. heart rate, target pace
     int len = persist_get_size(PERSIST_KEY_SCREENS);
@@ -2961,7 +3010,7 @@ static void prv_deinit(void) {
   window_destroy(s_workout_win);
   prv_compass_stop();
   fonts_unload_custom_font(s_icon_font_14);
-  for (int i = 1; i < NUM_FONTS; i++) fonts_unload_custom_font(s_num_fonts[i]);
+  prv_num_fonts_unload();
 }
 
 int main(void) {

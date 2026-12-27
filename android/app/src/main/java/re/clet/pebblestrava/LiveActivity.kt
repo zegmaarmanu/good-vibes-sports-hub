@@ -166,6 +166,7 @@ class LiveActivity : AppCompatActivity() {
             val fg = if (light) Color.BLACK else Color.WHITE
             val dim = if (light) Color.DKGRAY else Color.LTGRAY
             val s = width / 200f
+            p.typeface = Ui.face(true)
             p.style = Paint.Style.FILL; p.color = bg
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
             WatchScreens.layout(pg.layout).boxes.forEachIndexed { i, b ->

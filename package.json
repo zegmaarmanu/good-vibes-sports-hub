@@ -2,7 +2,9 @@
   "name": "good-vibes-sports-hub",
   "author": "clet",
   "version": "2.13.0",
-  "keywords": ["pebble-app"],
+  "keywords": [
+    "pebble-app"
+  ],
   "private": true,
   "dependencies": {},
   "pebble": {
@@ -19,13 +21,21 @@
     "watchapp": {
       "watchface": false
     },
-    "capabilities": ["location", "configurable", "health"],
+    "capabilities": [
+      "location",
+      "configurable",
+      "health"
+    ],
     "companionApp": {
       "android": {
         "url": "https://github.com/zegmaarmanu/good-vibes-sports-hub/releases",
         "apps": [
-          { "package": "re.clet.pebblestrava.debug" },
-          { "package": "re.clet.pebblestrava" }
+          {
+            "package": "re.clet.pebblestrava.debug"
+          },
+          {
+            "package": "re.clet.pebblestrava"
+          }
         ]
       }
     },
@@ -77,7 +87,8 @@
       "HEALTH_SESS",
       "HEALTH_DONE",
       "SCREEN_SETS",
-      "SET_PICK"
+      "SET_PICK",
+      "THEME"
     ],
     "resources": {
       "media": [
@@ -120,6 +131,114 @@
           "type": "font",
           "name": "FONT_ROBOTO_NUM_20",
           "file": "fonts/Roboto-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_SLAB_NUM_49",
+          "file": "fonts/RobotoSlab-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_SLAB_NUM_42",
+          "file": "fonts/RobotoSlab-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_SLAB_NUM_36",
+          "file": "fonts/RobotoSlab-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_SLAB_NUM_30",
+          "file": "fonts/RobotoSlab-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_SLAB_NUM_25",
+          "file": "fonts/RobotoSlab-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_SLAB_NUM_20",
+          "file": "fonts/RobotoSlab-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_MONO_NUM_49",
+          "file": "fonts/RobotoMono-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_MONO_NUM_42",
+          "file": "fonts/RobotoMono-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_MONO_NUM_36",
+          "file": "fonts/RobotoMono-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_MONO_NUM_30",
+          "file": "fonts/RobotoMono-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_MONO_NUM_25",
+          "file": "fonts/RobotoMono-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_MONO_NUM_20",
+          "file": "fonts/RobotoMono-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_OSWALD_NUM_49",
+          "file": "fonts/Oswald-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_OSWALD_NUM_42",
+          "file": "fonts/Oswald-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_OSWALD_NUM_36",
+          "file": "fonts/Oswald-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_OSWALD_NUM_30",
+          "file": "fonts/Oswald-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_OSWALD_NUM_25",
+          "file": "fonts/Oswald-Bold.ttf",
+          "characterRegex": "[0-9:.\\-]"
+        },
+        {
+          "type": "font",
+          "name": "FONT_OSWALD_NUM_20",
+          "file": "fonts/Oswald-Bold.ttf",
           "characterRegex": "[0-9:.\\-]"
         },
         {

@@ -161,6 +161,19 @@ class MainActivity : AppCompatActivity() {
         if (!handleIntent(intent)) intent.getStringExtra(EXTRA_PATH)?.let { open(it) }
     }
 
+    private var lookAt = 0L
+    /** Asks the site for the look (at most every 20 s); rebuilds the screen when it changed. */
+    private fun checkLook(force: Boolean = false) {
+        if (!server.isPaired || (!force && System.currentTimeMillis() - lookAt < 20_000)) return
+        lookAt = System.currentTimeMillis()
+        Thread {
+            server.ping()
+            if (ServerClient.lookChanged) runOnUiThread {
+                if (!isFinishing && !isDestroyed) { ServerClient.lookChanged = false; recreate() }
+            }
+        }.start()
+    }
+
     override fun onPause() { super.onPause(); liveCheck.removeCallbacks(liveTick) }
 
     private fun showLiveBar() {
@@ -174,6 +187,8 @@ class MainActivity : AppCompatActivity() {
         liveCheck.post(liveTick)
         // Theme changed in the settings: rebuild with the new colours.
         if (loadedTheme.isNotEmpty() && loadedTheme != Ui.theme(this)) { recreate(); return }
+        if (ServerClient.lookChanged) { ServerClient.lookChanged = false; recreate(); return }
+        checkLook()
         if (!server.isPaired) showNotPaired()
         // Upload rides that are still waiting (also done after each ride).
         if (server.isPaired) Thread {
@@ -316,6 +331,8 @@ class MainActivity : AppCompatActivity() {
             markTab(Uri.parse(url).path ?: "")
             // Session gone (e.g. phone unpaired on the site): log in again with the key.
             if (Uri.parse(url).path == "/login" && server.isPaired) start("/")
+            // Back on the settings after saving: fetch the look, so app and watch follow at once.
+            if (Uri.parse(url).path == "/instellingen" && Uri.parse(url).getQueryParameter("ok") != null) checkLook(force = true)
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {

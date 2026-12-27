@@ -14,8 +14,9 @@ import android.widget.TextView
  * black, white and one lime accent (dark by default, light inverts), big numbers, big tap targets.
  */
 object Ui {
-    val LIME = Color.parseColor("#AAFF00")
-    val ACCENT = LIME                       // the obvious next step (black text on it)
+    // The accent chosen on the site (see Look), the Good Vibes lime by default. The name stays LIME.
+    var LIME = Color.parseColor(Look.DEFAULT_ACCENT)
+    val ACCENT get() = LIME                 // the obvious next step (black text on it)
     // Chosen or switched on, pressed in (DESIGN.md): white on black, black in the light theme.
     val ON get() = INK
     val ON_INK get() = PAPER
@@ -39,6 +40,11 @@ object Ui {
         val night = (a.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         isLight = t == "light" || (t == "auto" && !night)
+        LIME = try { Color.parseColor(Look.load(a).accent) } catch (_: Exception) { Color.parseColor(Look.DEFAULT_ACCENT) }
+        regular = Look.face(a, false); bold = Look.face(a, true)
+        // The chosen font on every text in the screen, also on rows added later.
+        val root = a.window.decorView
+        root.viewTreeObserver.addOnGlobalLayoutListener { applyFont(root) }
         INK = if (isLight) Color.BLACK else Color.WHITE
         PAPER = if (isLight) Color.WHITE else Color.BLACK
         MUTED = Color.parseColor(if (isLight) "#555555" else "#A8A8A8")
@@ -51,6 +57,21 @@ object Ui {
             isAppearanceLightStatusBars = isLight
             isAppearanceLightNavigationBars = isLight
         }
+    }
+
+    var regular: Typeface = Typeface.DEFAULT
+    var bold: Typeface = Typeface.DEFAULT_BOLD
+
+    /** Typeface for a text: the chosen font, bold or not. */
+    fun face(isBold: Boolean) = if (isBold) bold else regular
+
+    private fun applyFont(v: View) {
+        if (regular === Typeface.DEFAULT && bold === Typeface.DEFAULT_BOLD) return
+        if (v is TextView) {
+            val cur = v.typeface
+            if (cur === regular || cur === bold) return
+            v.typeface = face(cur?.isBold == true)
+        } else if (v is android.view.ViewGroup) for (i in 0 until v.childCount) applyFont(v.getChildAt(i))
     }
 
     fun dp(c: Context, v: Int) = (v * c.resources.displayMetrics.density).toInt()

@@ -51,6 +51,15 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   const auth = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
   assert.equal((await req('/api/ping', { headers: auth })).status, 200);
 
+  // Look: accent colour for site, phone and watch (font left out: no Google in tests).
+  assert.equal((await (await req('/api/ping', { headers: auth })).json()).look.accent, '#AAFF00');
+  assert.doesNotMatch(await (await req('/instellingen')).text(), /--accent:/);
+  await req('/instellingen/look', form({ csrf: await csrfFrom('/instellingen'), accent: '#FF5555' }));
+  assert.match(await (await req('/instellingen')).text(), /--accent:#FF5555/);
+  await req('/instellingen/look', form({ csrf: await csrfFrom('/instellingen'), accent: '#000055' }));   // too dark: lime again
+  const look = (await (await req('/api/ping', { headers: auth })).json()).look;
+  assert.deepEqual([look.accent, look.font, look.watchFont], ['#AAFF00', '', 0]);
+
   // Planner page; without ORS key the plan request explains why.
   assert.match(await (await req('/plannen')).text(), /sleutel van openrouteservice ontbreekt/);
   const pc = await csrfFrom('/plannen');

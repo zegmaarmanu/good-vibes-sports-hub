@@ -54,6 +54,7 @@ object Constants {
     const val KEY_HEALTH_DONE                       = 10045   // int8: watch -> phone, everything sent
     const val KEY_SCREEN_SETS                       = 10046   // string: phone -> watch, "<active>\t<name>\t<name>...", see ScreenSets
     const val KEY_SET_PICK                          = 10047   // int8: watch -> phone, screen set chosen on the watch
+    const val KEY_THEME                             = 10048   // bytes: phone -> watch, accent r, g, b and number font (see Look)
 
     // NAV_STATE values (phone -> watch)
     const val NAV_NONE      = 0   // no route active
@@ -112,6 +113,9 @@ object Constants {
     const val PREF_HEALTH_AUTO_STARTED  = "health_auto_started"  // long: epoch ms the phone opened the watch app for it
     const val PREF_HEALTH_LOG           = "health_log"           // JSON [[epoch ms, text], ...]: what the nightly fetch did
     const val PREF_THEME                = "theme"                // dark | light | auto
+    const val PREF_LOOK_ACCENT          = "look_accent"          // #RRGGBB, from the site (see Look)
+    const val PREF_LOOK_FONT            = "look_font"            // Google font family, "" = the device's own
+    const val PREF_LOOK_WATCH_FONT      = "look_watch_font"      // 0..3, closest built-in number font on the watch
 
     const val NOTIF_CHANNEL_ID = "gps_tracking"
     const val NOTIF_ID         = 1

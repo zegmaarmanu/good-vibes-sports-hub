@@ -8,6 +8,8 @@ import { secureHeaders } from 'hono/secure-headers';
 import { sql, migrate, getSetting, setSetting } from './db.js';
 import * as auth from './auth.js';
 import * as V from './views.js';
+import { DEFAULT_LOOK, normalizeLook, watchFont, cleanFont } from './look.js';
+import { fontList, fontCategory, fontCss, fontTtf, fontFile } from './fonts.js';
 import { activityStats, ascentOf, hrPerPoint, hrZones, routeLength, routeKind, mergeRides } from './stats.js';
 import { parseActivityGpx, parseRouteGpx, activityToGpx, routeToGpx, safeFileName } from './gpx.js';
 import { lineChart, barChart } from './charts.js';
@@ -40,12 +42,36 @@ app.use('*', bodyLimit({ maxSize: 25 * 1024 * 1024, onError: (c) => c.text('Best
 app.use('/static/leaflet/*', serveStatic({ root: './node_modules/leaflet/dist', rewriteRequestPath: (p) => p.replace(/^\/static\/leaflet/, '') }));
 app.use('/static/*', serveStatic({ root: './public', rewriteRequestPath: (p) => p.replace(/^\/static/, '') }));
 
+// The look (accent colour and font) for site, phone and watch, kept in memory.
+let lookCache = null;
+export async function currentLook() {
+  if (!lookCache) lookCache = normalizeLook(await getSetting('look', DEFAULT_LOOK));
+  return lookCache;
+}
+async function saveLook(v) { lookCache = normalizeLook(v); await setSetting('look', lookCache); return lookCache; }
+
 // Theme (per device, in a cookie) and CSRF token for the layout.
-app.use('*', (c, next) => {
+app.use('*', async (c, next) => {
+  if (c.req.path.startsWith('/static/') || c.req.path.startsWith('/font/')) return next();
+  const look = await currentLook().catch(() => DEFAULT_LOOK);
   const t = getCookie(c, 'gvs_theme');
   const theme = t === 'light' || t === 'auto' ? t : 'dark';
   const app = getCookie(c, 'gvs_app') === '1';
-  return V.requestCtx.run({ theme, app, csrf: auth.hasSession(c) ? auth.csrfToken(c) : '', path: c.req.path }, next);
+  return V.requestCtx.run({ theme, app, look, csrf: auth.hasSession(c) ? auth.csrfToken(c) : '', path: c.req.path }, next);
+});
+
+// Fonts from Google, served from here (see fonts.js). The chosen font for everyone; any font
+// only for the settings page preview, after login.
+const fontHeaders = { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=86400' };
+app.get('/font/look.css', async (c) => {
+  const { font } = await currentLook();
+  const css = font ? await fontCss(font).catch(() => null) : null;
+  return c.body(css || '', 200, fontHeaders);
+});
+app.get('/font/file/*', async (c) => {
+  const f = await fontFile(c.req.path.slice('/font/file/'.length)).catch(() => null);
+  if (!f) return c.text('Niet gevonden', 404);
+  return c.body(f.body, 200, { 'Content-Type': f.type, 'Cache-Control': 'public, max-age=31536000, immutable' });
 });
 
 app.get('/healthz', async (c) => { await sql`SELECT 1`; return c.text('ok'); });
@@ -92,7 +118,15 @@ api.use('*', async (c, next) => {
   await next();
 });
 // The app also takes the max. heart rate from here, for the zones on the watch.
-api.get('/ping', async (c) => c.json({ ok: true, maxHr: await getSetting('maxHr', 190) }));
+api.get('/ping', async (c) => c.json({ ok: true, maxHr: await getSetting('maxHr', 190), look: await lookForPhone() }));
+
+/** The look for the phone app and the watch: accent, font and its TrueType files, watch font. */
+async function lookForPhone() {
+  const look = await currentLook();
+  const category = look.font ? await fontCategory(look.font).catch(() => null) : null;
+  const ttf = look.font ? await fontTtf(look.font).catch(() => null) : null;
+  return { ...look, ttf, watchFont: watchFont(look.font, category) };
+}
 
 // Health data from the watch, collected by the phone. Body: { minutes: [[t, steps, hr, vmc, light]],
 // days: [{ day, steps, ... }], sessions: [{ kind, start, duration }], source? }; t and start in unix
@@ -783,8 +817,23 @@ web.get('/gezondheid', async (c) => {
 
 web.get('/instellingen', async (c) => {
   const tokens = await sql`SELECT id, name, created_at, last_used_at FROM api_tokens ORDER BY created_at DESC`;
-  return c.html(V.settingsPage({ maxHr: await getSetting('maxHr', 190), home: await getSetting('home', null), phoneLog: await getSetting('phoneLog', null), tokens, csrf: csrf(c), saved: c.req.query('ok'), homeMissed: c.req.query('thuis') === '0' }));
+  const look = await currentLook();
+  return c.html(V.settingsPage({ maxHr: await getSetting('maxHr', 190), home: await getSetting('home', null), phoneLog: await getSetting('phoneLog', null), tokens, csrf: csrf(c), saved: c.req.query('ok'), homeMissed: c.req.query('thuis') === '0', look, fontMissed: c.req.query('font') === '0', watchFontIdx: watchFont(look.font, look.font ? await fontCategory(look.font).catch(() => null) : null) }));
 });
+// Look: accent colour (watch colours with enough contrast) and font (any Google font).
+web.post('/instellingen/look', async (c) => {
+  const body = c.get('body') || {};
+  const cur = await currentLook();
+  const font = body.reset ? '' : body.font === undefined ? cur.font : cleanFont(body.font);
+  if (font && !(await fontCss(font).catch(() => null))) return c.redirect('/instellingen?font=0#weergave');
+  await saveLook({ accent: body.accent || cur.accent, font });
+  return c.redirect('/instellingen?ok=1#weergave');
+});
+web.get('/instellingen/font.css', async (c) => {
+  const css = await fontCss(c.req.query('f')).catch(() => null);
+  return c.body(css || '', 200, fontHeaders);
+});
+web.get('/instellingen/fonts.json', async (c) => c.json((await fontList()).map((f) => f.family), 200, { 'Cache-Control': 'private, max-age=86400' }));
 web.post('/instellingen', async (c) => {
   const maxHr = Math.round(Number(c.get('body').maxHr));
   if (maxHr >= 120 && maxHr <= 230) await setSetting('maxHr', maxHr);
