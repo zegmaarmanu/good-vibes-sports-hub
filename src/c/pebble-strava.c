@@ -1,6 +1,4 @@
 #include <pebble.h>
-#include "look.h"
-#include "look_run.h"
 
 // === Action / sport / upload constants ===
 
@@ -33,7 +31,6 @@
 #define PERSIST_KEY_RIDE_SAVED_AT 14
 #define PERSIST_KEY_MAP_ZOOM      15  // index in MAP_ZOOM_M
 #define PERSIST_KEY_THEME         16  // 4 bytes from the phone: accent r, g, b, number font family
-#define PERSIST_KEY_LOOK          17  // 1 = light when you look at the watch during a ride (off by default)
 
 // Ride screens: pages of boxes, see "Ride screens" below.
 #define MAX_PAGES 10
@@ -188,7 +185,7 @@ static MenuLayer *s_route_menu;
 #define SETS_MAX 8
 static char s_set_names[SETS_MAX][21];
 static int  s_set_n = 0, s_set_active = 0;
-static Window    *s_opt_win;     // main screen during a ride, DOWN: route, screen set, light on look
+static Window    *s_opt_win;     // main screen during a ride, DOWN: another route or screen set
 static MenuLayer *s_opt_menu;
 static Window    *s_rdet_win;     // one route: its info, START at SELECT, UP/DOWN the other routes
 static Layer     *s_rdet_layer;
@@ -696,43 +693,12 @@ static void prv_tick(struct tm *tick_time, TimeUnits units_changed) {
   update_workout_display();
 }
 
-// === Light when you look at the watch, only while recording ===
-// look.h knows a calm arm (walking, standing); look_run.h averages the steps out for running.
-// The system keeps deciding on the light itself: ambient sensor, timeout, backlight switched off.
-
-static bool s_look_light = false;
-static bool s_look_on    = false;   // subscribed to the accelerometer
-
-static void prv_look_handler(AccelData *d, uint32_t n) {
-  bool look = false;
-  for (uint32_t i = 0; i < n; i++) {
-    if (d[i].did_vibrate) continue;
-    if (s_sport == SPORT_RUNNING) look |= look_run_feed(d[i].x, d[i].y, d[i].z);
-    else look |= look_feed(d[i].x, d[i].y, d[i].z) == LOOK_STARTED;
-  }
-  if (!look) return;
-  APP_LOG(APP_LOG_LEVEL_INFO, "Look: light");
-  light_enable_interaction();
-}
-
-static void prv_look_update(bool recording) {
-  bool on = recording && s_look_light;
-  if (on == s_look_on) return;
-  s_look_on = on;
-  if (!on) { accel_data_service_unsubscribe(); return; }
-  look_run_reset();
-  accel_data_service_subscribe(2, prv_look_handler);
-  accel_service_set_sampling_rate(ACCEL_SAMPLING_10HZ);
-}
-
 static void start_timer(void) {
   tick_timer_service_subscribe(SECOND_UNIT, prv_tick);
-  prv_look_update(true);
 }
 
 static void stop_timer(void) {
   tick_timer_service_unsubscribe();
-  prv_look_update(false);
 }
 
 // === Workout actions ===
@@ -1264,16 +1230,15 @@ static void prv_route_unload(Window *win) {
   s_route_menu = NULL;
 }
 
-// === Options during a ride: another route, another set of screens, light on look ===
+// === Options during a ride: another route, or another set of screens ===
 
 static bool prv_opt_has_route(void) { return prv_can_switch_route(); }
-static int prv_opt_sets(void) { return s_set_n > 1 ? s_set_n : 0; }
-static uint16_t prv_opt_rows(MenuLayer *m, uint16_t section, void *ctx) { return (prv_opt_has_route() ? 1 : 0) + prv_opt_sets() + 1; }
+static uint16_t prv_opt_rows(MenuLayer *m, uint16_t section, void *ctx) { return (prv_opt_has_route() ? 1 : 0) + s_set_n; }
 static int16_t prv_opt_header_h(MenuLayer *m, uint16_t section, void *ctx) { return 28; }
 static void prv_opt_header(GContext *ctx, const Layer *cell, uint16_t section, void *data) {
   GRect b = layer_get_bounds(cell);
   graphics_context_set_text_color(ctx, C_DIM);
-  graphics_draw_text(ctx, "OPTIONS", fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD), GRect(0, 2, b.size.w, 24),
+  graphics_draw_text(ctx, "SCREENS", fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD), GRect(0, 2, b.size.w, 24),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
 }
 static int16_t prv_opt_row_h(MenuLayer *m, MenuIndex *idx, void *ctx) { return 48; }
@@ -1287,10 +1252,6 @@ static void prv_opt_row(GContext *ctx, const Layer *cell, MenuIndex *idx, void *
     }
     i--;
   }
-  if (i >= prv_opt_sets()) {
-    menu_cell_basic_draw(ctx, cell, "Light on look", s_look_light ? "On" : "Off", NULL);
-    return;
-  }
   menu_cell_basic_draw(ctx, cell, s_set_names[i], i == s_set_active ? "In use" : NULL, NULL);
 }
 static void prv_opt_pick(MenuLayer *m, MenuIndex *idx, void *ctx) {
@@ -1298,13 +1259,6 @@ static void prv_opt_pick(MenuLayer *m, MenuIndex *idx, void *ctx) {
   if (prv_opt_has_route()) {
     if (i == 0) { window_stack_remove(s_opt_win, false); window_stack_push(s_route_win, true); return; }
     i--;
-  }
-  if (i >= prv_opt_sets()) {
-    s_look_light = !s_look_light;
-    persist_write_int(PERSIST_KEY_LOOK, s_look_light ? 1 : 0);
-    prv_look_update(s_state == STATE_ACTIVE);
-    menu_layer_reload_data(m);
-    return;
   }
   if (i != s_set_active) {
     // The phone sends that set's screens back; they replace the pages as soon as they arrive.
@@ -1333,7 +1287,7 @@ static void prv_opt_load(Window *win) {
   menu_layer_set_normal_colors(s_opt_menu, C_BG, C_FG);
   menu_layer_set_highlight_colors(s_opt_menu, C_LIME, GColorBlack);
   menu_layer_set_click_config_onto_window(s_opt_menu, win);
-  menu_layer_set_selected_index(s_opt_menu, MenuIndex(0, prv_opt_sets() ? s_set_active + (prv_opt_has_route() ? 1 : 0) : 0), MenuRowAlignCenter, false);
+  menu_layer_set_selected_index(s_opt_menu, MenuIndex(0, s_set_active + (prv_opt_has_route() ? 1 : 0)), MenuRowAlignCenter, false);
   layer_add_child(root, menu_layer_get_layer(s_opt_menu));
 }
 static void prv_opt_unload(Window *win) {
@@ -1388,9 +1342,11 @@ static bool prv_can_switch_route(void) { return prv_riding() && s_routes_known &
 
 static void prv_sel_down(ClickRecognizerRef r, void *ctx) {
   if (prv_riding()) {
-    // During a ride: options (recording goes on); light/dark stays on long DOWN.
+    // During a ride: another route (recording goes on); light/dark stays on long DOWN.
     if (s_up_armed) return;
-    window_stack_push(s_opt_win, true);
+    if (s_set_n > 1) window_stack_push(s_opt_win, true);
+    else if (prv_can_switch_route()) window_stack_push(s_route_win, true);
+    else prv_toggle_light();
     return;
   }
   if (s_state != STATE_SELECT) return;
@@ -2792,13 +2748,25 @@ static void prv_stop_apply(DictionaryIterator *iter) {
 // === Main screen during a ride ===
 // A band in the "on" colour (white, black in light) says a ride is running: ACTIVE or
 // PAUSED, the sport, time, distance and the route. SELECT opens the ride, UP twice stops
-// it, DOWN opens the options: another route, screen set, light on look (long DOWN: light/dark). BACK leaves the app; the ride keeps running.
+// it, DOWN opens the route list to follow another route (light/dark when there are no
+// routes; long DOWN always). BACK leaves the app; the ride keeps running.
 
 static void prv_sel_busy_refresh(void) {
   if (!s_sel_busy) return;
   bool show = s_state != STATE_SELECT;
   layer_set_hidden(s_sel_busy, !show);
   if (show) layer_mark_dirty(s_sel_busy);
+}
+
+/** Half-filled circle: the light/dark sign. */
+static void prv_draw_contrast(GContext *ctx, GPoint c, int r, GColor fg, GColor bg) {
+  graphics_context_set_fill_color(ctx, fg);
+  graphics_fill_circle(ctx, c, r);
+  graphics_context_set_fill_color(ctx, bg);
+  graphics_fill_rect(ctx, GRect(c.x + 1, c.y - r, r + 1, 2 * r + 1), 0, GCornerNone);
+  graphics_context_set_stroke_color(ctx, fg);
+  graphics_context_set_stroke_width(ctx, 2);
+  graphics_draw_circle(ctx, c, r);
 }
 
 static void prv_sel_busy_update(Layer *layer, GContext *ctx) {
@@ -2867,12 +2835,18 @@ static void prv_sel_busy_update(Layer *layer, GContext *ctx) {
     graphics_draw_text(ctx, "Press UP again to stop", f18b, GRect(8, band_h + 6, w - 16, 46),
                        GTextOverflowModeWordWrap, GTextAlignmentLeft, NULL);
   } else if (s_state == STATE_ACTIVE || s_state == STATE_PAUSED) {
-    // Labels next to the buttons: open (SELECT is in the band), at DOWN the options.
+    // Labels next to the buttons: open (SELECT is in the band), at DOWN another route,
+    // or light/dark when there are no routes.
     graphics_context_set_text_color(ctx, C_FG);
-    const char *lab = s_set_n > 1 ? (prv_can_switch_route() ? "ROUTE \xc2\xb7 SCREENS" : "SCREENS")
-                                  : "OPTIONS";
-    graphics_draw_text(ctx, lab, f18b, GRect(8, 158, w - 34, 22),
-                       GTextOverflowModeFill, GTextAlignmentRight, NULL);
+    if (s_set_n > 1 || prv_can_switch_route()) {
+      const char *lab = s_set_n <= 1 ? "OTHER ROUTE" : prv_can_switch_route() ? "ROUTE \xc2\xb7 SCREENS" : "SCREENS";
+      graphics_draw_text(ctx, lab, f18b, GRect(8, 158, w - 34, 22),
+                         GTextOverflowModeFill, GTextAlignmentRight, NULL);
+    } else {
+      graphics_draw_text(ctx, s_light ? "DARK" : "LIGHT", f18b, GRect(8, 158, w - 54, 22),
+                         GTextOverflowModeFill, GTextAlignmentRight, NULL);
+      prv_draw_contrast(ctx, GPoint(w - 34, 171), 7, C_FG, C_BG);
+    }
     graphics_context_set_text_color(ctx, C_DIM);
     graphics_draw_text(ctx, "\xe2\x96\xbc", s_icon_font_14, GRect(w - 20, 161, 20, 24),
                        GTextOverflowModeFill, GTextAlignmentCenter, NULL);
@@ -2882,7 +2856,7 @@ static void prv_sel_busy_update(Layer *layer, GContext *ctx) {
   prv_draw_alerts(ctx, GRect(0, 198, w, 24), true);
 }
 
-/** Light/dark from the watch (long DOWN):
+/** Light/dark from the watch (DOWN on the main screen during a ride, or long DOWN):
  *  applied at once to every screen, kept on the watch and told to the phone. */
 static void prv_toggle_light(void) {
   s_light = !s_light;
@@ -2978,7 +2952,6 @@ static void prv_init(void) {
   if (iv == 15 || iv == 25 || iv == 50) s_gps_accuracy = iv;
   iv = persist_read_int(PERSIST_KEY_UNITS);
   if (iv == 1) s_imperial = true;
-  s_look_light = persist_read_int(PERSIST_KEY_LOOK) == 1;
 
   s_select_win = window_create();
   window_set_background_color(s_select_win, C_BG);
