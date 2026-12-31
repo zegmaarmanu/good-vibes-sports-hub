@@ -22,6 +22,55 @@ object LiveRide {
     @Volatile var routeName = ""
     @Volatile var elapsed: () -> Long = { 0L }   // ms, from GpsService
 
+    // For the map on the phone: the whole route, every point ridden and the last position.
+    @Volatile var route: List<Navigator.GeoPoint> = emptyList(); private set
+    @Volatile var routeNodes: List<RouteStore.Node> = emptyList(); private set
+    @Volatile var routeStops: List<RouteStore.Stop> = emptyList(); private set
+    @Volatile var routeM = 0                // length of the route as guided
+    @Volatile var routeVer = 0; private set // goes up with every other route
+    @Volatile var pos: Pos? = null; private set
+    private val track = ArrayList<Pair<Double, Double>>()
+    private var trackVer = 0
+
+    /** at = when it came in (ms); courseDeg -1 = not moving. */
+    data class Pos(val lat: Double, val lon: Double, val accuracyM: Float, val courseDeg: Int, val at: Long)
+
+    /** A new route ("" and empty lists: none). One point = a target. */
+    fun setRoute(r: RouteStore.Route?, lengthM: Double = 0.0) {
+        route = r?.points ?: emptyList(); routeNodes = r?.nodes ?: emptyList(); routeStops = r?.stops ?: emptyList()
+        routeM = lengthM.roundToInt()
+        routeVer++
+    }
+
+    /** A new position. A rough one (network, indoors) never replaces a much better recent one. */
+    fun onFix(p: Pos) {
+        val old = pos
+        if (old != null && p.at - old.at < 15_000 && p.accuracyM > 50 && p.accuracyM > old.accuracyM * 2) return
+        pos = p
+    }
+
+    @Synchronized fun addTrack(lat: Double, lon: Double) { track.add(lat to lon) }
+    @Synchronized private fun clearTrack() { track.clear(); trackVer++ }
+    /** The track's version and its points after the first `sent` (all of them for another version). */
+    @Synchronized fun trackFrom(ver: Int, sent: Int): Pair<Int, List<Pair<Double, Double>>> =
+        trackVer to track.subList(if (ver == trackVer) sent.coerceAtMost(track.size) else 0, track.size).toList()
+
+    /** Where you are on the route, in one line; second = needs attention (off the route, no GPS). */
+    fun where(state: Int, nav: Navigator.Guidance?, routeM: Int, pos: Pos?, now: Long): Pair<String, Boolean> {
+        val age = if (pos == null) 0 else (now - pos.at) / 1000
+        fun t(m: Int) = km(m).let { "${it.first} ${it.second}" }
+        return when {
+            pos == null -> "Wachten op GPS…" to true
+            // Standing still gives no new fixes either: only a silence that began while moving counts.
+            state == Constants.STATUS_ACTIVE && pos.courseDeg >= 0 && age > 20 -> "Geen GPS sinds ${time(age)}" to true
+            nav == null -> "Geen route gekozen" to false
+            nav.state == Constants.NAV_FINISHED -> "Aangekomen" to false
+            nav.turnDir == TargetNavigator.TARGET_FLAG -> "Naar je doel: ${t(nav.distEndM)}" to false
+            nav.state == Constants.NAV_OFF_ROUTE -> "Naast de route: ${t(nav.offDistM)}" to true
+            else -> "Op de route: ${t((routeM - nav.distEndM).coerceAtLeast(0))} van ${t(routeM)}" to false
+        }
+    }
+
     private var kmAt = 0                    // last full km passed, and when
     private var kmAtMs = 0L
 
@@ -38,6 +87,7 @@ object LiveRide {
     fun reset() {
         distM = 0; speedCms = 0; lastKmS = 0; kmAt = 0; kmAtMs = 0
         nav = null; path = emptyList(); node = null; stop = null; routeName = ""
+        setRoute(null); clearTrack()
     }
 
     /** One box as text: label above, value big, unit beside it. */

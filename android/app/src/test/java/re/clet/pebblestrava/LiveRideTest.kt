@@ -37,4 +37,37 @@ class LiveRideTest {
         LiveRide.onDistance(2010, 560_000)
         assertEquals(270, LiveRide.lastKmS)
     }
+
+    private fun nav(state: Int, end: Int, off: Int = 0, dir: Int = 0) = Navigator.Guidance(state, 0, 100, dir, end, off)
+
+    @Test fun whereOnTheRoute() {
+        val p = LiveRide.Pos(51.0, 3.0, 5f, 90, 100_000)
+        val on = Constants.STATUS_ACTIVE
+        assertEquals("Op de route: 12,40 km van 35,20 km" to false, LiveRide.where(on, nav(Constants.NAV_ON_ROUTE, 22_800), 35_200, p, 101_000))
+        assertEquals("Naast de route: 60 m" to true, LiveRide.where(on, nav(Constants.NAV_OFF_ROUTE, 22_800, 60), 35_200, p, 101_000))
+        assertEquals("Naar je doel: 850 m" to false, LiveRide.where(on, nav(Constants.NAV_ON_ROUTE, 850, dir = TargetNavigator.TARGET_FLAG), 0, p, 101_000))
+        assertEquals("Geen GPS sinds 00:40" to true, LiveRide.where(on, nav(Constants.NAV_ON_ROUTE, 850), 900, p, 140_000))
+        assertEquals("Op de route: 50 m van 900 m" to false, LiveRide.where(on, nav(Constants.NAV_ON_ROUTE, 850), 900, p.copy(courseDeg = -1), 140_000))   // at a red light
+        assertEquals("Wachten op GPS…" to true, LiveRide.where(on, null, 0, null, 0))
+    }
+
+    @Test fun trackIsSentInPiecesAndStartsAgain() {
+        LiveRide.reset()
+        val (v, none) = LiveRide.trackFrom(-1, 0)
+        assertEquals(0, none.size)
+        LiveRide.addTrack(51.0, 3.0); LiveRide.addTrack(51.1, 3.0)
+        assertEquals(2, LiveRide.trackFrom(v, 0).second.size)
+        LiveRide.addTrack(51.2, 3.0)
+        assertEquals(listOf(51.2 to 3.0), LiveRide.trackFrom(v, 2).second)
+        LiveRide.reset(); LiveRide.addTrack(50.0, 4.0)
+        assertEquals(listOf(50.0 to 4.0), LiveRide.trackFrom(v, 3).second)   // a new ride: all of it
+    }
+
+    @Test fun roughFixDoesNotReplaceAGoodOne() {
+        LiveRide.onFix(LiveRide.Pos(51.0, 3.0, 5f, 90, 1_000_000))
+        LiveRide.onFix(LiveRide.Pos(52.0, 3.0, 400f, -1, 1_003_000))
+        assertEquals(51.0, LiveRide.pos!!.lat, 0.0)
+        LiveRide.onFix(LiveRide.Pos(52.0, 3.0, 400f, -1, 1_030_000))
+        assertEquals(52.0, LiveRide.pos!!.lat, 0.0)
+    }
 }

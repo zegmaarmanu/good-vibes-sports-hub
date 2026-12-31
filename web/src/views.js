@@ -617,7 +617,8 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home, e
           ${[['0', 'Verhard', SURF_ICONS.paved], ['15', 'Gemengd', SURF_ICONS.mixed], ['60', 'Veel onverhard', SURF_ICONS.offroad]].map(([v, t, ico]) =>
             html`<label><input type="radio" name="surface" value="${v}"${v === '15' ? ' checked' : ''}><span>${raw(ico)}<b>${t}</b></span></label>`)}
         </div></fieldset>
-        <p class="small muted" id="surfaceHint">Langs gewone wegen haalt de planner hooguit ongeveer een kwart onverhard; over knooppunten kan het meer, waar het netwerk onverharde stukken heeft. Onder de route staat wat ze echt haalt.</p>
+        ${seg('climb', 'Hoogteverschil', { any: 'Maakt niet uit', flat: 'Zo vlak mogelijk' }, 'any')}
+        <p class="small muted" id="surfaceHint">Langs gewone wegen is hooguit ongeveer een kwart onverhard. Onder de route staat wat ze echt haalt.</p>
         <label data-for="nodes">Knooppunten na elkaar <span class="muted small">(of tik ze aan op de kaart)</span>
           <input name="refs" placeholder="bv. 12 34 56 12" autocomplete="off" inputmode="numeric"></label>
         <p class="muted small credits">Routes: eigen knooppuntennetwerk en openrouteservice. Kaart, knooppunten en adressen: OpenStreetMap.</p>

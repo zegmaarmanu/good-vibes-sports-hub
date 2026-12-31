@@ -315,6 +315,7 @@
     byId('viaField').hidden = m === 'target';
     byId('surfaceField').hidden = m === 'target';
     byId('surfaceHint').hidden = m === 'target';
+    byId('climbField').hidden = m === 'target';
     kmRange();
     if (!preview) emptyText();
     // Junctions are only shown from zoom 12: go there at once instead of asking to zoom in.
@@ -809,7 +810,7 @@
       if (via() !== 'road') { setVal('via', val('sport') === 'walk' ? 'rwn' : 'rcn'); setNetLayer(via()); }
       showMode(); return;
     }
-    if (n === 'surface' || n === 'dir') { redraw(); autoPlan(); return; }
+    if (n === 'surface' || n === 'climb' || n === 'dir') { redraw(); autoPlan(); return; }
     if (n === 'from') {
       // From here: a round trip forgets the tapped start. Elsewhere: the search on the map asks for it.
       if (fromHere()) locate();
@@ -1269,7 +1270,7 @@
       err.hidden = false; return;
     }
     // Somewhere else: another start, end, stop or sport starts again from the shortest way.
-    var key = JSON.stringify([pts, stops.length, val('sport'), val('surface')]);
+    var key = JSON.stringify([pts, stops.length, val('sport'), val('surface'), val('climb')]);
     if ((m === 'point' || m === 'nodes') && key !== toKey) { toKey = key; toKm = 0; toShortKm = 0; }
     var my = ++reqNo;
     root.classList.add('busy');
@@ -1280,7 +1281,7 @@
       method: 'POST', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'x-csrf': csrf },
       body: JSON.stringify({
-        mode: m, sport: val('sport'), unpaved: Number(val('surface')), points: m === 'loop' ? pts.slice(0, 1) : pts,
+        mode: m, sport: val('sport'), unpaved: Number(val('surface')), flat: val('climb') === 'flat', points: m === 'loop' ? pts.slice(0, 1) : pts,
         km: m === 'point' || m === 'nodes' ? toKm : Number(km.value), seed: seed, reverse: reversed, heading: (m === 'loop' || m === 'point' || m === 'nodes') && val('dir') !== '' ? Number(val('dir')) : null,
         name: m === 'target' ? byId('routename').value.trim() : typedName(), net: currentNet() || undefined,
         refs: (m === 'nodes' && start() && start().ref ? [start()].concat(picked) : picked).map(function (p) { return p.ref; }).filter(Boolean),
@@ -1334,7 +1335,7 @@
         if (m === 'loop' || !map.getBounds().contains(line.getBounds())) map.fitBounds(line.getBounds(), { padding: [20, 20] });
         // Only what helps to decide: length and climbing. The junctions are on the map.
         byId('planresstats').textContent = (res.distanceM / 1000).toFixed(1).replace('.', ',') + ' km'
-          + (res.ascentM >= 1 ? ' · ↑ ' + Math.round(res.ascentM) + ' m' : '');
+          + (res.ascentM >= 1 ? ' · ↑ ' + (res.flat && res.flat.estimate ? '± ' : '') + Math.round(res.ascentM) + ' m' : '');
         var note = byId('planresnote');
         // Only say something when the route leaves the signposted network.
         note.textContent = res.noLinks ? 'Volgt gewone wegen: geen officiële verbindingen in de kaartgegevens.'
@@ -1342,6 +1343,10 @@
         // The unpaved share on the small line under it, before any network remark.
         var sft = surfaceText(res.surface);
         if (sft) note.textContent = sft + (note.textContent ? ' · ' + note.textContent : '');
+        // As flat as possible: what it was compared with, or that the heights are not known.
+        var fl = res.flat;
+        if (fl) note.textContent = (!fl.known ? 'Hoogtes niet gevonden, dus niet vergeleken' : fl.compared > 1 ? 'Vlakste van ' + fl.compared + ' (tot ↑ ' + Math.round(fl.steepestM) + ' m)' : 'Geen andere route om mee te vergelijken')
+          + (note.textContent ? ' · ' + note.textContent : '');
         // The stops alone make a longer loop than asked: say so instead of a surprise.
         if (res.minKm) note.textContent = 'Minstens ' + res.minKm + ' km met deze tussenstops' + (note.textContent ? ' · ' + note.textContent : '');
         note.hidden = !note.textContent;
@@ -1799,7 +1804,7 @@
     holdPlan = false;
     drawStops();
     redraw();
-    toKey = JSON.stringify([points(), stops.length, val('sport'), val('surface')]);
+    toKey = JSON.stringify([points(), stops.length, val('sport'), val('surface'), val('climb')]);
     showPlan(edit.res, mode());
     setTimeout(function () { map.invalidateSize(); map.fitBounds(L.polyline(edit.res.line).getBounds(), { padding: [20, 20] }); }, 0);
     showStart(); showEnd();

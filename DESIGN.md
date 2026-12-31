@@ -54,6 +54,7 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 - Donker of licht, ook in te stellen bij Watch-schermen.
 - **Schermsets (2026-12-27):** benoemde sets schermen ("Fietsen", "Lopen training"), elk met een sport (of alle sporten), tot 8. Bij de start kiest de telefoon de eerste set van die sport. Wisselen tijdens een activiteit: in de app (Live, knop "Schermset") of op de watch (hoofdscherm, onderste knop: menu SCREENS met eventueel "Other route" bovenaan; de set in gebruik heeft "In use"). Donker of licht geldt voor alle sets. Eerste keer: drie sets Fietsen, Lopen, Wandelen, elk een kopie van de schermen die er waren.
 - **Live op de gsm (2026-12-27):** tijdens een activiteit een lime balk bovenaan de app ("Opname loopt · live bekijken") en de melding openen het live scherm: dezelfde schermen als de watch met dezelfde cijfers, groot, in de kleuren van de watch. Vegen of ‹ › voor een ander scherm, tik een vak om het veld te kiezen (de watch past meteen mee aan). Ook via Instellingen › Live scherm, dan zonder cijfers als voorbeeld.
+- **Kaart tijdens de opname (2026-12-31):** het live scherm heeft bovenaan Kaart | Waarden (de keuze blijft bewaard, eerst Kaart). Kaart zonder scrollen: route in de accentkleur, gereden stuk wit, positie als pijl in een zwarte schijf met witte rand (stip bij stilstand), noorden boven. Knoppen rechtsonder: + , −, Hele route en, na verslepen, Volg mij. Eronder één regel ("Op de route: 12,40 km van 35,20 km"; accentvlak bij "Naast de route" of geen GPS) en drie cijfers.
 - **Knoppen hebben overal dezelfde rol:**
   - SELECT: hoofdactie (start, pauze, verder).
   - UP: stoppen (2× drukken).
@@ -127,6 +128,7 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 
 ## Ondergrond in de planner
 
+- **Hoogteverschil** (Opties, standaard "Maakt niet uit"): "Zo vlak mogelijk" vergelijkt enkele routes en neemt de vlakste. De resultaatregel zegt waarmee vergeleken is ("Vlakste van 5 (tot ↑ 505 m)"); een geschatte hoogte krijgt ±.
 - **Schuif Onverhard 0–100 %** (Opties, standaard 25 %): hoeveel van de route over grind, aarde of bospaden mag lopen. De balk toont wat de route werkelijk haalt ("· 18% onverhard"), zodat je ziet wanneer de wens niet haalbaar is.
 - **Knooppunten** (eigen netwerkkopie): elke verbinding kent haar meters verhard en onverhard (uit OSM `surface`, anders `tracktype`, anders het soort weg). De planner laat de verkeerde ondergrond tot 4× "langer" tellen en kiest lus-knooppunten bij verbindingen met de gewenste ondergrond; de lengte blijft de echte lengte.
 - **Gewone wegen** (openrouteservice, kan niet op een percentage sturen): de schuif kiest het profiel (onder 10 % racefiets, tot 21 % gewone fiets, daarboven mountainbike; wandelen of trektocht) en plant ook met het buurprofiel in de richting van de wens; de route die het dichtst bij de wens komt wint. In Vlaanderen haalt dat hoogstens 25–30 %.

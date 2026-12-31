@@ -85,7 +85,10 @@ const validLatLon = (p) => Array.isArray(p) && Number.isFinite(+p[0]) && Number.
  * Plans a route. points: [[lat, lon], ...] (2-50; 1 for a round trip with roundTripKm).
  * Returns { points: [[lat, lon, ele], ...], distanceM }.
  */
-export async function planRoute({ profile, points, roundTripKm = 0, seed = 0 }, fetchImpl = fetch) {
+export async function planRoute({ profile, points, roundTripKm = 0, seed = 0, alternatives = 0 }, fetchImpl = fetch) {
+  // "+flat" behind a profile: avoid climbs where the profile can (cycling only).
+  const flat = String(profile).endsWith('+flat');
+  if (flat) profile = profile.slice(0, -5);
   if (!plannerConfigured()) throw new PlanError('De routeplanner is nog niet ingesteld (ORS_API_KEY ontbreekt).');
   if (!PROFILES[profile]) throw new PlanError('Onbekende soort route.');
   if (!Array.isArray(points) || !points.every(validLatLon)) throw new PlanError('Ongeldige punten.');
@@ -99,6 +102,8 @@ export async function planRoute({ profile, points, roundTripKm = 0, seed = 0 }, 
     extra_info: ['surface', 'waytype'],
   };
   if (round) body.options = { round_trip: { length: Math.min(Math.max(roundTripKm, 1), 200) * 1000, points: 5, seed: seed | 0 } };
+  if (flat && profile.startsWith('cycling-')) body.options = { ...body.options, profile_params: { weightings: { steepness_difficulty: 0 } } };
+  if (alternatives > 1 && !round && points.length === 2) body.alternative_routes = { target_count: Math.min(alternatives, 3), share_factor: 0.6, weight_factor: 1.6 };
   const text = JSON.stringify(body), key = profile + text;
   const hit = routeCache.get(key);
   if (hit && Date.now() - hit.at < ROUTE_TTL) return hit.plan;
@@ -131,9 +136,14 @@ async function askOrs(profile, body, fetchImpl) {
     }
     throw new PlanError(`De routeplanner gaf een fout: ${typeof msg === 'string' ? msg : JSON.stringify(msg)}`);
   }
-  const f = data?.features?.[0];
+  const [first, ...rest] = (data?.features || []).map(routeOf).filter(Boolean);
+  if (!first) throw new PlanError('Geen route gevonden tussen die punten.');
+  return rest.length ? { ...first, others: rest } : first;
+}
+
+function routeOf(f) {
   const coords = f?.geometry?.coordinates || [];
-  if (coords.length < 2) throw new PlanError('Geen route gevonden tussen die punten.');
+  if (coords.length < 2) return null;
   return {
     points: coords.map((c) => [c[1], c[0], Number.isFinite(c[2]) ? c[2] : 0]),
     distanceM: f.properties?.summary?.distance || 0,
@@ -421,6 +431,53 @@ export async function planLongerTo({ profile, points, km, seed = 0, heading = nu
     }
   }
   return best;
+}
+
+// --- as flat as possible ---------------------------------------------------------------
+
+/**
+ * The flattest of a few routes: metres climbed, plus a price for being off the wanted length (a
+ * round trip, targetM) or longer than the shortest one (somewhere else), and for riding back over
+ * the same road. Routes without heights (ascentM null) only win when no route has them.
+ */
+export function flattest(plans, targetM = 0) {
+  const short = Math.min(...plans.map((p) => p.distanceM));
+  const cost = (p) => {
+    const again = p.again === undefined ? (p.again = retraced(p.points)) : p.again;
+    const length = targetM > 0 ? Math.max(0, Math.abs(p.distanceM - targetM) - 0.12 * targetM) * 0.02 : (p.distanceM - short) * 0.008;
+    return (p.ascentM === null ? 1e6 : p.ascentM) + length + again * 0.02;
+  };
+  return plans.reduce((best, p) => (cost(p) < cost(best) ? p : best));
+}
+
+/**
+ * Heights for a route over the junction network, which has none of its own: openrouteservice
+ * rides past up to 48 points of it and each point takes the height of the nearest spot on that ride.
+ * Returns the points with heights, or null when the ride differs too much to trust.
+ */
+export async function withHeights({ points, distanceM }, profile, fetchImpl = fetch) {
+  const cum = [0];
+  for (let i = 1; i < points.length; i++) cum.push(cum[i - 1] + distM(points[i - 1], points[i]));
+  const total = cum[cum.length - 1], n = Math.min(48, Math.max(2, Math.round(total / 400)));
+  const via = [];
+  for (let k = 0, i = 0; k < n; k++) {
+    while (i < points.length - 1 && cum[i] < (total * k) / (n - 1)) i++;
+    via.push([points[i][0], points[i][1]]);
+  }
+  const ride = await planRoute({ profile, points: via }, fetchImpl);
+  if (Math.abs(ride.distanceM - distanceM) > 0.25 * distanceM) return null;
+  const rc = [0];
+  for (let i = 1; i < ride.points.length; i++) rc.push(rc[i - 1] + distM(ride.points[i - 1], ride.points[i]));
+  const rt = rc[rc.length - 1] || 1, slack = Math.max(800, rt * 0.08);
+  let lo = 0;
+  return points.map((p, i) => {
+    // Only the ride's piece around the same distance: a loop passes the same place more than once.
+    const at = (cum[i] / (total || 1)) * rt;
+    while (lo < rc.length - 1 && rc[lo] < at - slack) lo++;
+    let best = ride.points[lo], bd = Infinity;
+    for (let j = lo; j < rc.length && rc[j] <= at + slack; j++) { const d = distM(p, ride.points[j]); if (d < bd) { bd = d; best = ride.points[j]; } }
+    return [p[0], p[1], best[2]];
+  });
 }
 
 /**

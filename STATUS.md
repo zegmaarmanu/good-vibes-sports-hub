@@ -10,6 +10,10 @@ Op 2026-12-11 besliste Manu dat dit project samengaat met het cockpitproject "Pe
 
 ## Gebouwd en werkend
 
+- **Zo vlak mogelijk en kaart tijdens de opname** (2026-12-31, site en [v2.13.0-beta.13](https://github.com/zegmaarmanu/good-vibes-sports-hub/releases/tag/v2.13.0-beta.13)):
+  - Planner, Opties: **Hoogteverschil** (Maakt niet uit / Zo vlak mogelijk). De server vergelijkt tot 5 routes en neemt die met het minste stijgen (`web/src/flat.js`). Voor knooppuntroutes worden de hoogtes geschat via openrouteservice (tot 48 punten per route), geen databankwijziging. Proef Ronse, rondrit 40 km over knooppunten: 384 m, de zwaarste kandidaat 505 m.
+  - Android, live scherm: **Kaart | Waarden**. De kaart toont de hele route, wat gereden is (wit), je positie met richting en "Op de route: x van y km" (`LiveMapView.kt`, `assets/livemap`, Leaflet zit in de app). Route en positie werken zonder internet; de kaartbeelden niet, behalve wat al eens geladen was.
+  - Getest: 39 webtests, unit-tests Android, kaartpagina en planner in Chromium. Niet getest op een echte gsm.
 - **Basis-app (upstream, v2.0.0)**: sportkeuze, workout-scherm (tijd, afstand, snelheid/pace, hartslag), GPS via de Android-companion (`GpsService`), GPX opslaan in `Downloads/`, optioneel e-mail via een Cloudflare Worker.
 - **Achtergrond-tracking** (commit `51fab40`):
   - Kort op BACK drukken tijdens een workout gaat naar de wijzerplaat; de tracking loopt door op de telefoon.

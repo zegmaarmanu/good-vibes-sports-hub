@@ -8,6 +8,20 @@ process.env.SESSION_SECRET = 'x'.repeat(40);
 process.env.ADMIN_PASSWORD = 'geheim-wachtwoord';
 process.env.PUBLIC_URL = 'https://sport.example';
 
+// openrouteservice stand-in: a way with a hill, and with alternatives asked for also a flat one.
+const { createServer } = await import('node:http');
+const orsAsked = [];
+const ors = createServer((q, r) => {
+  let body = ''; q.on('data', (d) => { body += d; }); q.on('end', () => {
+    const b = JSON.parse(body); orsAsked.push({ url: q.url, ...b });
+    const way = (hill, d) => ({ geometry: { coordinates: [[4, 51, 5], [4 + d, 51.05, 5 + hill], [4.1, 51.1, 5]] }, properties: { summary: { distance: 13000 } } });
+    r.setHeader('content-type', 'application/json');
+    r.end(JSON.stringify({ features: b.alternative_routes ? [way(60, 0.05), way(8, 0.06)] : [way(60, 0.05)] }));
+  });
+});
+await new Promise((ok) => ors.listen(0, '127.0.0.1', ok));
+process.env.ORS_URL = `http://127.0.0.1:${ors.address().port}`;
+
 const { app } = await import('../src/server.js');
 const { sql, migrate } = await import('../src/db.js');
 const opts = { skip: !DB && 'TEST_DATABASE_URL not set' };
@@ -26,7 +40,7 @@ before(async () => {
   await sql`DROP SCHEMA public CASCADE`; await sql`CREATE SCHEMA public`;
   await migrate();
 });
-after(async () => { await sql.end({ timeout: 1 }); });
+after(async () => { ors.close(); await sql.end({ timeout: 1 }); });
 
 test('login, pairing, phone upload, pages, routes', opts, async () => {
   // Not logged in: pages redirect, API refuses.
@@ -358,4 +372,20 @@ test('places to stop: import per kind, map layers with thinning', opts, async ()
   const card = (await (await req('/plannen/plekken?kinds=cafe&s=50.9999&w=3.6999&n=51.0011&e=3.7021')).json()).pois.find((p) => p.id === 'kk:cafe/gent/cafe-0');
   assert.equal(card.page, 'https://kroegenkaraf.be/cafe/gent/cafe-0');
   assert.equal(card.type, 'Volkscafé');
+});
+
+test('planning over roads: the usual way, and as flat as possible', opts, async () => {
+  process.env.ORS_API_KEY = 'k';
+  try {
+    const csrf = await csrfFrom('/plannen');
+    const plan = async (b) => { const r = await req('/plannen', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf': csrf }, body: JSON.stringify({ sport: 'bike', points: [[51, 4], [51.1, 4.1]], unpaved: 15, ...b }) }); return { status: r.status, ...(await r.json()) }; };
+    for (const b of [{ mode: 'point' }, { mode: 'loop', km: 13 }, { mode: 'loop', km: 13, heading: 90 }, { mode: 'point', km: 13 }]) {
+      const res = await plan(b);
+      assert.equal(res.status, 200, JSON.stringify([b, res.error])); assert.equal(res.flat, null); assert.equal(Math.round(res.ascentM), 60);
+    }
+    assert.ok(orsAsked.every((a) => !a.options?.profile_params));
+    const flat = await plan({ mode: 'point', flat: true });
+    assert.equal(Math.round(flat.ascentM), 8); assert.equal(flat.flat.compared, 2); assert.equal(Math.round(flat.flat.steepestM), 60);
+    assert.equal((await plan({ mode: 'loop', km: 13, flat: true })).status, 200);
+  } finally { delete process.env.ORS_API_KEY; }
 });

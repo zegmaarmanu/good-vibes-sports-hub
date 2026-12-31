@@ -461,3 +461,37 @@ test('planLongerTo: a short leg bends wide, not in a thin tongue out and back', 
   assert.ok(wide > deep * 0.6 && wide > 3 * 670, `wide (${Math.round(wide)} m) for its depth (${Math.round(deep)} m)`);
   resetOrs();
 });
+
+test('flat: the least climbing wins, unless it is far off the wanted length', async () => {
+  const { flattest } = await import('../src/planner.js');
+  const line = (d) => [[51, 3, 0], [51 + d / 111195, 3, 0]];
+  const p = (id, distanceM, ascentM) => ({ id, distanceM, ascentM, points: line(distanceM), again: 0 });
+  assert.equal(flattest([p('a', 30000, 210), p('b', 31000, 120), p('c', 29000, 160)], 30000).id, 'b');
+  assert.equal(flattest([p('a', 30000, 150), p('b', 55000, 20)], 30000).id, 'a');       // much too long
+  assert.equal(flattest([p('a', 10000, 60), p('b', 11000, 20)]).id, 'b');               // 1 km more saves 40 m
+  assert.equal(flattest([p('a', 10000, 60), p('b', 20000, 40)]).id, 'a');               // 10 km more for 20 m: no
+  assert.equal(flattest([p('a', 10000, null), p('b', 10500, 80)]).id, 'b');             // unknown never beats known
+});
+
+test('flat: openrouteservice avoids climbs by bike, gives other ways, and network routes get heights', async () => {
+  const { planRoute, withHeights, resetOrs } = await import('../src/planner.js');
+  const { planFlat } = await import('../src/flat.js');
+  process.env.ORS_API_KEY = 'test';
+  resetOrs();
+  const asked = [];
+  const route = (hill, dLon = 0) => ({ geometry: { coordinates: [[3, 51, 10], [3 + dLon, 51.005, 10 + hill], [3, 51.01, 10]] }, properties: { summary: { distance: 1112 } } });
+  const ors = async (url, o) => { asked.push([url, JSON.parse(o.body)]); return new Response(JSON.stringify({ features: [route(40), route(5, 0.002)] })); };
+  const best = await planFlat([() => planRoute({ profile: 'cycling-regular+flat', points: [[51, 3], [51.01, 3]], alternatives: 3 }, ors)]);
+  assert.match(asked[0][0], /cycling-regular\/geojson$/);
+  assert.equal(asked[0][1].options.profile_params.weightings.steepness_difficulty, 0);
+  assert.equal(asked[0][1].alternative_routes.target_count, 3);
+  assert.deepEqual([best.ascentM, best.compared, best.steepestM], [5, 2, 40]);
+  await planRoute({ profile: 'foot-hiking+flat', points: [[51, 3], [51.01, 3]] }, ors);
+  assert.equal(asked[1][1].options, undefined);                                          // walking has no such setting
+  const flat0 = { points: [[51, 3, 0], [51.005, 3, 0], [51.01, 3, 0]], distanceM: 1112 };
+  assert.deepEqual((await withHeights(flat0, 'cycling-road', ors)).map((p) => p[2]), [10, 50, 10]);
+  assert.equal(await withHeights({ ...flat0, distanceM: 3000 }, 'cycling-road', ors), null);   // rode somewhere else
+  const unknown = await planFlat([async () => flat0], { network: true });
+  assert.equal(unknown.ascentM, null);
+  resetOrs();
+});

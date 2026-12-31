@@ -171,7 +171,8 @@ class GpsService : Service() {
         hrSamples.clear();   hrSamples.addAll(data.hr)
         lastHr = data.hr.lastOrNull()?.hr ?: 0
         totalDistM = distanceOf(data.points)
-        LiveRide.reset(); LiveRide.hr = lastHr; LiveRide.distM = totalDistM.toInt()
+        LiveRide.reset(); for (p in data.points) LiveRide.addTrack(p.lat, p.lon)
+        LiveRide.hr = lastHr; LiveRide.distM = totalDistM.toInt()
         accumulatedElapsedMs = rec.accumulatedElapsedMs
         activeStartMs = rec.activeStartMs
         isActive = rec.workoutState == Constants.STATUS_ACTIVE
@@ -316,6 +317,9 @@ class GpsService : Service() {
         val alt = loc.altitude
         val spd = if (loc.hasSpeed()) loc.speed else 0f  // m/s
 
+        LiveRide.onFix(LiveRide.Pos(lat, lon, if (loc.hasAccuracy()) loc.accuracy else 0f,
+            if (loc.hasBearing() && spd > 1.0f) loc.bearing.toInt() else -1, System.currentTimeMillis()))
+
         // Record last fix time and accuracy for the companion UI
         prefs().edit()
             .putLong(Constants.PREF_LAST_GPS_TIME, System.currentTimeMillis())
@@ -337,6 +341,7 @@ class GpsService : Service() {
             lastLon = lon
             val tp = RideStore.Trackpoint(lat, lon, alt, System.currentTimeMillis())
             trackpoints.add(tp)
+            LiveRide.addTrack(lat, lon)
             store.appendPoint(tp)
 
             // Some phones give no speed with the fix: then distance / time since the last fix.
@@ -541,6 +546,7 @@ class GpsService : Service() {
                     else try { Navigator(route.points) } catch (e: Exception) { null }
         routeName = route.name
         val nav = navigator
+        if (nav != null) LiveRide.setRoute(route, (nav as? Navigator)?.totalM ?: 0.0)
         if (nav is Navigator) {
             // The site measured "at" along the full route; the phone's line is simplified.
             val full = routeLengthM(route.points)
@@ -602,6 +608,7 @@ class GpsService : Service() {
     private fun clearNav() {
         if (navigator != null) messenger.sendNav(null, -1, null)
         LiveRide.nav = null; LiveRide.path = emptyList(); LiveRide.node = null; LiveRide.stop = null; LiveRide.routeName = ""
+        LiveRide.setRoute(null)
         navigator = null
         nodeTracker = null
         stopTracker = null

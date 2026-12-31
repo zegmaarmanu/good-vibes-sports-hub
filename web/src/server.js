@@ -19,6 +19,7 @@ import { POI_KINDS, PoiError, poisIn, replacePois } from './pois.js';
 import { cleanStops, insertStops, insertStopsOrdered, stopsAlong, sortAlong, itinerary, removeSpurs } from './stops.js';
 import { storeLinks, commitLinks, linesInBox } from './network.js';
 import { planOnNetwork, planOnNetworkLonger, planNetworkLoop } from './netplan.js';
+import { planFlat } from './flat.js';
 import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, BusyError, orsRoom, planRoute, planNodeLoop, planDirectedLoop, planLoopVia, planLongerTo, networkNodes, plannerConfigured, searchAddress, suggestAddress, nameAt, reverseRefName } from './planner.js';
 
 export const app = new Hono();
@@ -621,27 +622,49 @@ web.post('/plannen', async (c) => {
       merged.forEach((x, i) => { if (x.stop) viaIndex.set(i, x.stop); });
     }
     let plan = null;
-    if (mode === 'nodes') plan = await planOnNetworkLonger({ net, stops: b.points, profile: netProfile, unpaved: want, via: viaIndex, km: b.km, heading, seed: Number(b.seed) || 0 });
-    else if (nodeLoop) plan = await planNetworkLoop({ net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, heading, profile: netProfile, unpaved: want, via: stops, ordered: b.ordered === true });
+    // As flat as possible: several routes, the one with the least climbing wins (see flat.js).
+    // Each "another loop" compares a fresh set, so the seeds never overlap.
+    const flat = b.flat === true, seed0 = Number(b.seed) || 0, km0 = Number(b.km) || 0;
+    const seeds = (n) => Array.from({ length: n }, (_, i) => seed0 * n + i);
+    const overNet = (seed, km = b.km) => planOnNetworkLonger({ net, stops: b.points, profile: netProfile, unpaved: want, via: viaIndex, km, heading, seed });
+    const loopNet = (seed) => planNetworkLoop({ net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed, heading, profile: netProfile, unpaved: want, via: stops, ordered: b.ordered === true });
+    const wayBack = { heights: plannerConfigured() ? netProfile : null, network: true };
+    if (flat && mode === 'nodes') {
+      const first = await overNet(seed0);
+      // The way asked for, and two that bend out a little to either side.
+      if (first) {
+        const km = km0 > 0 ? km0 : (first.distanceM / 1000) * 1.2;
+        plan = await planFlat([async () => first, () => overNet(0, km), () => overNet(1, km)], { ...wayBack, targetM: km0 * 1000 });
+      }
+    } else if (flat && nodeLoop) plan = await planFlat(seeds(5).map((s) => () => loopNet(s)), { ...wayBack, targetM: km0 * 1000 });
+    else if (mode === 'nodes') plan = await overNet(seed0);
+    else if (nodeLoop) plan = await loopNet(seed0);
     const wanted = mode === 'nodes' || nodeLoop;
     if (!plan) {
       if (!plannerConfigured()) throw new PlanError('De routeplanner is nog niet ingesteld (ORS_API_KEY ontbreekt).');
       // openrouteservice cannot aim at a share of unpaved road: plan with the profile that fits
       // the slider and its neighbour, and keep the one closest to what was asked.
       const loopStart = Array.isArray(b.points) ? b.points[0] : null;
-      const viaOrs = (surf) => mode === 'loop' && stops.length
-        ? planLoopVia({ profile: profileFor(nodeLoop ? (b.net === 'rwn' ? 'walk' : 'bike') : b.sport, surf), start: loopStart, km: b.km, heading, seed: Number(b.seed) || 0, stops, ordered: b.ordered === true })
+      const viaOrs = (surf, seed = seed0, climb = '') => mode === 'loop' && stops.length
+        ? planLoopVia({ profile: profileFor(nodeLoop ? (b.net === 'rwn' ? 'walk' : 'bike') : b.sport, surf) + climb, start: loopStart, km: b.km, heading, seed, stops, ordered: b.ordered === true })
         : nodeLoop
-        ? planNodeLoop({ net: b.net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed: Number(b.seed) || 0, heading, surface: surf })
+        ? planNodeLoop({ net: b.net, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, seed, heading, surface: surf })
         : mode === 'loop' && Number.isFinite(heading)
-          ? planDirectedLoop({ profile: profileFor(b.sport, surf), start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, heading, seed: Number(b.seed) || 0 })
+          ? planDirectedLoop({ profile: profileFor(b.sport, surf) + climb, start: Array.isArray(b.points) ? b.points[0] : null, km: b.km, heading, seed })
           : mode === 'point' && (Number(b.km) > 0 || Number.isFinite(heading))
-            ? planLongerTo({ profile: profileFor(b.sport, surf), points: b.points, km: b.km, seed: Number(b.seed) || 0, heading })
-            : planRoute({ profile: profileFor(b.sport, surf), points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed: Number(b.seed) || 0 });
+            ? planLongerTo({ profile: profileFor(b.sport, surf) + climb, points: b.points, km: b.km, seed, heading })
+            : planRoute({ profile: profileFor(b.sport, surf) + climb, points: b.points, roundTripKm: mode === 'loop' ? Number(b.km) || 0 : 0, seed, alternatives: climb ? 3 : 0 });
+      if (flat) {
+        // A steered loop takes up to three requests: fewer to compare when the minute is filling up.
+        const n = Math.max(1, Math.min(mode === 'loop' ? 4 : 2, Math.floor(orsRoom() / 3)));
+        const makers = mode === 'loop' || km0 > 0 ? seeds(n).map((s) => () => viaOrs(surface, s, '+flat')) : [() => viaOrs(surface, seed0, '+flat')];
+        if (mode === 'point' && orsRoom() > 6) makers.push(() => viaOrs(surface));   // the usual way may be the flattest
+        plan = await planFlat(makers, { targetM: km0 * 1000 });
+      } else {
       // The neighbour is an extra: not when this minute's requests are half used up already.
       const all = surfaceCandidates(want, surface, nodeLoop ? (b.net === 'rwn' ? 'walk' : 'bike') : b.sport);
       const tries = orsRoom() >= 20 ? all : all.slice(0, 1);
-      const got = await Promise.allSettled(tries.map(viaOrs));
+      const got = await Promise.allSettled(tries.map((surf) => viaOrs(surf)));
       let bestI = -1;
       got.forEach((r, i) => {
         if (r.status !== 'fulfilled') return;
@@ -650,6 +673,7 @@ web.post('/plannen', async (c) => {
       if (bestI < 0) throw got[0].reason;
       plan = got[bestI].value;
       surface = tries[bestI];
+      }
     }
     // A round trip never rides into a street just to turn back (a generated waypoint in a dead end).
     if (mode === 'loop') plan = { ...plan, points: removeSpurs(plan.points, stops) };
@@ -678,7 +702,8 @@ web.post('/plannen', async (c) => {
     previews.set(token, { at: Date.now(), name, points: plan.points, source: 'plan-' + mode + (wanted ? '-' + net : ''), stops: along });
     return c.json({ preview: token, name, distanceM: lengthM, ascentM: ascentOf(plan.points.map((p) => p[2])),
       line: plan.points.map((p) => [p[0], p[1]]), refs, network: !!plan.offNetwork, offNetwork: plan.offNetwork?.length || 0,
-      noLinks: wanted && !plan.offNetwork, surface: plan.surface || null, stops: along, minKm: plan.minKm || null, nodes: passed });
+      noLinks: wanted && !plan.offNetwork, surface: plan.surface || null, stops: along, minKm: plan.minKm || null, nodes: passed,
+      flat: flat ? { compared: plan.compared || 0, steepestM: plan.steepestM ?? null, known: plan.ascentM !== null && plan.ascentM !== undefined, estimate: wanted && !!plan.offNetwork } : null });
   } catch (e) {
     if (e instanceof BusyError) return c.json({ error: e.message, retryS: e.retryS }, 503);
     if (!(e instanceof PlanError)) console.error('plan failed', e);

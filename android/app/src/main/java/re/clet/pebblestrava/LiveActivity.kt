@@ -25,13 +25,20 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Live during an activity: the same screens as on the watch, with the same numbers, at phone
+ * Live during an activity. "Kaart": the route, what you rode and exactly where you are. "Waarden": the same screens as on the watch, with the same numbers, at phone
  * size. Swipe or use the arrows for the other screens; tap a box to choose what it shows (the
  * watch changes with it at once); switch to another screen set at the top.
  */
 class LiveActivity : AppCompatActivity() {
 
     private lateinit var status: TextView
+    private lateinit var tabs: LinearLayout
+    private lateinit var mapBox: LinearLayout
+    private lateinit var valuesBox: ScrollView
+    private lateinit var where: TextView
+    private lateinit var cells: LinearLayout
+    private var map: LiveMapView? = null
+    private var showMap = true
     private lateinit var setBtn: TextView
     private lateinit var pageView: LivePageView
     private lateinit var pageText: TextView
@@ -45,9 +52,24 @@ class LiveActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Ui.apply(this)
-        val p = Ui.page(this)
-        status = Ui.title(this, "")
-        p.addView(status)
+        showMap = prefs().getBoolean(PREF_MAP, true)
+        val pad = Ui.dp(this, 16)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.PAPER) }
+        status = Ui.title(this, "").apply { textSize = 20f; setPadding(pad, pad, pad, pad / 2) }
+        root.addView(status)
+        tabs = LinearLayout(this).apply { setPadding(pad, 0, pad, 0) }
+        root.addView(tabs)
+        mapBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        where = TextView(this).apply {
+            textSize = 20f; setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER_VERTICAL; minHeight = Ui.dp(this@LiveActivity, 52); setPadding(pad, 0, pad, 0)
+        }
+        cells = LinearLayout(this).apply { setPadding(pad, Ui.dp(this@LiveActivity, 8), pad, pad) }
+        mapBox.addView(where)
+        mapBox.addView(cells)
+        val full = LinearLayout.LayoutParams.MATCH_PARENT
+        root.addView(mapBox, LinearLayout.LayoutParams(full, 0, 1f))
+        val p = Ui.page(this).apply { setPadding(paddingLeft, Ui.dp(this@LiveActivity, 8), paddingRight, paddingBottom) }
         setBtn = Ui.button(this, "") { pickSet() }
         p.addView(setBtn)
         pageView = LivePageView(this, { box -> pickField(box) }, { d -> turn(d) })
@@ -59,11 +81,58 @@ class LiveActivity : AppCompatActivity() {
         p.addView(pageText)
         p.addView(Ui.hint(this, "Tik een vak aan om te kiezen wat erin staat; de watch past meteen mee aan. Veeg voor het volgende scherm."))
         p.addView(Ui.button(this, "Alle schermen en sets bewerken") { startActivity(Intent(this, WatchScreensActivity::class.java)) })
-        setContentView(ScrollView(this).apply { setBackgroundColor(Ui.PAPER); addView(p) })
+        valuesBox = ScrollView(this).apply { addView(p) }
+        root.addView(valuesBox, LinearLayout.LayoutParams(full, 0, 1f))
+        setContentView(root)
+        show(showMap)
     }
 
-    override fun onResume() { super.onResume(); handler.post(tick) }
-    override fun onPause() { super.onPause(); handler.removeCallbacks(tick) }
+    private fun prefs() = getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
+
+    /** Map or values; the choice is kept for the next time. */
+    private fun show(asMap: Boolean) {
+        showMap = asMap
+        prefs().edit().putBoolean(PREF_MAP, asMap).apply()
+        tabs.removeAllViews()
+        tabs.addView(Ui.buttonRow(this,
+            Ui.button(this, "Kaart", on = asMap) { show(true) },
+            Ui.button(this, "Waarden", on = !asMap) { show(false) }))
+        if (asMap && map == null) map = LiveMapView(this, ServerClient(this).serverUrl.ifEmpty { MainActivity.DEFAULT_SERVER }).also {
+            mapBox.addView(it, 0, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+        mapBox.visibility = if (asMap) View.VISIBLE else View.GONE
+        valuesBox.visibility = if (asMap) View.GONE else View.VISIBLE
+        refresh()
+    }
+
+    /** Under the map: where you are on the route, and what you need next. */
+    private fun refreshMap(sn: LiveRide.Snap) {
+        map?.update()
+        val (text, alert) = LiveRide.where(LiveRide.state, sn.nav, LiveRide.routeM, LiveRide.pos, System.currentTimeMillis())
+        where.text = text
+        where.setTextColor(if (alert) Color.BLACK else Ui.INK)
+        where.setBackgroundColor(if (alert) Ui.LIME else Ui.PAPER)
+        val fields = if (sn.nav == null) listOf(4, 5, 1) else listOf(9, if (sn.node != null) 18 else 4, 8)
+        cells.removeAllViews()
+        for (f in fields) {
+            val c = LiveRide.cell(f, sn)
+            cells.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(this@LiveActivity).apply { this.text = c.label; textSize = 12f; maxLines = 1; setTextColor(Ui.MUTED) })
+                addView(TextView(this@LiveActivity).apply {
+                    this.text = "${c.value} ${c.unit}".trim(); textSize = 20f; maxLines = 1; setTextColor(Ui.INK)
+                    setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+    }
+
+    override fun onDestroy() { map?.destroy(); map = null; super.onDestroy() }
+
+    override fun onResume() { super.onResume(); map?.onResume(); handler.post(tick) }
+    override fun onPause() { super.onPause(); map?.onPause(); handler.removeCallbacks(tick) }
+
+    private companion object { const val PREF_MAP = "live_show_map" }
 
     private fun refresh() {
         screens = WatchScreensActivity.load(this)
@@ -79,7 +148,8 @@ class LiveActivity : AppCompatActivity() {
         }
         pageText.text = "Scherm ${page + 1} van ${screens.pages.size}" +
             if (st == Constants.STATUS_NONE) " · zo ziet het eruit tijdens een activiteit" else ""
-        pageView.show(screens, page, LiveRide.snap(screens))
+        val sn = LiveRide.snap(screens)
+        if (showMap) refreshMap(sn) else pageView.show(screens, page, sn)
     }
 
     private fun turn(d: Int) {
