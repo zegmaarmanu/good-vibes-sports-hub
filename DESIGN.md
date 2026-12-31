@@ -111,6 +111,7 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 ## Volgend knooppunt (watch-vak 12)
 
 - Limoen bordje met het nummer van het volgende knooppunt (zoals de paaltjes langs de weg), de afstand erboven en het knooppunt erna rechtsboven als kleiner, **omlijnd** bordje met "THEN" ervoor (2026-12-27; vroeger grijze tekst "then 56"). Omlijnd zodat het volgende knooppunt het enige gevulde bordje blijft. In een brede rij staat het omlijnde bordje rechts, zonder woord; in een smal vak blijft het bij tekst. Ook op de kaart "Knooppunt bereikt".
+- **Leesbaar tijdens het rijden (2026-12-31, vervangt het omlijnde bordje hierboven):** het nummer in de schijf is zo groot als erin past. Het knooppunt erna is een groot, los nummer zonder ring (25 tot 42 px), met "THEN" ervoor of een driehoekje waar het woord niet past. In een krappe rij valt de eenheid van de afstand weg (1.24 = km, 850 = m).
 - Breed vak: bordje links, grote pijl rechts (draait mee met kompas of GPS-koers). Smal vak: bordje in het midden met een pijltje op de rand. Rij: bordje, pijl, afstand.
 - Afstand langs de route als je erop zit, anders in vogelvlucht. 20 m voor het knooppunt springt het vak naar het volgende en trilt de watch drie keer kort.
 - Zonder route: doorgestreept route-icoon. Route zonder knooppunten: "NO NODES". Alles gehad: "ALL PASSED".

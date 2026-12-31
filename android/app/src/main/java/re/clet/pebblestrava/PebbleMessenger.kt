@@ -104,6 +104,8 @@ class PebbleMessenger(private val context: Context) {
             val dict = mutableMapOf<UInt, PebbleDictionaryItem>(
                 Constants.KEY_STATUS_STATE.toUInt()   to PebbleDictionaryItem.Int8(state.toByte()),
                 Constants.KEY_STATUS_ELAPSED.toUInt() to PebbleDictionaryItem.Int32(elapsedS),
+                // Always: a fix is otherwise only sent when it changes, which a reopened watch app missed.
+                Constants.KEY_GPS_HAS_FIX.toUInt()    to PebbleDictionaryItem.Int8(if (hasFix) 1 else 0),
             )
             // Ride screens travel with the status answer: the watch has just started and listens.
             if (screens != null) dict[Constants.KEY_SCREENS.toUInt()] = PebbleDictionaryItem.Bytes(screens)
@@ -119,7 +121,6 @@ class PebbleMessenger(private val context: Context) {
                 dict[Constants.KEY_CMD_SPORT.toUInt()]    = PebbleDictionaryItem.Int8(sport.toByte())
                 dict[Constants.KEY_GPS_DISTANCE.toUInt()] = PebbleDictionaryItem.Int32(distanceM)
                 dict[Constants.KEY_GPS_SPEED.toUInt()]    = PebbleDictionaryItem.Int32(speedCms)
-                dict[Constants.KEY_GPS_HAS_FIX.toUInt()]  = PebbleDictionaryItem.Int8(if (hasFix) 1 else 0)
                 if (hrBpm > 0) dict[Constants.KEY_HR_BPM.toUInt()] = PebbleDictionaryItem.Int16(hrBpm.toShort())
             }
             val result = sender.sendDataToPebble(Constants.APP_UUID, dict)
