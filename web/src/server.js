@@ -128,12 +128,14 @@ api.use('*', async (c, next) => {
 // The app also takes the max. heart rate from here, for the zones on the watch.
 api.get('/ping', async (c) => c.json({ ok: true, maxHr: await getSetting('maxHr', 190), look: await lookForPhone() }));
 
-/** The look for the phone app and the watch: accent, font and its TrueType files, watch font. */
+/** The look for the phone app and the watch: accent, both fonts and their TrueType files, watch font. */
 async function lookForPhone() {
   const look = await currentLook();
   const category = look.font ? await fontCategory(look.font).catch(() => null) : null;
   const ttf = look.font ? await fontTtf(look.font).catch(() => null) : null;
-  return { ...look, ttf, watchFont: watchFont(look.font, category) };
+  // The second font's files only when it is another one (the app from 2.13.0-beta.14 uses it for plain text).
+  const ttf2 = look.font2 && look.font2 !== look.font ? await fontTtf(look.font2).catch(() => null) : null;
+  return { ...look, ttf, ttf2, watchFont: watchFont(look.font, category) };
 }
 
 // Health data from the watch, collected by the phone. Body: { minutes: [[t, steps, hr, vmc, light]],
@@ -893,7 +895,8 @@ web.get('/instellingen/font.css', async (c) => {
 });
 // The font list: [name, kind] with kind s(ans) r (serif) d(isplay) h(andwriting) m(onospace), most used first.
 const KIND = { 'sans-serif': 's', serif: 'r', display: 'd', handwriting: 'h', monospace: 'm' };
-web.get('/instellingen/fonts.json', async (c) => c.json((await fontList()).map((f) => [f.family, KIND[f.category] || 's']), 200, { 'Cache-Control': 'private, max-age=86400' }));
+// (Not /instellingen/fonts.json: that used to give names only and browsers keep it for a day.)
+web.get('/instellingen/fontlist.json', async (c) => c.json((await fontList()).map((f) => [f.family, KIND[f.category] || 's']), 200, { 'Cache-Control': 'private, max-age=86400' }));
 // Each name in its own letter, for the part of the list in view: ?f=A|B|C (24 at most).
 web.get('/instellingen/fontnames.css', async (c) => c.body(await fontNamesCss(String(c.req.query('f') || '').split('|')), 200, fontHeaders));
 web.post('/instellingen', async (c) => {

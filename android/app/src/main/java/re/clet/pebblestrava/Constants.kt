@@ -114,7 +114,8 @@ object Constants {
     const val PREF_HEALTH_LOG           = "health_log"           // JSON [[epoch ms, text], ...]: what the nightly fetch did
     const val PREF_THEME                = "theme"                // dark | light | auto
     const val PREF_LOOK_ACCENT          = "look_accent"          // #RRGGBB, from the site (see Look)
-    const val PREF_LOOK_FONT            = "look_font"            // Google font family, "" = the device's own
+    const val PREF_LOOK_FONT            = "look_font"            // main Google font (bold texts), "" = the device's own
+    const val PREF_LOOK_FONT2           = "look_font2"           // second font (plain text); not set = the main one
     const val PREF_LOOK_WATCH_FONT      = "look_watch_font"      // 0..3, closest built-in number font on the watch
 
     const val NOTIF_CHANNEL_ID = "gps_tracking"

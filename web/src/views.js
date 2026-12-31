@@ -753,7 +753,7 @@ export function settingsPage({ maxHr, home, phoneLog, tokens, csrf, saved, homeM
       </div>
       ${fontMissed ? html`<p class="error">Dat lettertype vond ik niet bij Google Fonts. Kies er een uit de lijst.</p>` : ''}
       <div class="lookactions"><button class="primary">Opslaan</button><span class="lookdirty" id="lookdirty" role="status" hidden>Nog niet opgeslagen</span>${chosen.font || chosen.font2 || chosen.accent !== DEFAULT_LOOK.accent ? html`<button name="reset" value="1" class="linkbtn small">Terug naar standaard</button>` : ''}</div>
-    </form><script src="/static/look.js" defer></script>`;
+    </form><script src="/static/look.js?v=2" defer></script>`;
   const homeForm = html`<form method="post" action="/instellingen/thuis" class="stack" id="thuis">
       <input type="hidden" name="csrf" value="${csrf}">
       <label>Thuisadres <span class="muted small">(in de planner start of eindig je er met een tik)</span>

@@ -36,8 +36,8 @@
     if (list) return cb(list);
     waiting.push(cb);
     if (waiting.length > 1) return;
-    fetch('/instellingen/fonts.json', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (l) {
-      list = l; waiting.splice(0).forEach(function (f) { f(l); });
+    fetch('/instellingen/fontlist.json', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (l) {
+      list = l.map(function (f) { return typeof f === 'string' ? [f, 's'] : f; }); waiting.splice(0).forEach(function (f) { f(l); });
     }).catch(function () { waiting.length = 0; });
   }
   // Names in their own letter: asked for in groups, only for rows that come into view.
