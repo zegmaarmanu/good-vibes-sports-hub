@@ -155,6 +155,11 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   assert.match(await (await req('/')).text(), /class="todayline"[\s\S]*6\.240/);
   const hp = await (await req('/gezondheid')).text();
   assert.match(hp, /6\.240/); assert.match(hp, /7u12/); assert.match(hp, /Hartslag/); assert.match(hp, /30 dagen/);
+  // Statistics: three periods, each with the same three tiles and one chart panel per tile.
+  assert.equal((hp.match(/class="hperiod"/g) || []).length, 3);
+  assert.equal((hp.match(/class="tile" data-metric="hartslag"/g) || []).length, 3);
+  assert.equal((hp.match(/class="hpanel" data-metric="slaap"/g) || []).length, 3);
+  assert.match(hp, /Stappen per dag, gemiddeld per week/); assert.doesNotMatch(hp, /data-panes="dag"/);
   assert.equal((await req('/gezondheid?dag=2026-02-31')).status, 200);
 
   // History from Garmin (scripts/import-garmin.py): its own source, resting heart rate per day,

@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { activityStats, ascentOf, hrZones, routeLength, routeKind, mergeRides } from '../src/stats.js';
 import { parseActivityGpx, parseRouteGpx, activityToGpx, safeFileName } from '../src/gpx.js';
-import { lineChart } from '../src/charts.js';
+import { lineChart, barChart } from '../src/charts.js';
+import { periodStats, weeksOf, yearSpan } from '../src/health.js';
 import { html, raw } from '../src/views.js';
 import { decodeLine, buildGraph, shortestPath } from '../src/network.js';
 import { cleanStops, insertStops, orderAround, stopsAlong, sortAlong, towardsStops } from '../src/stops.js';
@@ -494,4 +495,31 @@ test('flat: openrouteservice avoids climbs by bike, gives other ways, and networ
   const unknown = await planFlat([async () => flat0], { network: true });
   assert.equal(unknown.ascentM, null);
   resetOrs();
+});
+
+test('health summaries: averages over days with a value, weeks from a Monday', () => {
+  const rows = Array.from({ length: 10 }, (_, i) => ({ day: `2026-12-${String(i + 1).padStart(2, '0')}`, steps: i < 2 ? 0 : 1000 * i, sleep: i === 3 ? 0 : 25200 + i * 60, rest_hr: i % 2 ? 50 + i : null }));
+  const s = periodStats(rows);
+  assert.equal(s.steps.days, 8); assert.equal(s.steps.avg, 5500); assert.equal(s.steps.total, 44000);
+  assert.deepEqual([s.steps.best.day, s.steps.best.steps], ['2026-12-10', 9000]);
+  assert.equal(s.sleep.nights, 9); assert.equal(s.sleep.short.day, '2026-12-01'); assert.equal(s.sleep.long.day, '2026-12-10');
+  assert.deepEqual([s.rest.avg, s.rest.low.rest_hr, s.rest.high.rest_hr], [55, 51, 59]);
+  const none = periodStats([{ day: '2026-12-01', steps: 0, sleep: 0, rest_hr: null }]);
+  assert.deepEqual([none.steps.avg, none.sleep.avg, none.rest.avg, none.steps.best], [null, null, null, null]);
+  const w = weeksOf(rows);
+  assert.equal(w.length, 2); assert.equal(w[1].week, '2026-12-08'); assert.equal(w[0].steps, 4000); assert.equal(w[1].rest_hr, 58);
+  assert.equal(yearSpan('2026-12-28'), 358);   // a Monday: 51 weeks and that day
+  assert.equal(yearSpan('2026-12-31'), 361);
+  assert.equal(yearSpan('2027-01-03'), 364);   // a Sunday: 52 whole weeks
+});
+
+test('bar chart with an axis: numbers on the left, only the given labels, one bar marked', () => {
+  const values = Array.from({ length: 30 }, (_, i) => ({ label: i % 5 ? '' : `d${i}`, value: i * 400 }));
+  const svg = barChart({ values, title: 'Stappen', axis: true, fmt: (v) => v / 1000 + 'k' });
+  assert.equal((svg.match(/<rect/g) || []).length, 30);
+  assert.equal((svg.match(/class="bar accent"/g) || []).length, 1);
+  assert.match(svg, />d25</); assert.doesNotMatch(svg, />11\.6k</);   // no number on every bar
+  assert.match(svg, /class="grid"/); assert.match(svg, />10k</);
+  assert.equal((barChart({ values, title: 'x', axis: true, mark: -1 }).match(/bar accent/g) || []).length, 0);
+  assert.match(barChart({ values: [{ label: 'a', value: 0 }], title: 'leeg' }), /<svg/);
 });

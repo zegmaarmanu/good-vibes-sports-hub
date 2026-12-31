@@ -24,7 +24,8 @@ export async function fontList() {
     const d = JSON.parse((await r.text()).replace(/^\)\]\}'/, ''));
     list = d.familyMetadataList
       .slice().sort((a, b) => (a.popularity || 1e9) - (b.popularity || 1e9))
-      .map((f) => ({ family: f.family, category: String(f.category).toLowerCase().replace(/ /g, '-') }));
+      .map((f) => ({ family: f.family, category: String(f.category).toLowerCase().replace(/ /g, '-') }))
+      .filter((f) => cleanFont(f.family) === f.family);
     listAt = Date.now();
   } catch {
     if (!list) list = FALLBACK;
@@ -38,14 +39,17 @@ export async function fontCategory(family) {
 }
 
 const cssCache = new Map();
-async function googleCss(family, ua) {
-  const key = `${ua === CHROME ? 'w' : 't'}:${family}`;
+// name: only the letters of the family's own name, in its regular weight (a file of a few kB, for
+// the list where every font shows in its own letter).
+async function googleCss(family, ua, name = false) {
+  const key = `${ua === CHROME ? 'w' : 't'}${name ? 'n' : ''}:${family}`;
   if (cssCache.has(key)) return cssCache.get(key);
-  const url = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family).replace(/%20/g, '+')}:wght@400;700&display=swap`;
+  const fam = encodeURIComponent(family).replace(/%20/g, '+');
+  const url = `https://fonts.googleapis.com/css2?family=${fam}${name ? `&text=${encodeURIComponent(family)}` : ':wght@400;700'}&display=swap`;
   const r = await fetch(url, { headers: { 'User-Agent': ua }, signal: AbortSignal.timeout(10000) });
   if (!r.ok) return null;
   const css = await r.text();
-  if (cssCache.size > 50) cssCache.clear();
+  if (cssCache.size > 400) cssCache.clear();
   cssCache.set(key, css);
   return css;
 }
@@ -69,13 +73,20 @@ export async function fontTtf(family) {
   return Object.keys(out).length ? out : null;
 }
 
+/** @font-face rules for several families' names at once (the font list), pointing to /font/kit. */
+export async function fontNamesCss(families) {
+  const out = await Promise.all(families.map(cleanFont).filter(Boolean).slice(0, 24).map((f) => googleCss(f, CHROME, true).catch(() => null)));
+  return out.filter(Boolean).join('\n').replace(/url\(https:\/\/fonts\.gstatic\.com\/l\/font\?([^)]+)\)/g, 'url(/font/kit?$1)');
+}
+
 const files = new Map();
 let filesBytes = 0;
 /** A font file from fonts.gstatic.com, kept in memory: { body, type } or null. */
 export async function fontFile(path) {
-  if (!/^s\/[a-z0-9]+\/v\d+\/[A-Za-z0-9_\-.]+\.(woff2|ttf)$/.test(path)) return null;
+  // Either a whole font file, or a cut-down one for a name in the font list (l/font?kit=...).
+  if (!/^s\/[a-z0-9]+\/v\d+\/[A-Za-z0-9_\-.]+\.(woff2|ttf)$/.test(path) && !/^l\/font\?kit=[A-Za-z0-9_-]+(&skey=[a-f0-9]+)?&v=v\d+$/.test(path)) return null;
   if (files.has(path)) return files.get(path);
-  const r = await fetch(`https://fonts.gstatic.com/${path}`, { signal: AbortSignal.timeout(15000) });
+  const r = await fetch(`https://fonts.gstatic.com/${path}`, { headers: { 'User-Agent': CHROME }, signal: AbortSignal.timeout(15000) });
   if (!r.ok) return null;
   const body = Buffer.from(await r.arrayBuffer());
   const f = { body, type: path.endsWith('.ttf') ? 'font/ttf' : 'font/woff2' };

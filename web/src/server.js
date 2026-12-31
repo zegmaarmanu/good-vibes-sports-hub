@@ -9,11 +9,11 @@ import { sql, migrate, getSetting, setSetting } from './db.js';
 import * as auth from './auth.js';
 import * as V from './views.js';
 import { DEFAULT_LOOK, normalizeLook, watchFont, cleanFont } from './look.js';
-import { fontList, fontCategory, fontCss, fontTtf, fontFile } from './fonts.js';
+import { fontList, fontCategory, fontCss, fontNamesCss, fontTtf, fontFile } from './fonts.js';
 import { activityStats, ascentOf, hrPerPoint, hrZones, routeLength, routeKind, mergeRides } from './stats.js';
 import { parseActivityGpx, parseRouteGpx, activityToGpx, routeToGpx, safeFileName } from './gpx.js';
 import { lineChart, barChart } from './charts.js';
-import { cleanHealth, saveHealth, hasHealth, healthDay, healthTrend, healthWeeks, healthLast, healthFirstDay, HEALTH_SOURCES } from './health.js';
+import { cleanHealth, saveHealth, hasHealth, healthDay, healthTrend, periodStats, weeksOf, yearSpan, healthLast, healthFirstDay, HEALTH_SOURCES } from './health.js';
 import { localNodes, replaceNodes, routeNodes } from './nodes.js';
 import { POI_KINDS, PoiError, poisIn, replacePois } from './pois.js';
 import { cleanStops, insertStops, insertStopsOrdered, stopsAlong, sortAlong, itinerary, removeSpurs } from './stops.js';
@@ -65,9 +65,16 @@ app.use('*', async (c, next) => {
 // only for the settings page preview, after login.
 const fontHeaders = { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=86400' };
 app.get('/font/look.css', async (c) => {
-  const { font } = await currentLook();
-  const css = font ? await fontCss(font).catch(() => null) : null;
-  return c.body(css || '', 200, fontHeaders);
+  const { font, font2 } = await currentLook();
+  const css = await Promise.all([...new Set([font, font2])].filter(Boolean).map((f) => fontCss(f).catch(() => null)));
+  return c.body(css.filter(Boolean).join('\n'), 200, fontHeaders);
+});
+// A cut-down font file: the letters of one font's name, for the list in the settings.
+app.get('/font/kit', async (c) => {
+  const q = ['kit', 'skey', 'v'].filter((k) => c.req.query(k)).map((k) => `${k}=${c.req.query(k)}`).join('&');
+  const f = await fontFile(`l/font?${q}`).catch(() => null);
+  if (!f) return c.notFound();
+  return c.body(f.body, 200, { 'Content-Type': 'font/woff2', 'Cache-Control': 'public, max-age=31536000, immutable' });
 });
 app.get('/font/file/*', async (c) => {
   const f = await fontFile(c.req.path.slice('/font/file/'.length)).catch(() => null);
@@ -136,6 +143,7 @@ api.post('/health', async (c) => {
   const b = await c.req.json().catch(() => null);
   if (!b || (Array.isArray(b.minutes) && b.minutes.length > 50000)) return c.json({ error: 'invalid body' }, 400);
   const source = HEALTH_SOURCES.includes(b.source) ? b.source : 'pebble';
+  trendCache = null;
   return c.json({ ok: true, ...(await saveHealth(cleanHealth(b), source)) });
 });
 
@@ -817,27 +825,51 @@ web.post('/weergave', (c) => {
 const localToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Brussels' }).format(new Date());
 const dayShift = (day, n) => new Date(Date.parse(day + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 
-// Health: one day (today unless ?dag=), the last 30 days and the year, as tabs.
+// Health as statistics: a period (day, 30 days, year) and a number (steps, heart rate, sleep);
+// the page shows one chart at a time. The year of days is kept a few minutes (one heavy query).
+let trendCache = null;
+async function yearTrend(day) {
+  if (trendCache && trendCache.day === day && Date.now() - trendCache.at < 5 * 60000) return trendCache.rows;
+  const rows = await healthTrend(yearSpan(day), day);
+  trendCache = { day, rows, at: Date.now() };
+  return rows;
+}
+const MONTHS = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
 web.get('/gezondheid', async (c) => {
   const today = localToday();
   const q = c.req.query('dag');
   const day = /^\d{4}-\d{2}-\d{2}$/.test(q || '') && q <= today && !Number.isNaN(Date.parse(q)) ? q : today;
   const d = await healthDay(day);
+  const all = await yearTrend(day);
+  const trend = all.slice(-30), week = all.slice(-7), weeks = weeksOf(all);
+  const H = 340;
   const hh = (h) => `${Math.floor(h)}u`;
-  const charts = {
-    hr: lineChart({ title: 'Hartslag', unit: 'bpm', xs: d.hr.map((r) => r[0] / 3600), ys: d.hr.map((r) => r[1]), fmtX: hh, accent: true }),
-    steps: barChart({ title: 'Stappen per uur', values: d.hours.map((h) => ({ label: String(h.hour), value: h.steps, title: `${h.hour}u: ${h.steps} stappen` })) }),
-  };
-  const trend = await healthTrend(30, day);
   const lbl = (s) => s.slice(8, 10).replace(/^0/, '') + '/' + s.slice(5, 7).replace(/^0/, '');
-  const month = {
-    steps: barChart({ title: 'Stappen per dag', fmt: (v) => (v >= 1000 ? Math.round(v / 1000) + 'k' : v), values: trend.map((r) => ({ label: lbl(r.day), value: r.steps, title: `${V.dateShort(r.day)}: ${r.steps} stappen` })) }),
-    sleep: barChart({ title: 'Slaap per nacht (uur)', fmt: (v) => (v / 3600).toFixed(1).replace('.', ','), values: trend.map((r) => ({ label: lbl(r.day), value: r.sleep, title: `nacht voor ${V.dateShort(r.day)}: ${V.duration(r.sleep)}` })) }),
-    rest: lineChart({ title: 'Rusthartslag', unit: 'bpm', xs: trend.map((_, i) => i), ys: trend.map((r) => r.rest_hr), fmtX: (i) => lbl(trend[Math.round(i)]?.day || ''), accent: true }),
+  const k = (v) => (v >= 1000 ? (v / 1000).toFixed(v % 1000 && v < 10000 ? 1 : 0).replace('.', ',') + 'k' : v);
+  const hrs = (v) => (Math.round(v * 10) / 10).toString().replace('.', ',') + 'u';   // sleep goes into the charts in hours
+  const wd = (s) => new Intl.DateTimeFormat('nl-BE', { timeZone: 'UTC', weekday: 'short' }).format(new Date(s + 'T12:00:00Z'));
+  const month = (s) => MONTHS[Number(s.slice(5, 7)) - 1];
+  const every5 = (i) => ((trend.length - 1 - i) % 5 === 0 ? lbl(trend[i].day) : '');
+  // A month name under the first week of each month (not under the very first bar: it may be cut).
+  const newMonth = (i) => (i > 0 && month(weeks[i].week) !== month(weeks[i - 1].week) ? month(weeks[i].week) : '');
+  const charts = {
+    dag: {
+      stappen: barChart({ h: H, axis: true, mark: -1, title: 'Stappen per uur', fmt: k, values: d.hours.map((x) => ({ label: x.hour % 3 === 0 ? `${x.hour}u` : '', value: x.steps, title: `${x.hour}u: ${x.steps} stappen` })) }),
+      hartslag: lineChart({ h: H, title: 'Hartslag', unit: 'slagen per minuut', xs: d.hr.map((r) => r[0] / 3600), ys: d.hr.map((r) => r[1]), fmtX: hh, accent: true }),
+      slaap: barChart({ h: H, title: 'Slaap, de laatste 7 nachten', fmt: hrs, values: week.map((r) => ({ label: wd(r.day), value: r.sleep / 3600, title: `nacht voor ${V.dateShort(r.day)}: ${V.duration(r.sleep)}` })) }),
+    },
+    maand: {
+      stappen: barChart({ h: H, axis: true, title: 'Stappen per dag', fmt: k, values: trend.map((r, i) => ({ label: every5(i), value: r.steps, title: `${V.dateShort(r.day)}: ${r.steps} stappen` })) }),
+      hartslag: lineChart({ h: H, title: 'Rusthartslag per dag', unit: 'slagen per minuut', minStep: 1, xs: trend.map((_, i) => i), ys: trend.map((r) => r.rest_hr), fmtX: (i) => lbl(trend[Math.round(i)]?.day || ''), accent: true }),
+      slaap: barChart({ h: H, axis: true, title: 'Slaap per nacht', fmt: hrs, values: trend.map((r, i) => ({ label: every5(i), value: r.sleep / 3600, title: `nacht voor ${V.dateShort(r.day)}: ${V.duration(r.sleep)}` })) }),
+    },
+    jaar: {
+      stappen: barChart({ h: H, axis: true, title: 'Stappen per dag, gemiddeld per week', fmt: k, values: weeks.map((r, i) => ({ label: newMonth(i), value: r.steps, title: `week van ${V.dateShort(r.week)}: gemiddeld ${r.steps} stappen per dag` })) }),
+      hartslag: lineChart({ h: H, title: 'Rusthartslag, gemiddeld per week', unit: 'slagen per minuut', minStep: 1, xs: weeks.map((_, i) => i), ys: weeks.map((r) => r.rest_hr), fmtX: (i) => month(weeks[Math.round(i)]?.week || '2000-01-01'), accent: true }),
+      slaap: barChart({ h: H, axis: true, title: 'Slaap per nacht, gemiddeld per week', fmt: hrs, values: weeks.map((r, i) => ({ label: newMonth(i), value: r.sleep / 3600, title: `week van ${V.dateShort(r.week)}: gemiddeld ${V.duration(r.sleep)} per nacht` })) }),
+    },
   };
-  const weeks = await healthWeeks(day);
-  const year = barChart({ title: day === today ? 'Stappen per week (laatste jaar)' : `Stappen per week (jaar tot ${V.dateShort(day)})`, fmt: (v) => Math.round(v / 1000) + 'k', values: weeks.map((r) => ({ label: lbl(r.week), value: r.steps, title: `week van ${V.dateShort(r.week)}: ${r.steps} stappen` })) });
-  return c.html(V.healthPage({ day, today, prev: dayShift(day, -1), next: day < today ? dayShift(day, 1) : null, d, charts, month, year, last: await healthLast(), first: await healthFirstDay() }));
+  return c.html(V.healthPage({ day, today, prev: dayShift(day, -1), next: day < today ? dayShift(day, 1) : null, d, charts, stats: { maand: periodStats(trend), jaar: periodStats(all) }, last: await healthLast(), first: await healthFirstDay() }));
 });
 
 web.get('/instellingen', async (c) => {
@@ -849,16 +881,21 @@ web.get('/instellingen', async (c) => {
 web.post('/instellingen/look', async (c) => {
   const body = c.get('body') || {};
   const cur = await currentLook();
-  const font = body.reset ? '' : body.font === undefined ? cur.font : cleanFont(body.font);
-  if (font && !(await fontCss(font).catch(() => null))) return c.redirect('/instellingen?font=0#weergave');
-  await saveLook({ accent: body.accent || cur.accent, font });
+  const pick = (v, was) => (body.reset ? '' : v === undefined ? was : cleanFont(v));
+  const font = pick(body.font, cur.font), font2 = pick(body.font2, cur.font2);
+  for (const f of new Set([font, font2])) if (f && !(await fontCss(f).catch(() => null))) return c.redirect('/instellingen?font=0#weergave');
+  await saveLook({ accent: body.reset ? DEFAULT_LOOK.accent : body.accent || cur.accent, font, font2 });
   return c.redirect('/instellingen?ok=1#weergave');
 });
 web.get('/instellingen/font.css', async (c) => {
   const css = await fontCss(c.req.query('f')).catch(() => null);
   return c.body(css || '', 200, fontHeaders);
 });
-web.get('/instellingen/fonts.json', async (c) => c.json((await fontList()).map((f) => f.family), 200, { 'Cache-Control': 'private, max-age=86400' }));
+// The font list: [name, kind] with kind s(ans) r (serif) d(isplay) h(andwriting) m(onospace), most used first.
+const KIND = { 'sans-serif': 's', serif: 'r', display: 'd', handwriting: 'h', monospace: 'm' };
+web.get('/instellingen/fonts.json', async (c) => c.json((await fontList()).map((f) => [f.family, KIND[f.category] || 's']), 200, { 'Cache-Control': 'private, max-age=86400' }));
+// Each name in its own letter, for the part of the list in view: ?f=A|B|C (24 at most).
+web.get('/instellingen/fontnames.css', async (c) => c.body(await fontNamesCss(String(c.req.query('f') || '').split('|')), 200, fontHeaders));
 web.post('/instellingen', async (c) => {
   const maxHr = Math.round(Number(c.get('body').maxHr));
   if (maxHr >= 120 && maxHr <= 230) await setSetting('maxHr', maxHr);

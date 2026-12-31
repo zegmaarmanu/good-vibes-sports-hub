@@ -74,7 +74,8 @@ document.querySelectorAll('form[data-autosave]').forEach(function (f) {
 // last tab per kind for this visit; a link to #something inside a panel opens that panel.
 document.querySelectorAll('[data-panes]').forEach(function (box) {
   var name = box.getAttribute('data-panes');
-  var tabs = Array.prototype.slice.call(box.querySelectorAll('.panetabs [role=tab]'));
+  // Only this box's own tabs: a box inside a panel has its own.
+  var tabs = Array.prototype.slice.call(box.querySelectorAll('.panetabs [role=tab], .segtabs [role=tab]')).filter(function (t) { return t.closest('[data-panes]') === box; });
   function show(tab, focus) {
     tabs.forEach(function (t) {
       var on = t === tab;
@@ -101,6 +102,43 @@ document.querySelectorAll('[data-panes]').forEach(function (box) {
   else { try { want = document.getElementById(sessionStorage.getItem('pane:' + name)); } catch (e) { /* private mode */ } }
   if (want && tabs.indexOf(want) >= 0) show(want);
 });
+
+// Gezondheid (views.js healthPage): a period and a number, one chart at a time. The chosen number
+// stays when the period changes; both are remembered for this visit.
+(function () {
+  var box = document.querySelector('[data-hstats]');
+  if (!box) return;
+  var tabs = Array.prototype.slice.call(box.querySelectorAll('[role=tab]'));
+  var state = { p: 'dag', m: 'stappen' };
+  try { var was = JSON.parse(sessionStorage.getItem('hstats') || 'null'); if (was && was.p && was.m) state = was; } catch (e) { /* private mode */ }
+  function apply(focus) {
+    tabs.forEach(function (t) {
+      var on = t.getAttribute('data-period') === state.p;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.tabIndex = on ? 0 : -1;
+      if (on && focus) t.focus();
+    });
+    box.querySelectorAll('.hperiod').forEach(function (s) { s.hidden = s.getAttribute('data-period') !== state.p; });
+    box.querySelectorAll('.tile').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-metric') === state.m ? 'true' : 'false'); });
+    box.querySelectorAll('.hpanel').forEach(function (d) { d.hidden = d.getAttribute('data-metric') !== state.m; });
+    try { sessionStorage.setItem('hstats', JSON.stringify(state)); } catch (e) { /* private mode */ }
+  }
+  tabs.forEach(function (t, i) {
+    t.addEventListener('click', function () { state.p = t.getAttribute('data-period'); apply(); });
+    t.addEventListener('keydown', function (e) {
+      var to = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : null;
+      if (to === null) return;
+      e.preventDefault();
+      state.p = tabs[(to + tabs.length) % tabs.length].getAttribute('data-period');
+      apply(true);
+    });
+  });
+  box.addEventListener('click', function (e) {
+    var b = e.target.closest('.tile');
+    if (b) { state.m = b.getAttribute('data-metric'); apply(); }
+  });
+  apply();
+})();
 
 // GPX import in one step (views.js gpxDrop): choosing or dropping files sends them at once.
 // For rides, each file's <type> says the sport (as gpxSport() on the server); only when a file
@@ -151,35 +189,4 @@ document.querySelectorAll('[data-panes]').forEach(function (box) {
   });
 })();
 
-// Settings, accent: a tap on a colour saves it at once.
 document.documentElement.classList.add('js');
-document.querySelectorAll('form[data-auto]').forEach(function (f) {
-  f.addEventListener('change', function () { f.submit(); });
-});
-
-// Settings, font: the Google Fonts list (fetched when the field is used) and a live preview.
-(function () {
-  var input = document.querySelector('input.fontpick');
-  if (!input) return;
-  var preview = document.querySelector('.fontpreview'), list = document.getElementById('fontlist');
-  var loaded = false, link = null, timer = null;
-  function fill() {
-    if (loaded) return;
-    loaded = true;
-    fetch('/instellingen/fonts.json', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (names) {
-      var frag = document.createDocumentFragment();
-      names.forEach(function (n) { var o = document.createElement('option'); o.value = n; frag.appendChild(o); });
-      list.appendChild(frag);
-    }).catch(function () { loaded = false; });
-  }
-  function show() {
-    var f = input.value.replace(/[^A-Za-z0-9 ]/g, '').trim();
-    if (!f) { preview.style.fontFamily = ''; return; }
-    if (!link) { link = document.createElement('link'); link.rel = 'stylesheet'; document.head.appendChild(link); }
-    link.href = '/instellingen/font.css?f=' + encodeURIComponent(f);
-    preview.style.fontFamily = '"' + f + '", system-ui, sans-serif';
-  }
-  input.addEventListener('focus', fill);
-  input.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(show, 400); });
-  show();
-})();

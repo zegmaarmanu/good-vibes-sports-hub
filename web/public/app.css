@@ -106,6 +106,8 @@ figure.chart svg { width: 100%; height: auto; display: block; overflow: visible;
 .chart .ctitle { fill: var(--ink); font-size: 15px; font-weight: 700; }
 .chart .line { fill: none; stroke: var(--ink); stroke-width: 2.2; stroke-linejoin: round; }
 .chart .line.accent { stroke: var(--accent-ink); }
+.chart .dot { fill: var(--ink); }
+.chart .dot.accent { fill: var(--accent-ink); }
 .chart .area { fill: var(--soft); }
 .chart .bar { fill: var(--ink); }
 .chart .bar.accent { fill: var(--accent); stroke: var(--ink); stroke-width: 1.5; }
@@ -719,6 +721,8 @@ a.button.small { min-height: 44px; font-size: 15px; padding: 0 12px; }
 nav.top .navcta { order: 7; min-height: 44px; padding: 0 14px; margin: 0 var(--nb-s) var(--nb-s) 10px; font-size: 15px; gap: 6px; white-space: nowrap;
   box-shadow: 3px 3px 0 var(--ink); border-bottom-width: 2px; }
 nav.top .navcta svg { width: 18px; height: 18px; display: block; }
+/* Goes in on hover like every button: this rule's own shadow would otherwise win from the hover rule. */
+@media (hover: hover) { nav.top .navcta:hover { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); } }
 nav.top .navcta:active { transform: translate(3px, 3px); box-shadow: none; }
 @media (max-width: 719px) {
   nav.top .navcta { margin-left: auto; }
@@ -782,7 +786,7 @@ form.gpxdrop { margin: 12px var(--nb-s) 12px 0; }
 .lookform { margin: 16px 0 0; }
 .lookform fieldset { border: 0; padding: 0; margin: 0; }
 .lookform legend, .lookform .legend { display: block; font-weight: 700; margin-bottom: 6px; }
-.swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-right: var(--nb-s); }
 .swatch { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 48px; padding: 6px 2px 4px; border: 2px solid var(--line); border-radius: var(--nb-r); cursor: pointer; font-size: 13px; font-weight: 600; }
 .swatch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .swatch i { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--ink); flex: none; }
@@ -792,10 +796,69 @@ form.gpxdrop { margin: 12px var(--nb-s) 12px 0; }
 .swatches.grid { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
 .swatches.grid .swatch { padding: 6px 2px; min-height: 44px; justify-content: center; }
 .lookform details summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 700; }
-.lookform button.autohide { margin-top: 8px; }
-.js .lookform button.autohide { display: none; }
-.fontrow { display: flex; gap: 8px; }
-.fontrow input { flex: 1; min-width: 0; margin: 0; }
-.fontrow button { flex: none; }
-.fontpreview { font-size: 18px; margin: 8px 0 4px; padding: 8px 12px; border: 2px solid var(--line); border-radius: var(--nb-r); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fontpreview b { font-size: 24px; }
+/* The preview follows every choice (look.js); it stays in view while the font list is open. */
+.lookpreview { position: sticky; top: 0; z-index: 5; display: grid; gap: 4px; margin: 0 var(--nb-s) 12px 0; padding: 10px 12px 12px; background: var(--paper); border: 2px solid var(--ink); border-radius: var(--nb-r); box-shadow: var(--nb-s) var(--nb-s) 0 var(--ink); font-family: var(--pv-body); }
+.pv-tag { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.pv-h { font-family: var(--pv-head) !important; font-size: 22px; line-height: 1.15; font-weight: 800; padding-bottom: 4px; border-bottom: 4px solid var(--pv-accent); justify-self: start; }
+.pv-row { display: flex; align-items: center; gap: 6px 14px; font-size: 13px; color: var(--muted); }
+.pv-n { font-family: var(--pv-head) !important; display: block; white-space: nowrap; font-size: 20px; line-height: 1.1; font-weight: 800; color: var(--ink); }
+.pv-btn { font-family: var(--pv-head) !important; margin-left: auto; padding: 8px 10px; white-space: nowrap; background: var(--pv-accent); color: #000; font-weight: 700; font-size: 15px; border: 2px solid var(--ink); border-radius: var(--nb-r); box-shadow: 3px 3px 0 var(--ink); margin-right: 3px; }
+.pv-t { margin: 2px 0 0; font-size: 15px; }
+.lookdirty { font-weight: 700; border-left: 4px solid var(--alarm); padding-left: 10px; }
+.lookdirty[hidden] { display: none; }
+/* Kleur | Lettertype: one of the two at a time, so the preview and Opslaan stay on the screen. */
+.segtabs { display: flex; gap: 6px; margin: 0 var(--nb-s) 10px 0; }
+.segtabs [role=tab] { flex: 1; min-height: 44px; margin: 0; padding: 0 8px; font-size: 15px; box-shadow: 3px 3px 0 var(--ink); }
+.segtabs [role=tab][aria-selected=true] { background: var(--on); color: var(--on-ink); box-shadow: none; transform: translate(3px, 3px); }
+.lookseg legend { margin-bottom: 8px; font-weight: 400; }
+.lookseg .fontpick:first-child { margin-top: 0; }
+.fontnote { margin: 10px 0 0; }
+.choices.themes3 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.7fr); gap: 6px; margin: 0 var(--nb-s) 12px 0; }
+.choices.themes3 button { width: 100%; min-height: 44px; margin: 0; padding: 0 6px; font-size: 15px; white-space: nowrap; box-shadow: 3px 3px 0 var(--ink); }
+.choices.themes3 button[aria-pressed="true"] { box-shadow: none; transform: translate(3px, 3px); }
+.fontpick { margin-top: 12px; }
+.fontpick label { display: block; margin-bottom: 4px; }
+.fontpick input { width: 100%; box-sizing: border-box; margin: 0; }
+.fontpick .fontbtn { width: calc(100% - var(--nb-s)); justify-content: space-between; gap: 10px; margin: 0; padding: 0 14px; font-size: 20px; font-weight: 400; text-align: left; }
+.fontpick .fontbtn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fontpick .fontbtn i { flex: none; font-style: normal; font-size: 14px; transition: transform .12s ease-out; }
+.fontpick .fontbtn[aria-expanded="true"] i { transform: rotate(180deg); }
+.fontpanel { margin: 8px var(--nb-s) 0 0; border: 2px solid var(--ink); border-radius: var(--nb-r); overflow: hidden; }
+.fontpanel .fonttools { display: grid; gap: 8px; padding: 8px; border-bottom: 2px solid var(--ink); }
+.fontpanel .fonttools input { min-height: 44px; padding: 8px 12px; }
+.fontkinds { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 0 3px 3px 0; }
+.fontkinds button { flex: none; min-height: 36px; padding: 0 10px; font-size: 13px; margin: 0; box-shadow: 2px 2px 0 var(--ink); }
+.fontkinds button[aria-pressed="true"], .fontkinds button[aria-pressed="true"]:hover { transform: translate(2px, 2px); }
+.fontlist { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; overscroll-behavior: contain; }
+.fontlist li + li { border-top: 1px solid var(--line); }
+.fontlist button { width: 100%; min-height: 44px; margin: 0; padding: 4px 14px; justify-content: space-between; gap: 10px; border: 0; border-radius: 0; box-shadow: none; transform: none; font-size: 20px; font-weight: 400; text-align: left; }
+.fontlist button:hover, .fontlist button:active { transform: none; box-shadow: none; background: var(--soft); }
+.fontlist button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fontlist button[aria-selected="true"] { background: var(--on); color: var(--on-ink); }
+.fontlist .none { padding: 12px 14px; }
+.lookactions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 6px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+@media (prefers-reduced-motion: reduce) { .fontpick .fontbtn i { transition: none; } }
+
+/* === Gezondheid as statistics (2026-12-31): period tabs, three tiles that are the buttons for
+   the chart under them. One chart at a time, so the page fits one screen. === */
+.hstats { max-width: 880px; }
+.hstats .panetabs { margin-top: 6px; }
+.hcaption { margin: 0 0 8px; min-height: 44px; display: flex; align-items: center; justify-content: center; font-size: 18px; text-align: center; }
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 var(--nb-s) 4px 0; }
+button.tile { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-height: 72px; padding: 8px 10px; margin: 0; text-align: left; box-shadow: 3px 3px 0 var(--ink); }
+button.tile b { font-size: 24px; line-height: 1.1; font-weight: 800; white-space: nowrap; }
+button.tile span { font-size: 13px; font-weight: 600; line-height: 1.2; color: var(--muted); }
+button.tile[aria-pressed="true"], button.tile[aria-pressed="true"]:hover { transform: translate(3px, 3px); }
+button.tile[aria-pressed="true"] span { color: inherit; opacity: .85; }
+.hpanel figure.chart { margin: 14px 0 6px; }
+.hpanel .ctitle { font-size: 16px; }
+.hsub { margin: 0; font-weight: 600; }
+.hnone { margin: 28px 0; }
+.hfoot { margin-top: 14px; }
+@media (max-width: 600px) {
+  button.tile b { font-size: 21px; }
+  button.tile span { font-size: 12px; }
+  .hpanel .chart .axis { font-size: 24px; }
+  .hpanel .ctitle { font-size: 28px; }
+}

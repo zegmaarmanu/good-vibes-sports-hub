@@ -1,10 +1,12 @@
-// The look of the whole setup (site, phone app and watch): one accent colour and one font,
-// stored in settings under 'look'. The watch shows only its own 64 colours (each channel 00, 55,
+// The look of the whole setup (site, phone app and watch): one accent colour and two fonts,
+// stored in settings under 'look'. font = the main one (titles, big numbers, buttons; also the
+// phone's own screens and the closest one on the watch), font2 = the second one (plain text).
+// A look saved before font2 existed has one font for everything. The watch shows only its own 64 colours (each channel 00, 55,
 // AA or FF), so the accent is always one of those: then site, phone and watch show the same
 // colour. Black text sits on the accent (buttons, the junction signs), and in the dark theme the
 // accent is a line on black, so it needs enough contrast against black.
 
-export const DEFAULT_LOOK = { accent: '#AAFF00', font: '' };   // font '' = the device's own
+export const DEFAULT_LOOK = { accent: '#AAFF00', font: '', font2: '' };   // font '' = the device's own
 
 const LEVELS = ['00', '55', 'AA', 'FF'];
 /** All 64 watch colours, as #RRGGBB. */
@@ -33,7 +35,8 @@ export const cleanFont = (s) => String(s || '').replace(/[^A-Za-z0-9 ]/g, '').re
 
 export function normalizeLook(v) {
   const accent = String(v?.accent || '').toUpperCase();
-  return { accent: usableAccent(accent) ? accent : DEFAULT_LOOK.accent, font: cleanFont(v?.font) };
+  const font = cleanFont(v?.font);
+  return { accent: usableAccent(accent) ? accent : DEFAULT_LOOK.accent, font, font2: v?.font2 === undefined ? font : cleanFont(v.font2) };
 }
 
 // The watch cannot load fonts: its numbers come in a few built-in families. Each Google Fonts

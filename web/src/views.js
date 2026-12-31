@@ -146,14 +146,18 @@ ${lookStyle(rc.look)}
 </head><body class="${[rc.app ? 'inapp' : '', wide ? 'wide' : ''].filter(Boolean).join(' ')}">${nav}<main>${body}</main></body></html>`}`;
 }
 
-/** The chosen accent and font on top of app.css (same specificity as the theme rules, later). */
+const SYSFONT = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+// What the main font is for: titles, big numbers, buttons and tabs. The second one is the body.
+const HEAD_SEL = 'h1,h2,h3,button,.button,.stat b,a.cta b,nav.top a,nav.tabs a,.chart .ctitle,.pv-h,.pv-n,.pv-btn';
+/** The chosen accent and fonts on top of app.css (same specificity as the theme rules, later). */
 function lookStyle(look) {
   const a = look && usableAccent(look.accent) ? look.accent : DEFAULT_LOOK.accent;
-  const font = look && look.font ? look.font : '';
-  if (a === DEFAULT_LOOK.accent && !font) return '';
-  let css = `:root[data-theme]{--accent:${a}}:root[data-theme="dark"]{--accent-ink:${a}}@media (prefers-color-scheme: dark){:root[data-theme="auto"]{--accent-ink:${a}}}`;
-  if (font) css += `body{font-family:"${font}",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}`;
-  return html`${font ? raw('<link rel="stylesheet" href="/font/look.css">') : ''}<style>${raw(css)}</style>`;
+  const font = (look && look.font) || '', font2 = (look && look.font2) || '';
+  let css = a === DEFAULT_LOOK.accent ? '' : `:root[data-theme]{--accent:${a}}:root[data-theme="dark"]{--accent-ink:${a}}@media (prefers-color-scheme: dark){:root[data-theme="auto"]{--accent-ink:${a}}}`;
+  if (font2) css += `body{font-family:"${font2}",${SYSFONT}}`;
+  if (font !== font2) css += `${HEAD_SEL}{font-family:${font ? `"${font}",` : ''}${SYSFONT}}`;
+  if (!css) return '';
+  return html`${font || font2 ? raw('<link rel="stylesheet" href="/font/look.css">') : ''}<style>${raw(css)}</style>`;
 }
 
 const stat = (value, label) => html`<div class="stat"><b>${value}</b><span>${label}</span></div>`;
@@ -199,25 +203,53 @@ const todayLine = (t) => t ? html`<a class="todayline" href="/gezondheid"><b>Van
   ${t.sleep ? html`<span><b>${hm(t.sleep)}</b> slaap</span>` : ''}
   ${t.restHr ? html`<span><b>${t.restHr}</b> rust-hartslag</span>` : ''}<i aria-hidden="true">›</i></a>` : '';
 
-export function healthPage({ day, today, prev, next, d, charts, month, year, last, first }) {
+// Health as statistics. Two choices, each one tap: the period (day, 30 days, year) and the number
+// (steps, heart rate, sleep). The three tiles show the number for that period and are the buttons
+// for the chart under them, so one chart shows at a time and it is always clear which one.
+export function healthPage({ day, today, prev, next, d, charts, stats, last, first }) {
   const isToday = day === today;
   const thisYear = day.slice(0, 4) === today.slice(0, 4);
-  const title = isToday ? 'Vandaag' : new Intl.DateTimeFormat('nl-BE', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', ...(thisYear ? {} : { year: 'numeric' }) }).format(new Date(day + 'T12:00:00Z'));
-  const dayBody = html`
-    <div class="daynav"><a class="button small" href="/gezondheid?dag=${prev}" aria-label="Vorige dag">‹</a><form class="dayjump" action="/gezondheid" data-autosave><label><h2>${title}</h2><input type="date" name="dag" value="${day}" max="${today}" ${first ? html`min="${first}"` : ''} aria-label="Kies een dag"></label></form>${next ? html`<a class="button small" href="${next === today ? '/gezondheid' : `/gezondheid?dag=${next}`}" aria-label="Volgende dag">›</a>` : html`<span></span>`}</div>
-    <div class="stats grid3">${stat(nf0.format(d.steps || 0), 'stappen')}${stat(d.sleep ? hm(d.sleep) : '–', d.sleepFrom ? `slaap ${clock(d.sleepFrom)}–${clock(d.sleepTo)}` : 'slaap')}${stat(d.restHr || '–', 'rust-hartslag')}
-      ${stat(d.distance != null ? km(d.distance) : '–', 'gestapt')}${stat(d.active != null ? duration(d.active) : '–', 'actief')}${stat(d.deep ? hm(d.deep) : '–', 'diepe slaap')}</div>
-    ${panes('dag', [{ key: 'hartslag', label: 'Hartslag', body: charts.hr || '<p class="muted small">Geen hartslag gemeten.</p>' }, { key: 'stappen', label: 'Stappen', body: charts.steps }])}`;
+  const dayName = (s, opts) => new Intl.DateTimeFormat('nl-BE', { timeZone: 'UTC', ...opts }).format(new Date(s + 'T12:00:00Z'));
+  const title = isToday ? 'Vandaag' : dayName(day, { weekday: 'long', day: 'numeric', month: 'long', ...(thisYear ? {} : { year: 'numeric' }) });
+  const on = (s) => dayName(s, { day: 'numeric', month: 'short' });
+  const none = (what) => `<p class="muted small hnone">${what}</p>`;
+  const sub = (parts) => parts.filter(Boolean).join(' · ');
+  const span = (st, unit) => (st.days || st.nights ? `${st.days || st.nights} ${unit}` : '');
+  const periodTiles = (st, per) => [
+    { key: 'stappen', value: st.steps.avg != null ? nf0.format(st.steps.avg) : '–', label: 'stappen / dag',
+      sub: st.steps.days ? sub([`Samen ${nf0.format(st.steps.total)} stappen`, `beste dag ${nf0.format(st.steps.best.steps)} (${on(st.steps.best.day)})`, span(st.steps, 'dagen gemeten')]) : '', empty: `Geen stappen gemeten in ${per}.` },
+    { key: 'hartslag', value: st.rest.avg ?? '–', label: 'rusthartslag',
+      sub: st.rest.avg != null ? sub([`Laagste ${st.rest.low.rest_hr} (${on(st.rest.low.day)})`, `hoogste ${st.rest.high.rest_hr} (${on(st.rest.high.day)})`]) : '', empty: `Geen hartslag gemeten in ${per}.` },
+    { key: 'slaap', value: st.sleep.avg != null ? hm(st.sleep.avg) : '–', label: 'slaap / nacht',
+      sub: st.sleep.nights ? sub([`Kortste ${hm(st.sleep.short.sleep)} (${on(st.sleep.short.day)})`, `langste ${hm(st.sleep.long.sleep)} (${on(st.sleep.long.day)})`, span(st.sleep, 'nachten gemeten')]) : '', empty: `Geen slaap gemeten in ${per}.` },
+  ];
+  const until = isToday ? '' : ` tot ${on(day)}`;
+  const periods = [
+    { key: 'dag', label: isToday ? 'Vandaag' : 'Dag', tiles: [
+      { key: 'stappen', value: nf0.format(d.steps || 0), label: 'stappen',
+        sub: sub([d.distance != null && `${km(d.distance)} gestapt`, d.active != null && `${duration(d.active)} actief`]), empty: 'Geen stappen per uur voor deze dag.' },
+      { key: 'hartslag', value: d.restHr || '–', label: 'rusthartslag',
+        sub: sub([d.avgHr && `Gemiddeld ${d.avgHr}`, d.maxHr && `hoogste ${d.maxHr}`]), empty: 'Geen hartslag gemeten op deze dag.' },
+      { key: 'slaap', value: d.sleep ? hm(d.sleep) : '–', label: 'slaap',
+        sub: sub([d.sleepFrom && `Van ${clock(d.sleepFrom)} tot ${clock(d.sleepTo)}`, d.deep ? `diepe slaap ${hm(d.deep)}` : '']), empty: 'Geen slaap gemeten.' },
+    ] },
+    { key: 'maand', label: '30 dagen', caption: `Gemiddeld over 30 dagen${until}`, tiles: periodTiles(stats.maand, 'deze 30 dagen') },
+    { key: 'jaar', label: 'Jaar', caption: `Gemiddeld over een jaar${until}`, tiles: periodTiles(stats.jaar, 'dit jaar') },
+  ];
+  const daynav = html`<div class="daynav"><a class="button small" href="/gezondheid?dag=${prev}" aria-label="Vorige dag">‹</a><form class="dayjump" action="/gezondheid" data-autosave><label><h2>${title}</h2><input type="date" name="dag" value="${day}" max="${today}" ${first ? html`min="${first}"` : ''} aria-label="Kies een dag"></label></form>${next ? html`<a class="button small" href="${next === today ? '/gezondheid' : `/gezondheid?dag=${next}`}" aria-label="Volgende dag">›</a>` : html`<span></span>`}</div>`;
   return layout({
     title: 'Gezondheid', active: 'gezondheid', wide: true, body: html`
     <h1 class="sr-mobile">Gezondheid</h1>
     ${last || first ? '' : html`<p class="empty">Nog geen gegevens van je watch. Open de Sports HUB-app op je watch met je telefoon in de buurt: de telefoon haalt dan alles op wat de watch nog bewaart (stappen, hartslag en slaap) en zet het hier.</p>`}
-    <div class="health">${panes('gezondheid', [
-      { key: 'dag', label: isToday ? 'Vandaag' : 'Dag', body: dayBody },
-      { key: 'maand', label: '30 dagen', body: [month.steps, month.sleep, month.rest].join('') },
-      { key: 'jaar', label: 'Jaar', body: year },
-    ])}</div>
-    ${last || first ? html`<p class="muted small">${last ? html`Laatst opgehaald van de watch: ${dateLong(last)}.` : ''}${first ? html` Gegevens vanaf ${new Intl.DateTimeFormat('nl-BE', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(first + 'T12:00:00Z'))}; tik op de datum om naar een dag te springen.` : ''}</p>` : ''}` });
+    <div class="hstats" data-hstats>
+      <div class="panetabs" role="tablist" aria-label="Periode">${periods.map((p, i) => html`<button type="button" role="tab" id="hp-${p.key}" data-period="${p.key}" aria-controls="hs-${p.key}" aria-selected="${i ? 'false' : 'true'}"${i ? raw(' tabindex="-1"') : ''}>${p.label}</button>`)}</div>
+      ${periods.map((p, i) => html`<section class="hperiod" id="hs-${p.key}" role="tabpanel" aria-labelledby="hp-${p.key}" data-period="${p.key}"${i ? raw(' hidden') : ''}>
+        ${p.key === 'dag' ? daynav : html`<h2 class="hcaption">${p.caption}</h2>`}
+        <div class="tiles" role="group" aria-label="Wat wil je zien?">${p.tiles.map((t, j) => html`<button type="button" class="tile" data-metric="${t.key}" aria-pressed="${j ? 'false' : 'true'}"><b>${t.value}</b><span>${t.label}</span></button>`)}</div>
+        ${p.tiles.map((t, j) => html`<div class="hpanel" data-metric="${t.key}"${j ? raw(' hidden') : ''}>${raw(charts[p.key][t.key] || none(t.empty))}${t.sub ? html`<p class="hsub">${t.sub}</p>` : ''}</div>`)}
+      </section>`)}
+    </div>
+    ${last || first ? html`<p class="muted small hfoot">${last ? html`Laatst opgehaald van de watch: ${dateLong(last)}.` : ''}${first ? html` Gegevens vanaf ${dayName(first, { day: 'numeric', month: 'long', year: 'numeric' })}.` : ''}</p>` : ''}` });
 }
 
 export function dashboardPage({ periods, weeks, recent, today }) {
@@ -684,34 +716,44 @@ export function pairPage({ link, token, csrf }) {
 export function settingsPage({ maxHr, home, phoneLog, tokens, csrf, saved, homeMissed, look: chosen = DEFAULT_LOOK, fontMissed, watchFontIdx = 0 }) {
   const rc = requestCtx.getStore() || {};
   const current = rc.theme || 'dark';
-  const themes = rc.app ? '' : html`<div class="choices">${Object.entries(THEMES).map(([k, label]) => html`<form method="post" action="/weergave">
+  const themes = rc.app ? '' : html`<div class="choices themes3">${Object.entries(THEMES).map(([k, label]) => html`<form method="post" action="/weergave">
       <input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="theme" value="${k}">
       <input type="hidden" name="next" value="/instellingen">
       <button aria-pressed="${k === current ? 'true' : 'false'}">${label}</button></form>`)}</div>`;
   // Accent: the tested colours, and any watch colour with enough contrast (the rest greyed out).
   const swatch = (hex, label) => html`<label class="swatch" title="${label}"><input type="radio" name="accent" value="${hex}"${hex === chosen.accent ? raw(' checked') : ''}${usableAccent(hex) ? '' : raw(' disabled')}><i style="background:${hex}"></i>${label.startsWith('#') ? '' : html`<span>${label}</span>`}</label>`;
   const presetHex = PRESETS.map(([h]) => h);
-  const accentForm = html`<form method="post" action="/instellingen/look" class="lookform" data-auto>
+  // One form: a preview that follows every choice, the accent, the two fonts, and one Opslaan.
+  // look.js turns each font field into a list where every font shows in its own letter.
+  const stack = (f) => (f ? `"${f}",${SYSFONT}` : SYSFONT);
+  const fontField = (name, label, what, value) => html`<div class="fontpick" data-fontpick="${name}">
+        <label for="fp-${name}"><b>${label}</b> <span class="muted small">${what}</span></label>
+        <input id="fp-${name}" name="${name}" value="${value}" maxlength="60" placeholder="Van het toestel" autocomplete="off"></div>`;
+  const look = html`${themes}<form method="post" action="/instellingen/look" class="lookform" id="lookform">
       <input type="hidden" name="csrf" value="${csrf}">
-      <fieldset><legend>Accentkleur <span class="muted small">(knoppen, de route, de knooppunten; ook op de watch en in de app)</span></legend>
-        <div class="swatches">${PRESETS.map(([h, n]) => swatch(h, n))}</div>
-        <details${presetHex.includes(chosen.accent) ? '' : raw(' open')}><summary>Eigen kleur…</summary>
-          <p class="muted small">De watch kent 64 kleuren. Grijze vakjes hebben te weinig contrast met zwarte tekst en lijnen op zwart.</p>
-          <div class="swatches grid">${WATCH_COLOURS.filter((h) => !presetHex.includes(h)).map((h) => swatch(h, h))}</div>
-        </details></fieldset>
-      <button class="primary autohide">Kleur opslaan</button>
-    </form>`;
-  const fontForm = html`<form method="post" action="/instellingen/look" class="lookform" id="lettertype">
-      <input type="hidden" name="csrf" value="${csrf}">
-      <label for="fontpick" class="legend">Lettertype <span class="muted small">(elk Google Font; leeg = dat van het toestel)</span></label>
-      <div class="fontrow"><input id="fontpick" name="font" value="${chosen.font}" list="fontlist" maxlength="60" placeholder="bv. Barlow, Oswald" autocomplete="off" class="fontpick">
-        <button class="primary">Opslaan</button></div>
-      <datalist id="fontlist"></datalist>
+      <div class="lookpreview" id="lookpreview" style="--pv-accent:${chosen.accent};--pv-head:${stack(chosen.font)};--pv-body:${stack(chosen.font2)}" aria-hidden="true">
+        <span class="pv-tag">Voorbeeld</span>
+        <b class="pv-h">Rondje langs de Nete</b>
+        <div class="pv-row"><span><b class="pv-n">42,7 km</b> afstand</span><span><b class="pv-n">1:38:05</b> tijd</span><span class="pv-btn">Route plannen</span></div>
+        <p class="pv-t">Vlak en rustig, met een koffiestop halfweg.</p>
+      </div>
+            <div class="lookseg" data-panes="look">
+        <div class="segtabs" role="tablist" aria-label="Wat wil je aanpassen?"><button type="button" role="tab" id="tab-look-kleur" aria-controls="look-kleur" aria-selected="true">Kleur</button><button type="button" role="tab" id="tab-look-letters" aria-controls="look-letters" aria-selected="false" tabindex="-1">Lettertype</button></div>
+        <fieldset id="look-kleur" role="tabpanel" aria-labelledby="tab-look-kleur"><legend class="sr-only">Accentkleur</legend>
+          <div class="swatches">${PRESETS.map(([h, n]) => swatch(h, n))}</div>
+          <details${presetHex.includes(chosen.accent) ? '' : raw(' open')}><summary>Eigen kleur…</summary>
+            <p class="muted small">De watch kent 64 kleuren. Grijze vakjes hebben te weinig contrast met zwarte tekst en lijnen op zwart.</p>
+            <div class="swatches grid">${WATCH_COLOURS.filter((h) => !presetHex.includes(h)).map((h) => swatch(h, h))}</div>
+          </details></fieldset>
+        <div id="look-letters" role="tabpanel" aria-labelledby="tab-look-letters" hidden>
+          ${fontField('font', 'Hoofdfont', 'titels, cijfers en knoppen', chosen.font)}
+          ${fontField('font2', 'Tweede font', 'gewone tekst', chosen.font2)}
+          <p class="muted small fontnote">De schermen van de app zelf gebruiken het hoofdfont. Op de watch staan de cijfers in ${WATCH_FONTS[watchFontIdx] || 'Roboto'}${chosen.font && WATCH_FONTS[watchFontIdx] !== chosen.font ? ' (het dichtstbijzijnde ingebouwde)' : ''}.</p>
+        </div>
+      </div>
       ${fontMissed ? html`<p class="error">Dat lettertype vond ik niet bij Google Fonts. Kies er een uit de lijst.</p>` : ''}
-      <p class="fontpreview" aria-hidden="true"><b>42,7 km</b> · 1:38:05 · Rondje langs de Nete</p>
-      <p class="muted small">Op de watch: de cijfers in ${WATCH_FONTS[watchFontIdx] || 'Roboto'}${chosen.font && WATCH_FONTS[watchFontIdx] !== chosen.font ? ' (het dichtstbijzijnde ingebouwde)' : ''}.${chosen.font ? html` <button name="reset" value="1" class="linkbtn small">Terug naar standaard</button>` : ''}</p>
-    </form>`;
-  const look = html`${themes}${accentForm}${fontForm}`;
+      <div class="lookactions"><button class="primary">Opslaan</button><span class="lookdirty" id="lookdirty" role="status" hidden>Nog niet opgeslagen</span>${chosen.font || chosen.font2 || chosen.accent !== DEFAULT_LOOK.accent ? html`<button name="reset" value="1" class="linkbtn small">Terug naar standaard</button>` : ''}</div>
+    </form><script src="/static/look.js" defer></script>`;
   const homeForm = html`<form method="post" action="/instellingen/thuis" class="stack" id="thuis">
       <input type="hidden" name="csrf" value="${csrf}">
       <label>Thuisadres <span class="muted small">(in de planner start of eindig je er met een tik)</span>
@@ -737,7 +779,7 @@ export function settingsPage({ maxHr, home, phoneLog, tokens, csrf, saved, homeM
   // Phone: one tab at a time; wide screens: all four side by side.
   return layout({
     title: 'Instellingen', active: 'instellingen', wide: true, body: html`
-    <h1>Instellingen</h1>
+    <h1 class="sr-mobile">Instellingen</h1>
     ${saved ? html`<p class="ok">Opgeslagen.</p>` : ''}
     ${tokens.some((t) => !/import/i.test(t.name)) ? '' : html`<div class="box"><p><b>Koppel eerst je telefoon.</b> Dan komen je activiteiten vanzelf online en staan je routes klaar voor de watch.</p>
       <a class="button primary" href="/koppel">Telefoon koppelen</a></div>`}

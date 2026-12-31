@@ -190,3 +190,35 @@ export async function healthLast() {
   const [r] = await sql`SELECT max(t) AS t FROM health_minutes WHERE source = 'pebble'`;
   return r.t;
 }
+
+// --- Summaries for the health page (plain functions over healthTrend() rows) ---
+
+const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+const pick = (rows, key, cmp) => rows.reduce((best, r) => (best === null || cmp(r[key], best[key]) ? r : best), null);
+
+/** Averages and extremes over days that have a value (a day without the watch does not count). */
+export function periodStats(rows) {
+  const st = rows.filter((r) => r.steps > 0), sl = rows.filter((r) => r.sleep > 0), hr = rows.filter((r) => r.rest_hr != null);
+  const r0 = (v) => (v == null ? null : Math.round(v));
+  return {
+    steps: { avg: r0(avg(st.map((r) => r.steps))), total: st.reduce((a, r) => a + r.steps, 0), days: st.length, best: pick(st, 'steps', (a, b) => a > b) },
+    sleep: { avg: r0(avg(sl.map((r) => r.sleep))), nights: sl.length, short: pick(sl, 'sleep', (a, b) => a < b), long: pick(sl, 'sleep', (a, b) => a > b) },
+    rest: { avg: r0(avg(hr.map((r) => r.rest_hr))), low: pick(hr, 'rest_hr', (a, b) => a < b), high: pick(hr, 'rest_hr', (a, b) => a > b) },
+  };
+}
+
+/** The rows in blocks of seven days from the first: per week the average per day with a value. */
+export function weeksOf(rows) {
+  const out = [];
+  for (let i = 0; i < rows.length; i += 7) {
+    const s = periodStats(rows.slice(i, i + 7));
+    out.push({ week: rows[i].day, steps: s.steps.avg || 0, sleep: s.sleep.avg || 0, rest_hr: s.rest.avg });
+  }
+  return out;
+}
+
+/** How many days back from `day` (YYYY-MM-DD) to get 52 weeks that start on a Monday, `day` included. */
+export function yearSpan(day) {
+  const dow = (new Date(day + 'T12:00:00Z').getUTCDay() + 6) % 7;   // Monday = 0
+  return 51 * 7 + dow + 1;
+}

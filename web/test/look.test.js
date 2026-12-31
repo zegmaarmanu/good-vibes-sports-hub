@@ -12,7 +12,9 @@ test('dark or non-watch colours are refused', () => {
   assert.equal(usableAccent('#0000AA'), false);    // dark blue: too little contrast
   assert.equal(usableAccent('#123456'), false);    // not a watch colour
   assert.equal(usableAccent('#FF0000'), true);     // plain red just makes it
-  assert.deepEqual(normalizeLook({ accent: '#000055', font: 'x' }), { accent: DEFAULT_LOOK.accent, font: 'x' });
+  assert.deepEqual(normalizeLook({ accent: '#000055', font: 'x' }), { accent: DEFAULT_LOOK.accent, font: 'x', font2: 'x' });   // saved before font2: one font for all
+  assert.deepEqual(normalizeLook({ accent: '#FF5555', font: 'Oswald', font2: '' }), { accent: '#FF5555', font: 'Oswald', font2: '' });
+  assert.equal(normalizeLook({ font: 'Oswald', font2: 'Inter<x>' }).font2, 'Interx');
   assert.equal(normalizeLook({ accent: '#ff5555' }).accent, '#FF5555');
 });
 
