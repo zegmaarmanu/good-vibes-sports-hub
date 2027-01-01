@@ -701,17 +701,23 @@ a.button.small { min-height: 44px; font-size: 15px; padding: 0 12px; }
 .dash-recent .morewrap { margin: 0; }
 .dash-weeks figure.chart { margin: 8px 0 0; }
 .dash .dashnone { margin: 0 0 4px; }
-/* Choosing a period brings its numbers, activities and chart in with a short movement. */
+/* Everything that shows numbers comes in with a short movement, on every page: when the page
+   opens and when a tab or period brings other content. Numbers and rows rise one after the
+   other, bars grow from the bottom, lines are drawn from left to right. */
 @media (prefers-reduced-motion: no-preference) {
   @keyframes dash-rise { from { opacity: 0; transform: translateY(8px); } }
   @keyframes dash-grow { from { transform: scaleY(0); } }
-  .dash .pane:not([hidden]) .stat, .dash [data-dashperiod]:not([hidden]) li { animation: dash-rise .28s ease-out backwards; }
-  .dash .pane:not([hidden]) .stat:nth-child(2), .dash [data-dashperiod]:not([hidden]) li:nth-child(2) { animation-delay: .04s; }
-  .dash .pane:not([hidden]) .stat:nth-child(3), .dash [data-dashperiod]:not([hidden]) li:nth-child(3) { animation-delay: .08s; }
-  .dash [data-dashperiod]:not([hidden]) li:nth-child(4) { animation-delay: .12s; }
-  .dash [data-dashperiod]:not([hidden]) li:nth-child(5) { animation-delay: .16s; }
-  .dash [data-dashperiod]:not([hidden]) li:nth-child(6) { animation-delay: .2s; }
-  .dash [data-dashperiod]:not([hidden]) .bar { transform-box: fill-box; transform-origin: bottom; animation: dash-grow .35s ease-out backwards; }
+  @keyframes dash-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+  .stat, .tile, ul.list > li, .zones .zone, .noderow, .chart .ctitle { animation: dash-rise .28s ease-out backwards; }
+  :is(.stat, .tile, ul.list > li, .zones .zone):nth-child(2) { animation-delay: .04s; }
+  :is(.stat, .tile, ul.list > li, .zones .zone):nth-child(3) { animation-delay: .08s; }
+  :is(.stat, .tile, ul.list > li, .zones .zone):nth-child(4) { animation-delay: .12s; }
+  :is(.stat, .tile, ul.list > li, .zones .zone):nth-child(5) { animation-delay: .16s; }
+  :is(.stat, .tile, ul.list > li, .zones .zone):nth-child(6) { animation-delay: .2s; }
+  :is(.stat, .tile, ul.list > li, .zones .zone):nth-child(n+7) { animation-delay: .24s; }
+  .chart .bar { transform-box: fill-box; transform-origin: bottom; animation: dash-grow .35s ease-out backwards; }
+  .chart .line, .chart .area, .chart .dot { animation: dash-draw .5s ease-out backwards; }
+  .rthumb path { animation: dash-draw .45s ease-out .1s backwards; }
 }
 @media (max-width: 959px) {
   .dash-recent ul.list li:nth-child(n+4) { display: none; }   /* three on a phone, six when there is room */
@@ -797,6 +803,35 @@ form.gpxdrop { margin: 12px var(--nb-s) 12px 0; }
 .routelist .main b { font-size: 18px; }
 .routelist .nums b { font-size: 18px; }
 @media (hover: hover) { .routelist li > a:hover .rpic { background: var(--paper); } }
+/* Labels with a picture under a name: the kind of route, the sport of a ride. A route over the
+   junctions gets the accent colour, a compass route is filled in. */
+.kinds { display: flex; align-items: center; gap: 4px 6px; margin: 4px 0 0; }
+.kind { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 30px; height: 30px; box-sizing: border-box; padding: 0 5px; border: 2px solid var(--ink); border-radius: var(--nb-r); white-space: nowrap; }
+.kinds > .small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kinds { flex-wrap: nowrap; }
+/* Routes: the same pictures as buttons above the list, to show one kind only. */
+.kindfilter { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; }
+.kindfilter button { --sh: 3px; min-width: 48px; height: 44px; padding: 0 10px; }
+.kindfilter button.kind, .kindfilter button.kind:hover { background: var(--paper); color: var(--ink); }
+.kindfilter button[aria-pressed="true"], .kindfilter button[aria-pressed="true"]:hover { background: var(--accent); color: #000; }
+.routelist li[hidden] { display: none; }
+.kind svg { flex: none; }
+.kind.net { background: var(--accent); color: #000; border-color: var(--ink); }
+.kind.compass { background: var(--on); color: var(--on-ink); }
+/* Rides in the same list: the numbers in columns on the right. */
+.actlist .rpic { color: var(--ink); }
+.astats { display: flex; gap: 18px; flex: none; white-space: nowrap; }
+.astats > span { display: flex; flex-direction: column; align-items: flex-end; min-width: 44px; }
+.astats b { font-size: 18px; }
+.astats small { color: var(--muted); font-size: 12px; }
+@media (max-width: 699px) {
+  .actlist li > a { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 4px 12px; align-items: center; }
+  .actlist .rpic { grid-row: 1 / span 2; }
+  .astats { gap: 12px; }
+  .astats > span { flex-direction: row; align-items: baseline; gap: 3px; min-width: 0; }
+  .astats b { font-size: 15px; }
+  .astats > span:nth-child(n+4) { display: none; }
+}
 @media (max-width: 600px) {
   .rpic { width: 72px; height: 52px; }
   .routelist li > a { gap: 12px; }
@@ -921,4 +956,9 @@ button.tile[aria-pressed="true"] span { color: inherit; opacity: .85; }
   button.tile span { font-size: 12px; }
   .hpanel .chart .axis { font-size: 24px; }
   .hpanel .ctitle { font-size: 28px; }
+}
+@media (max-width: 699px) {
+  .rideselect .selhead:has(.kindfilter) { flex-wrap: wrap; }
+  .kindfilter { flex: 1 0 100%; flex-wrap: nowrap; gap: 6px; }
+  .kindfilter button { flex: 1 1 auto; min-width: 40px; padding: 0 6px; }
 }

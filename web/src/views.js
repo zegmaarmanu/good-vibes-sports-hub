@@ -282,6 +282,29 @@ const titleEdit = (action, name, csrf, what) => html`<form method="post" action=
   <h1><label class="routename" title="Tik om de naam aan te passen"><input name="name" value="${name}" maxlength="120" required aria-label="Naam van ${what} (tik om aan te passen)" enterkeyhint="done" autocomplete="off">${raw(PENCIL)}</label></h1>
 </form>`;
 
+// Sport as a small picture: in a chip, and in place of the little map for a ride without GPS.
+const SPORT_ICONS = {
+  cycling: '<circle cx="5.5" cy="16.5" r="3.6"/><circle cx="18.5" cy="16.5" r="3.6"/><path d="M5.5 16.5 9.5 8.5h5.5l3.5 8M9.5 8.5l3.5 8H5.5M13.5 5.5H16"/>',
+  running: '<circle cx="15.5" cy="4.3" r="1.9"/><path d="m14.5 8-4.2 1.3-2 3.2M14.5 8 13 13.6l3.4 2.6-.6 5M12.6 14 10 17.3l-4.6.5M14.8 9.6l2 2.6 3.2.4"/>',
+  walking: '<circle cx="12.5" cy="4.3" r="1.9"/><path d="M12.5 8.2 11 14l3 2.8 1 4.4M11 14l-2.6 7.2M11.6 9.4 8.5 12.2M13 9.6l3.4 3"/>',
+};
+const ico = (paths, size = 16) => raw(`<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`);
+const sportIcon = (sport, size) => ico(SPORT_ICONS[sport] || SPORT_ICONS.cycling, size);
+
+// The rides with a little map and the numbers that matter: distance, time, speed (pace on foot),
+// climbing and heart rate.
+function activityRows(list, pickable = false) {
+  if (!list.length) return html`<p class="empty">Nog geen activiteiten. Ze verschijnen hier zodra je telefoon gekoppeld is (<a href="/koppel">koppelen</a>) of als je een GPX importeert.</p>`;
+  const stat = (value, label) => html`<span><b>${value}</b><small>${label}</small></span>`;
+  return html`<ul class="list routelist actlist">${list.map((a) => html`<li>${pickable ? html`<label class="pick"><input type="checkbox" name="ids" value="${a.id}"><span class="sr">${a.name || sportLabel(a.sport)} kiezen</span></label>` : ''}<a href="/activiteiten/${a.id}">
+    <span class="rpic">${a.thumb ? raw(a.thumb) : sportIcon(a.sport, 30)}</span>
+    <span class="main"><b>${a.name || sportLabel(a.sport)}</b><span class="kinds"><span class="kind" title="${sportLabel(a.sport)}">${sportIcon(a.sport, 20)}<span class="sr">${sportLabel(a.sport)}</span></span><span class="muted small">${dateLong(a.started_at)}</span></span></span>
+    <span class="astats">${stat(km(a.distance_m).replace(' km', ''), 'km')}${stat(duration(a.duration_s), 'tijd')}
+      ${a.avg_speed_ms > 0 ? (a.sport === 'cycling' ? stat(speed(a.avg_speed_ms).replace(' km/u', ''), 'km/u') : stat(pace(a.avg_speed_ms).replace(' /km', ''), 'min/km')) : ''}
+      ${a.ascent_m >= 1 ? stat(`↑ ${Math.round(a.ascent_m)}`, 'm') : ''}${a.avg_hr ? stat(`♥ ${a.avg_hr}`, 'gem.') : ''}</span>
+  </a></li>`)}</ul>`;
+}
+
 function activityList(list, pickable = false) {
   if (!list.length) return html`<p class="empty">Nog geen activiteiten. Ze verschijnen hier zodra je telefoon gekoppeld is (<a href="/koppel">koppelen</a>) of als je een GPX importeert.</p>`;
   return html`<ul class="list">${list.map((a) => html`<li>${pickable ? html`<label class="pick"><input type="checkbox" name="ids" value="${a.id}"><span class="sr">${a.name || sportLabel(a.sport)} kiezen</span></label>` : ''}<a href="/activiteiten/${a.id}">
@@ -301,24 +324,22 @@ export function activitiesPage({ list, sport, page = 1, pages = 1, total = list.
   const tab = (key, label) => html`<a href="/activiteiten${key ? `?sport=${key}` : ''}" class="${(sport || '') === key ? 'on' : ''}">${label}</a>`;
   return layout({
     title: 'Activiteiten', active: 'ritten', wide: true, body: html`
-    <div class="listpage"><div class="listside">
-    <h1>Activiteiten</h1>
+    <div class="centerpage">
+    <div class="pagehead"><h1>Activiteiten</h1>${gpxDrop({ action: '/activiteiten/import', csrf, ask: true })}</div>
     <nav class="tabs">${tab('', 'Alles')}${tab('cycling', 'Fietsen')}${tab('running', 'Lopen')}${tab('walking', 'Wandelen')}</nav>
-    ${gpxDrop({ action: '/activiteiten/import', csrf, ask: true })}
-    </div><div class="listmain">
     ${list.length > 1 ? html`<form method="post" action="/activiteiten/selectie" class="rideselect" id="rideselect" data-one="activiteit" data-many="activiteiten">
       <input type="hidden" name="csrf" value="${csrf}">
       <input type="hidden" name="sport" value="${sport || ''}">
       <div class="selhead">${pager}<button type="button" class="small" id="selstart" aria-pressed="false">Selecteren</button></div>
-      ${activityList(list, true)}
+      ${activityRows(list, true)}
       <div class="selbar" id="selbar" hidden>
         <span id="selcount" aria-live="polite">Niets gekozen</span>
         <button type="submit" name="do" value="merge" class="primary" id="selmerge" disabled>Samenvoegen</button>
         <button type="submit" name="do" value="delete" class="danger" id="seldelete" disabled>Verwijderen</button>
         <button type="button" id="seldone">Klaar</button>
       </div>
-    </form>` : activityList(list)}
-    </div></div>` });
+    </form>` : activityRows(list)}
+    </div>` });
 }
 
 export function activityPage({ a, charts, zones, maxHr, geo, csrf }) {
@@ -367,8 +388,8 @@ export function activityPage({ a, charts, zones, maxHr, geo, csrf }) {
 // plus a junction sign for a route over the cycling or walking junctions.
 const TRIP_ICONS = {
   loop: ['Rondrit', '<path d="M19 12a7 7 0 1 1-2.05-4.95" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M19.5 3.5v5h-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'],
-  to: ['Ergens naartoe', '<path d="M5 21V3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M6 4h13l-3 4.5 3 4.5H6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'],
-  target: ['Doel (kompas)', '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m15.5 8.5-2 5-5 2 2-5z" fill="currentColor"/>'],
+  to: ['Van A naar B', '<path d="M5 21V3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M6 4h13l-3 4.5 3 4.5H6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'],
+  target: ['Kompasroute', '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m15.5 8.5-2 5-5 2 2-5z" fill="currentColor"/>'],
 };
 const routeIcon = (r) => {
   const [label, path] = TRIP_ICONS[r.trip] || TRIP_ICONS.to;
@@ -376,10 +397,29 @@ const routeIcon = (r) => {
   return html`<span class="rkind" title="${label}${nodes ? ` over ${nodes}` : ''}"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">${raw(path)}</svg>${nodes ? html`<b class="rnet">${r.net === 'rwn' ? 'W' : 'F'}</b>` : ''}<span class="sr">${label}${nodes ? ` over ${nodes}` : ''}</span></span>`;
 };
 
-// "Rondrit · fietsknooppunten · 2 tussenstops": what kind of route it is, in words.
-const routeWhat = (r) => [(TRIP_ICONS[r.trip] || TRIP_ICONS.to)[0],
-  r.net ? (r.net === 'rwn' ? 'wandelknooppunten' : 'fietsknooppunten') : '',
-  Number(r.nstops) ? `${r.nstops} ${Number(r.nstops) === 1 ? 'tussenstop' : 'tussenstops'}` : ''].filter(Boolean).join(' · ');
+// What kind of route it is, as labels with a picture: round trip, A to B or compass, and a
+// coloured one for a route over the cycling or walking junctions.
+const JUNCTION_ICON = '<circle cx="12" cy="12" r="4"/><path d="M12 2.5V8M3.5 19.5l5.3-4.6M20.5 19.5l-5.3-4.6"/>';
+// The pictures only; the words are there for a screen reader and on hover.
+const KINDS = {
+  loop: { label: 'Rondrit', icon: () => raw(`<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">${TRIP_ICONS.loop[1]}</svg>`) },
+  to: { label: 'Van A naar B', icon: () => raw(`<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">${TRIP_ICONS.to[1]}</svg>`) },
+  target: { label: 'Kompasroute', cls: ' compass', icon: () => raw(`<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">${TRIP_ICONS.target[1]}</svg>`) },
+  rcn: { label: 'Fietsknooppunten', cls: ' net', icon: () => html`${ico(JUNCTION_ICON, 20)}${sportIcon('cycling', 20)}` },
+  rwn: { label: 'Wandelknooppunten', cls: ' net', icon: () => html`${ico(JUNCTION_ICON, 20)}${sportIcon('walking', 20)}` },
+};
+const routeKindKeys = (r) => [KINDS[r.trip] ? r.trip : 'to', ...(KINDS[r.net] ? [r.net] : [])];
+const kindChip = (k) => html`<span class="kind${KINDS[k].cls || ''}" title="${KINDS[k].label}">${KINDS[k].icon()}<span class="sr">${KINDS[k].label}</span></span>`;
+const routeWhen = (r) => [Number(r.nstops) ? `${r.nstops} ${Number(r.nstops) === 1 ? 'tussenstop' : 'tussenstops'}` : '', `toegevoegd ${dateShort(r.created_at)}`].filter(Boolean).join(' · ');
+// Filters above the list: one button per kind of route that is in the list (app.js).
+const routeFilters = (list) => {
+  const have = ['rcn', 'rwn', 'loop', 'to', 'target'].filter((k) => list.some((r) => routeKindKeys(r).includes(k)));
+  if (have.length < 2) return '';
+  return html`<div class="kindfilter" role="group" aria-label="Filter op soort route" data-kindfilter>
+    <button type="button" class="small" data-kind="" aria-pressed="true">Alles</button>
+    ${have.map((k) => html`<button type="button" class="small kind${KINDS[k].cls || ''}" data-kind="${k}" aria-pressed="false" aria-label="${KINDS[k].label}" title="${KINDS[k].label}">${KINDS[k].icon()}</button>`)}
+  </div>`;
+};
 
 export function routesPage({ list, csrf, error }) {
   const inApp = !!(requestCtx.getStore() || {}).app;
@@ -389,11 +429,11 @@ export function routesPage({ list, csrf, error }) {
     <div class="pagehead"><h1>Routes</h1>${gpxDrop({ action: '/routes/import', csrf, error })}</div>
     ${list.length > 1 ? html`<form method="post" action="/routes/selectie" class="rideselect" id="routeselect" data-one="route" data-many="routes">
       <input type="hidden" name="csrf" value="${csrf}">
-      <div class="selhead"><span class="muted small">${list.length} routes</span><button type="button" class="small" id="selstart" aria-pressed="false">Selecteren</button></div>` : ''}
-    ${list.length ? html`<ul class="list routelist">${list.map((r) => html`<li>${list.length > 1 ? html`<label class="pick"><input type="checkbox" name="ids" value="${r.id}"><span class="sr">${r.name} kiezen</span></label>` : ''}<a href="/routes/${r.id}">
+      <div class="selhead">${routeFilters(list)}<span class="muted small" id="routecount" data-total="${list.length}" role="status">${list.length} routes</span><button type="button" class="small" id="selstart" aria-pressed="false">Selecteren</button></div>` : ''}
+    ${list.length ? html`<ul class="list routelist">${list.map((r) => html`<li data-kinds="${routeKindKeys(r).join(' ')}">${list.length > 1 ? html`<label class="pick"><input type="checkbox" name="ids" value="${r.id}"><span class="sr">${r.name} kiezen</span></label>` : ''}<a href="/routes/${r.id}">
       <span class="rpic">${r.thumb ? raw(r.thumb) : routeIcon(r)}</span>
-      <span class="main"><b>${r.name}</b><span class="muted small">${routeWhat(r)}</span><span class="muted small">toegevoegd ${dateShort(r.created_at)}</span></span>
-      <span class="nums">${r.trip === 'target' ? html`<b>doel</b>` : html`<b>${km(r.distance_m)}</b><span class="muted small">↑ ${Math.round(r.ascent_m)} m</span>`}</span>
+      <span class="main"><b>${r.name}</b><span class="kinds">${routeKindKeys(r).map(kindChip)}<span class="muted small">${routeWhen(r)}</span></span></span>
+      <span class="nums">${r.trip === 'target' ? html`<b>kompas</b>` : html`<b>${km(r.distance_m)}</b><span class="muted small">↑ ${Math.round(r.ascent_m)} m</span>`}</span>
     </a>
     ${inApp ? html`<div class="rquick"><a class="button small primary" href="gvsports://follow?id=${r.id}&amp;start=1">Naar de watch</a></div>` : ''}
     </li>`)}</ul>` : ''}

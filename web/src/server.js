@@ -402,15 +402,27 @@ const oldRides = (c) => {
 web.all('/ritten', oldRides);
 web.all('/ritten/*', oldRides);
 
+const actThumbCache = new Map();   // activity id -> { key, svg }
 web.get('/activiteiten', async (c) => {
   const sport = SPORT_KEYS.includes(c.req.query('sport')) ? c.req.query('sport') : null;
   // In pages: with years of history the list would otherwise run for dozens of screens.
-  const per = 10;
+  const per = 6;
   const [{ n }] = await sql`SELECT count(*)::int AS n FROM activities WHERE ${sport}::text IS NULL OR sport = ${sport}`;
   const pages = Math.max(1, Math.ceil(n / per));
   const page = Math.min(Math.max(Math.floor(Number(c.req.query('pagina')) || 1), 1), pages);
-  const list = await sql`SELECT id, name, sport, started_at, distance_m, duration_s, avg_hr FROM activities
+  const list = await sql`SELECT id, name, sport, started_at, updated_at, distance_m, duration_s, avg_hr, ascent_m, avg_speed_ms FROM activities
     WHERE ${sport}::text IS NULL OR sport = ${sport} ORDER BY started_at DESC LIMIT ${per} OFFSET ${(page - 1) * per}`;
+  // A little map per ride, kept per ride until the ride changes.
+  const key = (a) => String(new Date(a.updated_at).getTime());
+  const miss = list.filter((a) => (actThumbCache.get(String(a.id)) || {}).key !== key(a));
+  if (miss.length) {
+    for (const p of await sql`SELECT id, points FROM activities WHERE id IN ${sql(miss.map((a) => a.id))}`) {
+      const a = miss.find((x) => String(x.id) === String(p.id));
+      actThumbCache.set(String(p.id), { key: key(a), svg: routeThumb((p.points || []).map((q) => [q[1], q[2]])) });
+    }
+    while (actThumbCache.size > 600) actThumbCache.delete(actThumbCache.keys().next().value);
+  }
+  for (const a of list) a.thumb = (actThumbCache.get(String(a.id)) || {}).svg || '';
   return c.html(V.activitiesPage({ list, sport, page, pages, total: n, csrf: csrf(c) }));
 });
 

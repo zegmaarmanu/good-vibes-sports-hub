@@ -241,3 +241,24 @@ document.documentElement.classList.add('js');
   });
   window.addEventListener('scroll', hush, { passive: true });
 })();
+
+// Routes: the buttons above the list show one kind of route (junctions, round trip, compass...).
+(() => {
+  const bar = document.querySelector('[data-kindfilter]');
+  if (!bar) return;
+  const rows = [...document.querySelectorAll('.routelist > li[data-kinds]')];
+  const count = document.getElementById('routecount');
+  bar.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-kind]');
+    if (!b) return;
+    const kind = b.getAttribute('aria-pressed') === 'true' ? '' : b.dataset.kind;   // a second tap: everything again
+    bar.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.kind === kind)));
+    let n = 0;
+    rows.forEach((li) => {
+      const show = !kind || li.dataset.kinds.split(' ').includes(kind);
+      li.hidden = !show;
+      if (show) n++; else li.querySelectorAll('input[type=checkbox]:checked').forEach((c) => { c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); });
+    });
+    if (count) count.textContent = kind ? `${n} van ${count.dataset.total} routes` : `${count.dataset.total} routes`;
+  });
+})();
