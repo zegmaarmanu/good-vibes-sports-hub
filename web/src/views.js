@@ -124,15 +124,17 @@ export function layout({ title, active = '', body, loggedIn = true, wide = false
       <input type="hidden" name="next" value="${rc.path || '/'}">
       <button class="themebtn" aria-label="${other === 'light' ? 'Lichte weergave' : 'Donkere weergave'}" title="Licht / donker"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button></form>` : '';
   // In the Android app the tabs are native, so the web menu is left out.
-  // Phone: the four tabs sit at the bottom of the screen (like the app); wide screens: in the header.
+  // Phone: three tabs at the bottom of the screen (like the app), the gear top right in the header;
+  // wide screens: everything in the header.
   const tab = (href, key, label, icon) => html`<a href="${href}" class="${active === key ? 'on' : ''}${key === 'instellingen' ? ' gear' : ''}"${active === key ? raw(' aria-current="page"') : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${raw(icon)}</svg><span>${label}</span></a>`;
   const nav = loggedIn && !rc.app ? html`<nav class="top" aria-label="Hoofdmenu">
     <a href="/" class="brand"><img class="logo" src="/static/logo-ink.png" alt="Good Vibes" width="544" height="360"><span>Sports HUB</span></a>
     <div class="tabbar">
-      ${tab('/activiteiten', 'ritten', 'Activiteiten', ICONS.rides)}${tab('/routes', 'routes', 'Routes', ICONS.routes)}${tab('/gezondheid', 'gezondheid', 'Gezondheid', ICONS.heart)}${tab('/instellingen', 'instellingen', 'Instellingen', ICONS.gear)}
+      ${tab('/activiteiten', 'ritten', 'Activiteiten', ICONS.rides)}${tab('/routes', 'routes', 'Routes', ICONS.routes)}${tab('/gezondheid', 'gezondheid', 'Gezondheid', ICONS.heart)}
     </div>
     ${planning ? '' : html`<a class="button primary navcta" href="/plannen">${raw(PLUS)}<span>Route plannen</span></a>`}
     ${toggle}
+    ${tab('/instellingen', 'instellingen', 'Instellingen', ICONS.gear)}
   </nav>` : '';
   return `<!doctype html>${html`<html lang="nl" data-theme="${theme}"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

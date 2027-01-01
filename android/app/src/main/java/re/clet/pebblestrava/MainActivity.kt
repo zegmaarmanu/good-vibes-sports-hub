@@ -103,25 +103,16 @@ class MainActivity : AppCompatActivity() {
                 minHeight = Ui.dp(this@MainActivity, 60)
                 setOnClickListener { onClick() }
                 foreground = Ui.ripple()
-                if (key == "gear") {
-                    // A vector gear with a spoken name instead of the "⚙" character.
-                    text = ""
-                    contentDescription = "Instellingen"
-                    val icon = androidx.core.content.ContextCompat.getDrawable(this@MainActivity, R.drawable.ic_settings)!!.mutate()
-                    icon.setTint(Ui.MUTED)
-                    setCompoundDrawablesWithIntrinsicBounds(null, icon, null, null)
-                    setPadding(0, Ui.dp(this@MainActivity, 16), 0, 0)
-                }
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, weight)
             }
             tabs[key] = t
             bar.addView(t)
         }
         // Overzicht and Activiteiten are one page on the site (2027-01-01): one tab, which is also the start.
-        tab("ritten", "Activiteiten", 1.1f) { open("/activiteiten") }
-        tab("routes", "Routes", 0.9f) { open("/routes") }
-        tab("gezondheid", "Gezondheid", 1.05f) { open("/gezondheid") }
-        tab("gear", "⚙", 0.6f) { startActivity(Intent(this, SettingsActivity::class.java)) }
+        // Three tabs, evenly spread; the settings are the gear on top (2027-01-01).
+        tab("ritten", "Activiteiten", 1f) { open("/activiteiten") }
+        tab("routes", "Routes", 1f) { open("/routes") }
+        tab("gezondheid", "Gezondheid", 1f) { open("/gezondheid") }
 
         // During an activity: a bar on top that opens the live screen.
         liveBar = TextView(this).apply {
@@ -139,11 +130,24 @@ class MainActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Ui.PAPER)
-            // On top: the logo, as on the site on a phone.
+            // On top: the logo on the left and the settings gear on the right, as on the site on a phone.
             addView(LinearLayout(this@MainActivity).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 4), Ui.dp(this@MainActivity, 12), Ui.dp(this@MainActivity, 4))
+                setPadding(Ui.dp(this@MainActivity, 12), 0, Ui.dp(this@MainActivity, 4), 0)
                 addView(Ui.logo(this@MainActivity, 36))
+                addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f))
+                addView(android.widget.ImageView(this@MainActivity).apply {
+                    // A vector gear with a spoken name; the tap area is 48 dp.
+                    val icon = androidx.core.content.ContextCompat.getDrawable(this@MainActivity, R.drawable.ic_settings)!!.mutate()
+                    icon.setTint(Ui.INK)
+                    setImageDrawable(icon)
+                    scaleType = android.widget.ImageView.ScaleType.CENTER
+                    contentDescription = "Instellingen"
+                    isClickable = true
+                    isFocusable = true
+                    foreground = Ui.ripple()
+                    setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+                }, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 48), Ui.dp(this@MainActivity, 48)))
             })
             addView(Ui.divider(this@MainActivity))
             addView(liveBar)

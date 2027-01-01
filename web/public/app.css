@@ -498,20 +498,19 @@ input[type=range]:focus-visible { outline: 3px solid var(--accent-ink); outline-
 :root { --tabbar-h: 0px; }
 nav.top .tabbar { display: contents; }
 nav.top .tabbar svg { display: none; }
-nav.top .tabbar .gear svg { display: block; width: 22px; height: 22px; }
-nav.top .tabbar .gear span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-nav.top .tabbar .gear { order: 9; }
+nav.top .gear svg { display: block; width: 22px; height: 22px; }
+nav.top .gear span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+nav.top .gear { order: 9; padding: 0; }
 nav.top .themeform { order: 8; }
 @media (max-width: 719px) {
   body:not(.inapp) { --tabbar-h: calc(62px + env(safe-area-inset-bottom)); }
   body:not(.inapp) main { padding-bottom: calc(64px + var(--tabbar-h)); }
   nav.top { overflow: visible; }
-  nav.top .tabbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 1100;
+  nav.top .tabbar { display: grid; grid-template-columns: repeat(3, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 1100;
     background: var(--paper); border-top: 2px solid var(--ink); padding-bottom: env(safe-area-inset-bottom); }
-  nav.top .tabbar a, nav.top .tabbar .gear { order: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  nav.top .tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
     min-height: 60px; padding: 4px 2px; border: 0; border-top: 4px solid transparent; font-size: 12px; font-weight: 700; color: var(--muted); }
-  nav.top .tabbar svg, nav.top .tabbar .gear svg { display: block; width: 24px; height: 24px; }
-  nav.top .tabbar .gear span { position: static; width: auto; height: auto; clip: auto; }
+  nav.top .tabbar svg { display: block; width: 24px; height: 24px; }
   nav.top .tabbar a.on { color: var(--ink); border-top-color: var(--on); }
   .sr-mobile { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 }
