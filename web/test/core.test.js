@@ -573,3 +573,12 @@ test('weatherAdvice: into the wind, unless rain is likely there and another side
   await assert.rejects(planWeather({ start: [51.5, 3.5], km: 40 }, async () => ({ ok: false, status: 500 })), /niet bereikbaar/);
   await assert.rejects(planWeather({ start: ['x', 4], km: 40 }, ok), /vertrekpunt/);
 });
+
+test('smokespots: a place kind with its reasons and score, and a kind of stop', async () => {
+  const { toPoi, POI_KINDS } = await import('../src/pois.js');
+  const { cleanStops } = await import('../src/stops.js');
+  assert.equal(POI_KINDS.smoke, 'Smokespots');
+  const p = toPoi({ kind: 'smoke', osm_id: 'n12', amenity: 'picnic', name: '', lat: 50.8, lon: 4.1, hours: 'picknicktafel · water op 10 m', brand: '6.5', cuisine: null, cycling: false, food: false });
+  assert.deepEqual([p.kind, p.type, p.why, p.score, p.hours, p.plain], ['smoke', 'picnic', 'picknicktafel · water op 10 m', 6.5, null, false]);
+  assert.deepEqual(cleanStops([{ lat: 50.8, lon: 4.1, kind: 'smoke', id: 'n12' }]), [{ name: 'Smokespot', kind: 'smoke', lat: 50.8, lon: 4.1, id: 'n12' }]);
+});

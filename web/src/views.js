@@ -61,12 +61,13 @@ const WZ_ICONS = {
   home: WZ('<path d="M7 23 24 8l17 15"/><path d="M12 20v20h9V30h6v10h9V20"/>'),
   pick: WZ('<path d="M24 44s13-13.5 13-24a13 13 0 0 0-26 0c0 10.5 13 24 13 24z"/><circle cx="24" cy="20" r="4.5"/>'),
 };
-const STOP_KINDS = { cafe: 'Café', coffee: 'Koffie', food: 'Eten', own: 'Eigen stop' };
+const STOP_KINDS = { cafe: 'Café', coffee: 'Koffie', food: 'Eten', smoke: 'Smokespot', own: 'Eigen stop' };
 // The same shapes as the markers on the planner map (plan.js), so a button looks like what it shows.
 const POI_ICONS = {
   cafe: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5 6h10v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM15 9h2.5a2.5 2.5 0 0 1 0 5H15M5 9.5h10"/></svg>',
   coffee: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 10h12v4a6 6 0 0 1-6 6 6 6 0 0 1-6-6zM16 11h1.5a2.5 2.5 0 0 1 0 5H16M8 3.5c-1 1.4 1 2.6 0 4M12 3.5c-1 1.4 1 2.6 0 4"/></svg>',
   food: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2.5 1.5-3.5 4-3.5 7v3H17"/></svg>',
+  smoke: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M3 13h18M5 13v6M19 13v6M5 9h14M5 5.5h14M7 5.5V13M17 5.5V13"/></svg>',
   own: '<svg class="ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5 21V4M5 4h12l-3 4 3 4H5"/></svg>',
 };
 

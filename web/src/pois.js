@@ -3,7 +3,9 @@
 import { sql } from './db.js';
 
 /** Map layers, in the order shown. */
-export const POI_KINDS = { cafe: 'Cafés', coffee: 'Koffie', food: 'Eten' };
+// smoke: smokespots, places to rest with a view (a bench, a picnic table, a viewpoint), scored by
+// scripts/import-pois.py. For those the column hours holds why it was chosen and brand the score.
+export const POI_KINDS = { cafe: 'Cafés', coffee: 'Koffie', food: 'Eten', smoke: 'Smokespots' };
 
 const MAX_LAT_SPAN = 0.8;    // about zoom 11 on a wide screen; the grid thins it to what fits
 const MAX_LON_SPAN = 1.4;
@@ -65,7 +67,7 @@ export async function poisIn({ kinds, south, west, north, east, limit = 250 }) {
     rows = await sql`SELECT DISTINCT ON (kind, cy, cx) * FROM (
         SELECT *, floor((lat - ${st.s}) / ${dy}) AS cy, floor((lon - ${st.w}) / ${dx}) AS cx FROM pois
         WHERE kind = ANY(${ks}) AND lat BETWEEN ${s} AND ${n} AND lon BETWEEN ${w} AND ${e}) p
-      ORDER BY kind, cy, cx, cycling DESC, (name <> '') DESC, osm_id`;
+      ORDER BY kind, cy, cx, cycling DESC, (name <> '') DESC, (CASE WHEN kind = 'smoke' THEN brand::float ELSE 0 END) DESC, osm_id`;
     if (rows.length <= limit) break;
   }
   if (rows.length > limit) rows = rows.slice(0, limit);
@@ -79,6 +81,10 @@ export async function poisIn({ kinds, south, west, north, east, limit = 250 }) {
 export function toPoi(r) {
   // Cafés from the guide Kroeg & Karaf: id "kk:<page>", type is their kind of café.
   const kk = r.osm_id.startsWith('kk:');
+  if (r.kind === 'smoke') {
+    return { id: r.osm_id, kind: r.kind, type: r.amenity, name: r.name, lat: r.lat, lon: r.lon, source: 'osm', page: null,
+      hours: null, cycling: !!r.cycling, food: false, plain: false, why: r.hours || '', score: Number(r.brand) || 0 };
+  }
   return {
     id: r.osm_id, kind: r.kind, type: r.amenity, name: r.name, lat: r.lat, lon: r.lon,
     source: kk ? 'kk' : 'osm', page: kk ? 'https://kroegenkaraf.be/' + r.osm_id.slice(3) : null,

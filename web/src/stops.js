@@ -3,7 +3,7 @@
 import { PlanError } from './planner.js';
 
 export const MAX_STOPS = 5;
-const KINDS = new Set(['cafe', 'coffee', 'food', 'own']);
+const KINDS = new Set(['cafe', 'coffee', 'food', 'smoke', 'own']);
 const R = 6371000;
 const rad = Math.PI / 180;
 
@@ -22,7 +22,7 @@ export function cleanStops(raw) {
     const lat = Number(s?.lat), lon = Number(s?.lon);
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new PlanError('Ongeldige tussenstop.');
     const kind = KINDS.has(s.kind) ? s.kind : 'own';
-    const name = String(s.name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || (kind === 'own' ? 'Tussenstop' : 'Café');
+    const name = String(s.name || '').replace(/\s+/g, ' ').trim().slice(0, 60) || (kind === 'own' ? 'Tussenstop' : kind === 'smoke' ? 'Smokespot' : 'Café');
     const out = { name, kind, lat, lon };
     if (typeof s.id === 'string' && /^[nw]\d{1,15}$/.test(s.id)) out.id = s.id;
     return out;

@@ -980,14 +980,16 @@
   // Layers are switched on in the panel behind the layers button; the choice is remembered on
   // this device. A tapped place opens a card; "Tussenstop" makes the route pass it. "Eigen stop":
   // tap any spot and give it a name. Chosen stops stay on the map (white) with the layer off.
-  var KIND = { cafe: 'Café', coffee: 'Koffie', food: 'Eten', own: 'Eigen stop' };
+  var KIND = { cafe: 'Café', coffee: 'Koffie', food: 'Eten', smoke: 'Smokespot', own: 'Eigen stop' };
   var KIND_STOP = KIND;       // what the server keeps as a stop; a found address or a junction is "own"
   var KIND_LABEL = { place: 'Adres', node: 'Knooppunt', home: 'Jouw thuisadres' };
+  var SEAT = { viewpoint: 'Smokespot · uitkijkpunt', picnic: 'Smokespot · picknicktafel', shelter: 'Smokespot · schuilhut', bench: 'Smokespot · bank' };
   var TYPE = { pub: 'café', bar: 'bar', biergarten: 'biertuin', cafe: 'koffiebar of tearoom', restaurant: 'restaurant', fast_food: 'frituur of snack', ice_cream: 'ijs' };
   var SHAPE = {
     cafe: 'M5 6h10v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM15 9h2.5a2.5 2.5 0 0 1 0 5H15M5 9.5h10',
     coffee: 'M4 10h12v4a6 6 0 0 1-6 6 6 6 0 0 1-6-6zM16 11h1.5a2.5 2.5 0 0 1 0 5H16M8 3.5c-1 1.4 1 2.6 0 4M12 3.5c-1 1.4 1 2.6 0 4',
     food: 'M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2.5 1.5-3.5 4-3.5 7v3H17',
+    smoke: 'M3 13h18M5 13v6M19 13v6M5 9h14M5 5.5h14M7 5.5V13M17 5.5V13',
     own: 'M5 21V4M5 4h12l-3 4 3 4H5',
   };
   var MAX_STOPS = 5, POI_ZOOM = 11;   // from zoom 11: thinned to what fits, zooming in shows more
@@ -1005,7 +1007,7 @@
   }
   function icon(kind, chosen, cycling, num) {
     return L.divIcon({
-      className: 'poi' + (chosen ? ' chosen' : '') + (cycling ? ' cycling' : ''), iconSize: [30, 30], iconAnchor: [15, 15],
+      className: 'poi' + (kind === 'smoke' ? ' smoke' : '') + (chosen ? ' chosen' : '') + (cycling ? ' cycling' : ''), iconSize: [30, 30], iconAnchor: [15, 15],
       html: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="' + SHAPE[kind] + '"/></svg>'
         + (num ? '<b class="num">' + num + '</b>' : ''),   // chosen stops: their place in the order
     });
@@ -1019,7 +1021,7 @@
   function drawPois() {
     poiLayer.clearLayers();
     var kept = [], list = pois.filter(function (p) { return layers[p.kind] && stopIndex(p) < 0; });
-    list.sort(function (a, b) { return (b.cycling - a.cycling) || (!!b.name - !!a.name); });
+    list.sort(function (a, b) { return (b.cycling - a.cycling) || ((b.score || 0) - (a.score || 0)) || (!!b.name - !!a.name); });
     list.forEach(function (p) {
       var pt = map.latLngToContainerPoint([p.lat, p.lon]);
       for (var i = 0; i < kept.length; i++) if (Math.abs(kept[i].x - pt.x) < 34 && Math.abs(kept[i].y - pt.y) < 34) return;
@@ -1140,12 +1142,13 @@
   function openCard(p) {
     cardFor = p;
     var i = stopIndex(p), own = p.kind === 'own', fresh = !!p.fresh, input = byId('poiname');
-    byId('poikind').textContent = own ? 'Eigen stop' : (TYPE[p.type] || (p.source === 'kk' && p.type) || KIND[p.kind] || KIND_LABEL[p.kind] || 'Plek');
+    byId('poikind').textContent = own ? 'Eigen stop' : (p.kind === 'smoke' && SEAT[p.type]) || (TYPE[p.type] || (p.source === 'kk' && p.type) || KIND[p.kind] || KIND_LABEL[p.kind] || 'Plek');
     input.value = i >= 0 ? stops[i].name : (p.name || (own ? '' : KIND[p.kind] || ''));
     input.placeholder = own ? 'Eigen stop' : 'Zonder naam';
     input.dataset.typed = '';
     var info = [];
-    if (p.cycling) info.push('Fietscafé');
+    if (p.kind === 'smoke' && p.why) info.push(p.why);
+    if (p.cycling && p.kind !== 'smoke') info.push('Fietscafé');
     if (p.plain) info.push('Gewoon café, geen keten');
     if (p.food) info.push('Ook eten');
     if (p.hours) info.push('Open: ' + p.hours);
