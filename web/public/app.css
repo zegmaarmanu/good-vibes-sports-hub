@@ -34,6 +34,9 @@ nav.top a { text-decoration: none; padding: 10px 10px; font-weight: 600; white-s
 nav.top a.on { border-bottom-color: var(--on); }
 nav.top .brand { font-weight: 800; margin-right: auto; padding: 3px 8px 3px 0; display: inline-flex; align-items: center; gap: 8px; }
 nav.top .brand img { display: block; height: 38px; width: auto; }
+/* The logo's green follows the accent: the image is the sticker's black and white with a hole
+   for the letters and wheels, the accent shows through, and the mask cuts it to the sticker. */
+.logo { background: var(--accent); -webkit-mask: url(/static/logo-shape.png) center / 100% 100% no-repeat; mask: url(/static/logo-shape.png) center / 100% 100% no-repeat; }
 .logo-large { display: block; width: min(260px, 70%); height: auto; margin: 8px 0 4px; }
 nav.top .gear, nav.top .themebtn { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
 nav.top .gear svg, nav.top .themebtn svg { width: 22px; height: 22px; }
@@ -719,7 +722,7 @@ a.button.small { min-height: 44px; font-size: 15px; padding: 0 12px; }
 
 /* === Route plannen in the header, on every page (2026-12-16) === */
 nav.top .navcta { order: 7; min-height: 44px; padding: 0 14px; margin: 0 var(--nb-s) var(--nb-s) 10px; font-size: 15px; gap: 6px; white-space: nowrap;
-  box-shadow: 3px 3px 0 var(--ink); border-bottom-width: 2px; }
+  box-shadow: 3px 3px 0 var(--ink); border: 2px solid var(--ink); }   /* all four sides: the menu links' see-through bottom line must not apply */
 nav.top .navcta svg { width: 18px; height: 18px; display: block; }
 /* Goes in on hover like every button: this rule's own shadow would otherwise win from the hover rule. */
 @media (hover: hover) { nav.top .navcta:hover { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); } }

@@ -7,7 +7,7 @@ lime-to-yellow gradient. Run from the repo root: python3 resources/make-icons.py
 """
 import math
 from pathlib import Path
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 LOGO = ROOT / 'resources/images/Good Vibes Logo.png'
@@ -87,11 +87,28 @@ def main():
     on_canvas(180, 150, bg=(0, 0, 0, 255)).save(pub / 'apple-touch-icon.png')
     on_canvas(32, 30, bg=(0, 0, 0, 255), radius=6, spokes=False).save(pub / 'favicon-32.png')
     on_canvas(512, 440, bg=(0, 0, 0, 255)).save(pub / 'icon-512.png')
+    # The logo comes in two layers, so its green can follow the accent chosen on the site:
+    # logo-ink.png is the black and white of the sticker with a hole where the green was,
+    # logo-shape.png is the outline of the whole sticker. CSS puts the accent behind the ink
+    # and cuts it to the shape (see .logo in app.css).
     logo = Image.open(LOGO).convert('RGBA')
     logo = logo.crop(logo.getbbox())
-    for h, name in ((96, 'logo.png'), (360, 'logo-large.png')):
-        logo.resize((round(logo.width * h / logo.height), h), Image.LANCZOS).save(pub / name, optimize=True)
-
+    logo = logo.resize((round(logo.width * 360 / logo.height), 360), Image.LANCZOS)
+    r, g, b, a = logo.split()
+    green = ImageChops.subtract(g, b)                    # 255 on the gradient, 0 on black and white
+    rest = ImageChops.invert(green)
+    # What is left is black and white; white is the only part with blue in it.
+    px_b, px_r, px_a = b.load(), rest.load(), a.load()
+    ink = Image.new('RGBA', logo.size)
+    out = ink.load()
+    for y in range(logo.height):
+        for x in range(logo.width):
+            k = px_r[x, y]
+            v = 255 if px_a[x, y] < 128 else (min(255, round(px_b[x, y] * 255 / k)) if k else 0)
+            out[x, y] = (v, v, v, k)
+    ink.save(pub / 'logo-ink.png', optimize=True)
+    black = Image.new('L', logo.size, 0)
+    Image.merge('RGBA', (black, black, black, a)).save(pub / 'logo-shape.png', optimize=True)
 
 if __name__ == '__main__':
     main()

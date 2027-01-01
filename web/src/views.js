@@ -126,7 +126,7 @@ export function layout({ title, active = '', body, loggedIn = true, wide = false
   // Phone: the four tabs sit at the bottom of the screen (like the app); wide screens: in the header.
   const tab = (href, key, label, icon) => html`<a href="${href}" class="${active === key ? 'on' : ''}${key === 'instellingen' ? ' gear' : ''}"${active === key ? raw(' aria-current="page"') : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${raw(icon)}</svg><span>${label}</span></a>`;
   const nav = loggedIn && !rc.app ? html`<nav class="top" aria-label="Hoofdmenu">
-    <a href="/" class="brand"><img src="/static/logo.png" alt="Good Vibes" width="57" height="38"><span>Sports HUB</span></a>
+    <a href="/" class="brand"><img class="logo" src="/static/logo-ink.png" alt="Good Vibes" width="544" height="360"><span>Sports HUB</span></a>
     <div class="tabbar">
       ${tab('/', 'home', 'Overzicht', ICONS.home)}${tab('/activiteiten', 'ritten', 'Activiteiten', ICONS.rides)}${tab('/routes', 'routes', 'Routes', ICONS.routes)}${tab('/gezondheid', 'gezondheid', 'Gezondheid', ICONS.heart)}${tab('/instellingen', 'instellingen', 'Instellingen', ICONS.gear)}
     </div>
@@ -181,7 +181,7 @@ export function loginPage({ error, next }) {
   return layout({
     title: 'Inloggen', loggedIn: false, body: html`
     <section class="narrow">
-      <img class="logo-large" src="/static/logo-large.png" alt="Good Vibes" width="544" height="360">
+      <img class="logo logo-large" src="/static/logo-ink.png" alt="Good Vibes" width="544" height="360">
       <h1>Sports HUB</h1>
       <p class="muted">Je activiteiten, hartslag en routes.</p>
       <form method="post" action="/login" class="stack">
