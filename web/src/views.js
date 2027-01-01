@@ -150,6 +150,8 @@ ${lookStyle(rc.look)}
 const SYSFONT = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
 // What the main font is for: titles, big numbers, buttons and tabs. The second one is the body.
 const HEAD_SEL = 'h1,h2,h3,button,.button,.stat b,a.cta b,nav.top a,nav.tabs a,.chart .ctitle,.pv-h,.pv-n,.pv-btn';
+// The font sheet is kept by the browser for a day, so its address names the fonts: another
+// choice is another address, and every page shows the new font at once.
 /** The chosen accent and fonts on top of app.css (same specificity as the theme rules, later). */
 function lookStyle(look) {
   const a = look && usableAccent(look.accent) ? look.accent : DEFAULT_LOOK.accent;
@@ -158,7 +160,7 @@ function lookStyle(look) {
   if (font2) css += `body{font-family:"${font2}",${SYSFONT}}`;
   if (font !== font2) css += `${HEAD_SEL}{font-family:${font ? `"${font}",` : ''}${SYSFONT}}`;
   if (!css) return '';
-  return html`${font || font2 ? raw('<link rel="stylesheet" href="/font/look.css">') : ''}<style>${raw(css)}</style>`;
+  return html`${font || font2 ? html`<link rel="stylesheet" href="/font/look.css?f=${encodeURIComponent(`${font}|${font2}`)}">` : ''}<style>${raw(css)}</style>`;
 }
 
 const stat = (value, label) => html`<div class="stat"><b>${value}</b><span>${label}</span></div>`;
