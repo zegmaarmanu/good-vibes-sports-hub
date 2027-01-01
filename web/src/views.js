@@ -630,7 +630,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home, e
             <button type="button" class="small" data-net="rcn" aria-pressed="false">${raw(NET_ICON)}<span>Fietsknooppunten</span></button>
             <button type="button" class="small" data-net="rwn" aria-pressed="false">${raw(NET_ICON)}<span>Wandelknooppunten</span></button>
           </div>
-          <button type="button" class="small icon desktop-only" id="bigmapbtn" aria-pressed="false" aria-label="Kaart groot" title="Kaart groot">${raw(BIG_ICON)}</button>
+          <button type="button" class="small icon" id="bigmapbtn" aria-pressed="false" aria-label="Kaart groot" title="Kaart groot">${raw(BIG_ICON)}</button>
           <button type="button" class="small icon" id="layerbtn" aria-expanded="false" aria-controls="layerpanel" aria-label="Plekken op de kaart" title="Plekken op de kaart">${raw(ICONS.layers)}</button>
         </div>
         <!-- A tapped place: what it is, and make it a stop. -->
@@ -695,7 +695,6 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home, e
             <span class="lock" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16"><rect x="2.5" y="7" width="11" height="8" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="2"/></svg></span>
           </div>
         </div>
-        <p class="weerline" id="weerline" hidden><button type="button" class="small withico" id="weerbtn"><svg class="ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M3 9h10a3 3 0 1 0-3-3M3 14h15a3 3 0 1 1-3 3M3 19h6"/></svg>Richting op het weer</button><span class="small" id="weertext" role="status"></span></p>
         <div class="planline">
           <span class="planresult" id="planresult" aria-live="polite"><b id="planresstats">Nog geen route</b><span class="small" id="planresnote" hidden></span></span>
           <button type="button" class="small icon" id="planrev" hidden aria-pressed="false" aria-label="Route omdraaien" title="Route omdraaien">${raw(ICONS.swap)}</button>
@@ -718,6 +717,8 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home, e
           <legend class="sr">Wat wil je doen?</legend>
           ${tripOpt('loop', 'Rondrit', true)}${tripOpt('to', 'Ergens naartoe', false)}
         </fieldset>
+        <!-- Round trip only: let the weather pick the way out (into the wind first, or the driest side). -->
+        <p class="weerline" id="weerline" hidden><button type="button" class="small withico" id="weerbtn"><svg class="ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M3 9h10a3 3 0 1 0-3-3M3 14h15a3 3 0 1 1-3 3M3 19h6"/></svg>Richting op het weer</button><span class="small" id="weertext" role="status"></span></p>
         <button type="button" class="setupsum" id="setupsum" hidden><span id="setupsumtext"></span><span class="chev" aria-hidden="true">Wijzig</span></button>
         <button type="button" class="small" id="planundo" hidden>Laatste punt weghalen</button>
         ${configured ? '' : html`<p class="alarm" data-noplanner>Routes langs gewone wegen plannen kan nog niet: de sleutel van openrouteservice ontbreekt op de server. Een doel en routes over knooppunten werken wel.</p>`}

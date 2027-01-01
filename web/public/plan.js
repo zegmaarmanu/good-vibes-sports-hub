@@ -1442,7 +1442,7 @@
     plan();
   });
 
-  // Desktop: the map over the whole window, to look at the route; Esc or the button goes back.
+  // The map over the whole window (phone too), to look at the route; the button or Esc goes back.
   function bigMap(on) {
     root.classList.toggle('bigmap', on);
     var b = byId('bigmapbtn');
@@ -1723,6 +1723,7 @@
       return;
     }
     listOpen = on;
+    if (on && root.classList.contains('bigmap')) bigMap(false);   // the list is not a map: back to the normal screen
     root.classList.toggle('listview', on);
     byId('routelist').hidden = !on;
     byId('vwlist').setAttribute('aria-pressed', on ? 'true' : 'false');

@@ -407,10 +407,6 @@ ol.stoplist li { padding: 4px 0; }
   .plan-map .map { height: calc(100vh - 190px); min-height: 480px; border: 2px solid var(--ink); border-radius: 10px; }
   /* The planner uses the whole width of the window, not the page column: room for a big map. */
   .planner { width: calc(100vw - 64px); margin-left: calc(50% - 50vw + 32px); grid-template-columns: minmax(0, 1fr) 400px; }
-  .planner.bigmap .plan-map { position: fixed; inset: 0; z-index: 3000; top: 0; }
-  .planner.bigmap .plan-map .map { height: 100vh; border: 0; border-radius: 0; }
-  #bigmapbtn { background: var(--paper); --sh: 3px; }
-  .planner.bigmap #bigmapbtn { background: var(--on); color: var(--on-ink); box-shadow: none; }
   /* The same panel as on the phone, in the right column; "Opties" opens the rest in its place. */
   .plan-sheet { grid-column: 2; grid-row: 1; }
   .plan-options { grid-column: 2; grid-row: 1 / span 2; }
@@ -763,8 +759,9 @@ nav.top .navcta { order: 7; min-height: 44px; padding: 0 14px; margin: 0 var(--n
   --sh: 3px; border: 2px solid var(--ink); }   /* all four sides: the menu links' see-through bottom line must not apply */
 nav.top .navcta svg { width: 18px; height: 18px; display: block; }
 @media (max-width: 719px) {
-  nav.top .navcta { margin-left: auto; }
-  nav.top .brand { margin-right: 0; }
+  /* Logo left, everything else right, also in the planner where the lime button is left out. */
+  nav.top .navcta { margin-left: 0; }
+  nav.top .brand { margin-right: auto; }
 }
 
 /* === GPX import: one box, drop or tap; the sport only when the file does not say it === */
@@ -1024,3 +1021,13 @@ nav.top .brand { min-height: 44px; }
   .actmain .selhead { justify-content: space-between; }
   .actmain .selhead .pager { margin-left: 0; white-space: nowrap; }
 }
+
+/* The planner map over the whole screen, on every size: the button on the map, again to go back. */
+.planner.bigmap .plan-map { position: fixed; inset: 0; z-index: 3000; top: 0; }
+.planner.bigmap .plan-map .map { height: 100vh; height: 100dvh; border: 0; border-radius: 0; }
+#bigmapbtn { background: var(--paper); --sh: 3px; }
+.planner.bigmap #bigmapbtn { background: var(--on); color: var(--on-ink); box-shadow: none; }
+.plan-options .weerline { flex-wrap: wrap; margin: 0 0 10px; }
+/* Nothing of the menu over the big map: the header and the phone's tab bar step aside. */
+body:has(.planner.bigmap) nav.top { display: none; }
+.planner.bigmap .maplayers { bottom: calc(26px + env(safe-area-inset-bottom)); }
