@@ -100,3 +100,26 @@ export function barChart({ values, title, fmt = (v) => v, h = 180, axis = false,
   return `<figure class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">
 <text x="${L}" y="16" class="ctitle">${esc(title)}</text>${grid}${bars}</svg></figure>`;
 }
+
+/**
+ * A small picture of a route's shape: the line fitted in a w x h box, north up, with a dot where
+ * it starts. points: [[lat, lon, ...], ...]. At most `max` points are drawn. '' when there is no shape.
+ */
+export function routeThumb(points, { w = 96, h = 64, pad = 7, max = 80 } = {}) {
+  const all = (points || []).filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+  if (all.length < 2) return '';
+  const step = Math.max(1, (all.length - 1) / (max - 1));
+  const pts = [];
+  for (let i = 0; Math.round(i) < all.length - 1; i += step) pts.push(all[Math.round(i)]);
+  pts.push(all[all.length - 1]);
+  const k = Math.cos((pts[0][0] * Math.PI) / 180);             // a degree of longitude is shorter than one of latitude
+  const xs = pts.map((p) => p[1] * k), ys = pts.map((p) => -p[0]);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys);
+  const dx = Math.max(...xs) - x0, dy = Math.max(...ys) - y0;
+  const s = Math.min((w - 2 * pad) / (dx || 1e-9), (h - 2 * pad) / (dy || 1e-9));
+  const ox = (w - dx * s) / 2, oy = (h - dy * s) / 2;
+  const at = (i) => [((xs[i] - x0) * s + ox).toFixed(1), ((ys[i] - y0) * s + oy).toFixed(1)];
+  const d = pts.map((_, i) => `${i ? 'L' : 'M'}${at(i).join(' ')}`).join('');
+  const [sx, sy] = at(0);
+  return `<svg class="rthumb" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><path d="${d}"/><circle cx="${sx}" cy="${sy}" r="3.2"/></svg>`;
+}

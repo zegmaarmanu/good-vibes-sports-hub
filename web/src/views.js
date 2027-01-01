@@ -239,7 +239,7 @@ export function healthPage({ day, today, prev, next, d, charts, stats, last, fir
   const daynav = html`<div class="daynav"><a class="button small" href="/gezondheid?dag=${prev}" aria-label="Vorige dag">‹</a><form class="dayjump" action="/gezondheid" data-autosave><label><h2>${title}</h2><input type="date" name="dag" value="${day}" max="${today}" ${first ? html`min="${first}"` : ''} aria-label="Kies een dag"></label></form>${next ? html`<a class="button small" href="${next === today ? '/gezondheid' : `/gezondheid?dag=${next}`}" aria-label="Volgende dag">›</a>` : html`<span></span>`}</div>`;
   return layout({
     title: 'Gezondheid', active: 'gezondheid', wide: true, body: html`
-    <h1 class="sr-mobile">Gezondheid</h1>
+    <h1 class="sr-mobile hhead">Gezondheid</h1>
     ${last || first ? '' : html`<p class="empty">Nog geen gegevens van je watch. Open de Sports HUB-app op je watch met je telefoon in de buurt: de telefoon haalt dan alles op wat de watch nog bewaart (stappen, hartslag en slaap) en zet het hier.</p>`}
     <div class="hstats" data-hstats>
       <div class="panetabs" role="tablist" aria-label="Periode">${periods.map((p, i) => html`<button type="button" role="tab" id="hp-${p.key}" data-period="${p.key}" aria-controls="hs-${p.key}" aria-selected="${i ? 'false' : 'true'}"${i ? raw(' tabindex="-1"') : ''}>${p.label}</button>`)}</div>
@@ -372,20 +372,23 @@ const routeIcon = (r) => {
   return html`<span class="rkind" title="${label}${nodes ? ` over ${nodes}` : ''}"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">${raw(path)}</svg>${nodes ? html`<b class="rnet">${r.net === 'rwn' ? 'W' : 'F'}</b>` : ''}<span class="sr">${label}${nodes ? ` over ${nodes}` : ''}</span></span>`;
 };
 
+// "Rondrit · fietsknooppunten · 2 tussenstops": what kind of route it is, in words.
+const routeWhat = (r) => [(TRIP_ICONS[r.trip] || TRIP_ICONS.to)[0],
+  r.net ? (r.net === 'rwn' ? 'wandelknooppunten' : 'fietsknooppunten') : '',
+  Number(r.nstops) ? `${r.nstops} ${Number(r.nstops) === 1 ? 'tussenstop' : 'tussenstops'}` : ''].filter(Boolean).join(' · ');
+
 export function routesPage({ list, csrf, error }) {
   const inApp = !!(requestCtx.getStore() || {}).app;
   return layout({
     title: 'Routes', active: 'routes', wide: true, body: html`
-    <div class="listpage"><div class="listside">
-    <h1>Routes</h1>
-    ${gpxDrop({ action: '/routes/import', csrf, error })}
-    </div><div class="listmain">
+    <div class="centerpage">
+    <div class="pagehead"><h1>Routes</h1>${gpxDrop({ action: '/routes/import', csrf, error })}</div>
     ${list.length > 1 ? html`<form method="post" action="/routes/selectie" class="rideselect" id="routeselect" data-one="route" data-many="routes">
       <input type="hidden" name="csrf" value="${csrf}">
-      <div class="selhead"><button type="button" class="small" id="selstart" aria-pressed="false">Selecteren</button></div>` : ''}
+      <div class="selhead"><span class="muted small">${list.length} routes</span><button type="button" class="small" id="selstart" aria-pressed="false">Selecteren</button></div>` : ''}
     ${list.length ? html`<ul class="list routelist">${list.map((r) => html`<li>${list.length > 1 ? html`<label class="pick"><input type="checkbox" name="ids" value="${r.id}"><span class="sr">${r.name} kiezen</span></label>` : ''}<a href="/routes/${r.id}">
-      ${routeIcon(r)}
-      <span class="main"><b>${r.name}</b><span class="muted small">toegevoegd ${dateShort(r.created_at)}</span></span>
+      <span class="rpic">${r.thumb ? raw(r.thumb) : routeIcon(r)}</span>
+      <span class="main"><b>${r.name}</b><span class="muted small">${routeWhat(r)}</span><span class="muted small">toegevoegd ${dateShort(r.created_at)}</span></span>
       <span class="nums">${r.trip === 'target' ? html`<b>doel</b>` : html`<b>${km(r.distance_m)}</b><span class="muted small">↑ ${Math.round(r.ascent_m)} m</span>`}</span>
     </a>
     ${inApp ? html`<div class="rquick"><a class="button small primary" href="gvsports://follow?id=${r.id}&amp;start=1">Naar de watch</a></div>` : ''}
@@ -397,7 +400,7 @@ export function routesPage({ list, csrf, error }) {
       </div>
     </form>` : ''}
     ${list.length ? '' : html`<p class="empty">Nog geen routes. Plan er een; open ze daarna in de app en tik op <b>Start op de watch</b>.</p>`}
-    </div></div>
+    </div>
     ${planBar()}` });
 }
 

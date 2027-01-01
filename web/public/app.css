@@ -753,6 +753,36 @@ form.gpxdrop { margin: 12px var(--nb-s) 12px 0; }
 .gpxdrop label.drop { flex-direction: row; align-items: center; justify-content: flex-start; text-align: left; font-weight: 400; margin: 0; }
 .gpxdrop label.drop > span { align-items: flex-start; }
 
+/* Routes (2027-01-01): one centred column. Title and a small GPX import on one line, then the list;
+   every route shows a little map of its shape, what kind of route it is, and its numbers. */
+.centerpage { max-width: 860px; margin: 0 auto; }
+.pagehead h1 { margin-bottom: 0; }
+.pagehead form.gpxdrop { margin: 10px var(--nb-s) 14px 0; }
+@media (min-width: 700px) {
+  .pagehead { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 14px; }
+  .pagehead form.gpxdrop { flex: 0 1 460px; margin: 0; }
+  .pagehead .gpxdrop .drop { min-height: 52px; padding: 6px 14px; }
+}
+.rpic { flex: none; display: grid; place-items: center; width: 96px; height: 64px; border: 2px solid var(--ink); border-radius: var(--nb-r); background: var(--soft); overflow: hidden; }
+.rthumb { display: block; width: 100%; height: 100%; }
+.rthumb path { fill: none; stroke: var(--accent-ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.rthumb circle { fill: var(--paper); stroke: var(--ink); stroke-width: 2; }
+.routelist li > a { min-height: 84px; gap: 16px; }
+.routelist .rquick { padding-left: 112px; }
+.routelist .main b { font-size: 18px; }
+.routelist .nums b { font-size: 18px; }
+@media (hover: hover) { .routelist li > a:hover .rpic { background: var(--paper); } }
+@media (max-width: 600px) {
+  .rpic { width: 72px; height: 52px; }
+  .routelist li > a { gap: 12px; }
+  .routelist .main b, .routelist .nums b { font-size: 16px; }
+  .routelist .rquick { padding-left: 84px; }
+}
+/* Gezondheid sits in the middle of a wide screen. */
+.hstats, .hfoot, .hhead { margin-left: auto; margin-right: auto; }
+.hfoot, .hhead { max-width: 880px; }
+.hfoot { text-align: center; }
+
 /* Rides and routes on wide screens: filters and import on the left, the list on the right. */
 @media (min-width: 960px) {
   .listpage { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 0 40px; align-items: start; }

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { activityStats, ascentOf, hrZones, routeLength, routeKind, mergeRides } from '../src/stats.js';
 import { parseActivityGpx, parseRouteGpx, activityToGpx, safeFileName } from '../src/gpx.js';
-import { lineChart, barChart } from '../src/charts.js';
+import { lineChart, barChart, routeThumb } from '../src/charts.js';
 import { periodStats, weeksOf, yearSpan } from '../src/health.js';
 import { html, raw } from '../src/views.js';
 import { decodeLine, buildGraph, shortestPath } from '../src/network.js';
@@ -522,4 +522,15 @@ test('bar chart with an axis: numbers on the left, only the given labels, one ba
   assert.match(svg, /class="grid"/); assert.match(svg, />10k</);
   assert.equal((barChart({ values, title: 'x', axis: true, mark: -1 }).match(/bar accent/g) || []).length, 0);
   assert.match(barChart({ values: [{ label: 'a', value: 0 }], title: 'leeg' }), /<svg/);
+});
+
+test('routeThumb: a route shape that fits its box', () => {
+  assert.equal(routeThumb([]), ''); assert.equal(routeThumb([[51, 4]]), '');
+  const long = Array.from({ length: 1000 }, (_, i) => [51 + i / 10000, 4 + Math.sin(i / 100) / 100, 0]);
+  const svg = routeThumb(long);
+  assert.match(svg, /^<svg class="rthumb" viewBox="0 0 96 64"/);
+  const nums = svg.match(/d="([^"]+)"/)[1].split(/[ML ]/).filter(Boolean).map(Number);
+  assert.ok(nums.length <= 2 * 81);                               // at most 80 points are drawn
+  for (let i = 0; i < nums.length; i += 2) { assert.ok(nums[i] >= 0 && nums[i] <= 96); assert.ok(nums[i + 1] >= 0 && nums[i + 1] <= 64); }
+  assert.match(routeThumb([[51, 4], [51, 4]]), /<svg/);          // two equal points do not break it
 });

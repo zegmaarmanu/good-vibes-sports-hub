@@ -12,7 +12,7 @@ import { DEFAULT_LOOK, normalizeLook, watchFont, cleanFont } from './look.js';
 import { fontList, fontCategory, fontCss, fontNamesCss, fontTtf, fontFile } from './fonts.js';
 import { activityStats, ascentOf, hrPerPoint, hrZones, routeLength, routeKind, mergeRides } from './stats.js';
 import { parseActivityGpx, parseRouteGpx, activityToGpx, routeToGpx, safeFileName } from './gpx.js';
-import { lineChart, barChart } from './charts.js';
+import { lineChart, barChart, routeThumb } from './charts.js';
 import { cleanHealth, saveHealth, hasHealth, healthDay, healthTrend, periodStats, weeksOf, yearSpan, healthLast, healthFirstDay, HEALTH_SOURCES } from './health.js';
 import { localNodes, replaceNodes, routeNodes } from './nodes.js';
 import { POI_KINDS, PoiError, poisIn, replacePois } from './pois.js';
@@ -461,9 +461,21 @@ web.post(`/activiteiten${idParam}/verwijderen`, async (c) => {
 
 // === Routes ===
 
+const thumbCache = new Map();   // route id -> { key, svg }
 web.get('/routes', async (c) => {
   const list = (await sql`SELECT id, name, distance_m, ascent_m, created_at, source, jsonb_array_length(points) AS n,
       jsonb_array_length(stops) AS nstops, points->0 AS a, points->-1 AS b FROM routes ORDER BY created_at DESC`).map((r) => ({ ...r, ...routeKind(r) }));
+  // A little map per route. The points are only read for routes whose picture is not kept yet.
+  const key = (r) => `${r.n}:${JSON.stringify(r.a)}:${JSON.stringify(r.b)}`;
+  const miss = list.filter((r) => (thumbCache.get(String(r.id)) || {}).key !== key(r)).map((r) => r.id);
+  if (miss.length) {
+    const byId = new Map(list.map((r) => [String(r.id), r]));
+    for (const p of await sql`SELECT id, points FROM routes WHERE id IN ${sql(miss)}`) {
+      thumbCache.set(String(p.id), { key: key(byId.get(String(p.id))), svg: routeThumb(p.points) });
+    }
+  }
+  for (const id of thumbCache.keys()) if (!list.some((r) => String(r.id) === id)) thumbCache.delete(id);
+  for (const r of list) r.thumb = (thumbCache.get(String(r.id)) || {}).svg || '';
   return c.html(V.routesPage({ list, csrf: csrf(c), error: c.req.query('fout') ? 'In dat bestand stond geen route.' : '' }));
 });
 
