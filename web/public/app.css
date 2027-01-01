@@ -117,6 +117,14 @@ figure.chart svg { width: 100%; height: auto; display: block; overflow: visible;
 .chart .area { fill: var(--soft); }
 .chart .bar { fill: var(--ink); }
 .chart .bar.accent { fill: var(--accent); stroke: var(--ink); stroke-width: 1.5; }
+/* Under the pointer: the bar or the point on the line in the accent colour, and what it is worth. */
+.chart .bar { transition: fill .1s; }
+@media (hover: hover) { .chart .bar:hover { fill: var(--accent); stroke: var(--ink); stroke-width: 1.5; } }
+.chart .hovermark { pointer-events: none; }
+.chart .hovermark line { stroke: var(--accent-ink); stroke-width: 1.5; stroke-dasharray: 3 4; }
+.chart .hovermark circle { fill: var(--accent); stroke: var(--ink); stroke-width: 2; }
+.charttip { position: fixed; z-index: 2000; pointer-events: none; padding: 4px 10px; background: var(--accent); color: #000; border: 2px solid var(--ink); border-radius: var(--nb-r); box-shadow: 3px 3px 0 var(--ink); font-weight: 700; font-size: 14px; white-space: nowrap; }
+.charttip[hidden] { display: none; }
 
 /* Heart-rate zones: grey steps, the hardest zone in the accent colour */
 .zones .zone { display: grid; grid-template-columns: 36px 1fr 72px; gap: 10px; align-items: center; min-height: 34px; }
@@ -387,7 +395,7 @@ ol.stoplist li { padding: 4px 0; }
 .plan-sheet > .modes.trip, .startstep .seg.from { display: none; }
 .planner:is(.nostart, .noend) .maphint { display: none; }   /* the sheet already says it, right above the search */
 @media (max-width: 719px) {
-  .planner.listview .plan-sheet > :is(.sheetsearch, .startstep, .endline, .loopctl, .stopchips) { display: none; }
+  .planner.listview .plan-sheet > :is(.sheetsearch, .startstep, .endline, .loopctl, .weerline, .stopchips) { display: none; }
 }
 @media (max-width: 719px) and (prefers-reduced-motion: reduce) { .plan-options, .planner.opts-open .plan-options { transition: none; } }
 @media (min-width: 720px) {
@@ -444,6 +452,10 @@ fieldset.modes input:focus-visible + span, .seg input:focus-visible + span { out
 /* Round trip: length slider and, next to it, the departure direction */
 .loopctl { display: flex; align-items: center; gap: 16px; }
 .loopctl label.slider { flex: 1; min-width: 0; }
+.weerline { display: flex; align-items: center; gap: 10px; margin: 8px 0 0; }
+.weerline[hidden] { display: none; }
+.weerline button { flex: none; min-height: 40px; padding: 0 12px; font-size: 14px; margin: 0 var(--sh) 0 0; --sh: 3px; }
+.weerline span { min-width: 0; line-height: 1.3; }
 label.slider { display: flex; flex-direction: column; margin: 0; font-weight: 600; font-size: 15px; }
 .sliderhead { display: flex; align-items: baseline; justify-content: space-between; }
 label.slider output { font-size: 24px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
@@ -688,6 +700,19 @@ a.button.small { min-height: 44px; font-size: 15px; padding: 0 12px; }
 .dash-recent ul.list a { min-height: 56px; padding: 6px 0; }
 .dash-recent .morewrap { margin: 0; }
 .dash-weeks figure.chart { margin: 8px 0 0; }
+.dash .dashnone { margin: 0 0 4px; }
+/* Choosing a period brings its numbers, activities and chart in with a short movement. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes dash-rise { from { opacity: 0; transform: translateY(8px); } }
+  @keyframes dash-grow { from { transform: scaleY(0); } }
+  .dash .pane:not([hidden]) .stat, .dash [data-dashperiod]:not([hidden]) li { animation: dash-rise .28s ease-out backwards; }
+  .dash .pane:not([hidden]) .stat:nth-child(2), .dash [data-dashperiod]:not([hidden]) li:nth-child(2) { animation-delay: .04s; }
+  .dash .pane:not([hidden]) .stat:nth-child(3), .dash [data-dashperiod]:not([hidden]) li:nth-child(3) { animation-delay: .08s; }
+  .dash [data-dashperiod]:not([hidden]) li:nth-child(4) { animation-delay: .12s; }
+  .dash [data-dashperiod]:not([hidden]) li:nth-child(5) { animation-delay: .16s; }
+  .dash [data-dashperiod]:not([hidden]) li:nth-child(6) { animation-delay: .2s; }
+  .dash [data-dashperiod]:not([hidden]) .bar { transform-box: fill-box; transform-origin: bottom; animation: dash-grow .35s ease-out backwards; }
+}
 @media (max-width: 959px) {
   .dash-recent ul.list li:nth-child(n+4) { display: none; }   /* three on a phone, six when there is room */
 }

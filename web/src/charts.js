@@ -61,8 +61,11 @@ export function lineChart({ xs, ys, title, unit = '', fmtX = (x) => x, fmtY = (y
   // A value on its own between gaps would not show as a line: a dot.
   const dots = pts.filter((p, i) => (i === 0 || gapAfter.has(pts[i - 1][0])) && (i === pts.length - 1 || gapAfter.has(p[0])))
     .map((p) => `<circle cx="${sx(p[0]).toFixed(1)}" cy="${sy(p[1]).toFixed(1)}" r="3" class="dot${accent ? ' accent' : ''}"/>`).join('');
+  // For the hover read-out (app.js): at most 240 points as x, y and what to say there.
+  const every = Math.ceil(pts.length / 240);
+  const tips = esc(JSON.stringify(pts.filter((_, i) => i % every === 0).map((p) => [Math.round(sx(p[0])), Math.round(sy(p[1])), `${fmtX(p[0])} · ${fmtY(p[1])}${unit ? ` ${unit}` : ''}`]))).replace(/"/g, '&quot;');
   const area = fill ? `<path d="${d}L${sx(pts[pts.length - 1][0]).toFixed(1)},${sy(y0)}L${sx(pts[0][0]).toFixed(1)},${sy(y0)}Z" class="area"/>` : '';
-  return `<figure class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">
+  return `<figure class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}" data-tips="${tips}">
 <text x="${L}" y="16" class="ctitle">${esc(title)}${unit ? ` <tspan class="axis">(${esc(unit)})</tspan>` : ''}</text>
 ${grid}${area}<path d="${d}" class="${accent ? 'line accent' : 'line'}"/>${dots}</svg></figure>`;
 }

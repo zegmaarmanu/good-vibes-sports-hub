@@ -20,6 +20,7 @@ import { cleanStops, insertStops, insertStopsOrdered, stopsAlong, sortAlong, iti
 import { storeLinks, commitLinks, linesInBox } from './network.js';
 import { planOnNetwork, planOnNetworkLonger, planNetworkLoop } from './netplan.js';
 import { planFlat } from './flat.js';
+import { planWeather, WeatherError } from './weather.js';
 import { setNodeSource, SPORTS, SURFACES, profileFor, sportLabel, NETWORKS, PlanError, BusyError, orsRoom, planRoute, planNodeLoop, planDirectedLoop, planLoopVia, planLongerTo, networkNodes, plannerConfigured, searchAddress, suggestAddress, nameAt, reverseRefName } from './planner.js';
 
 export const app = new Hono();
@@ -330,6 +331,22 @@ web.use('*', async (c, next) => {
 });
 const csrf = (c) => auth.csrfToken(c);
 
+// Distance in the parts of a period: the days of this week or month, the months of this year.
+const WEEKDAYS = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'];
+function periodChart(unit, parts, today) {
+  const dayNo = (r) => Number(r.day.slice(8, 10));
+  return barChart({
+    title: unit === 'week' ? 'Afstand per dag (deze week)' : unit === 'month' ? 'Afstand per dag (deze maand)' : 'Afstand per maand (dit jaar)',
+    fmt: (v) => Math.round(v / 1000), axis: true,
+    mark: parts.findIndex((r) => (unit === 'year' ? r.day.slice(0, 7) === today.slice(0, 7) : r.day === today)),
+    values: parts.map((r, i) => ({
+      label: unit === 'week' ? WEEKDAYS[i] : unit === 'year' ? MONTHS[i] : (dayNo(r) % 7 === 1 ? String(dayNo(r)) : ''),
+      value: r.distance,
+      title: `${unit === 'year' ? MONTHS[i] : V.dateShort(r.day)}: ${V.km(r.distance)}`,
+    })),
+  });
+}
+
 web.get('/', async (c) => {
   const periods = [];
   for (const [label, unit] of [['Deze week', 'week'], ['Deze maand', 'month'], ['Dit jaar', 'year']]) {
@@ -338,8 +355,21 @@ web.get('/', async (c) => {
       FROM activities
       WHERE started_at >= date_trunc(${unit}, now() AT TIME ZONE 'Europe/Brussels') AT TIME ZONE 'Europe/Brussels'
       GROUP BY sport ORDER BY distance DESC`;
+    // The period's own activities and its own chart, shown when its tab is chosen.
+    const acts = await sql`SELECT id, name, sport, started_at, distance_m, duration_s, avg_hr FROM activities
+      WHERE started_at >= date_trunc(${unit}, now() AT TIME ZONE 'Europe/Brussels') AT TIME ZONE 'Europe/Brussels'
+      ORDER BY started_at DESC LIMIT 6`;
+    const bucket = unit === 'year' ? 'month' : 'day';
+    const parts = await sql`
+      SELECT to_char(d, 'YYYY-MM-DD') AS day, coalesce(sum(a.distance_m), 0) AS distance
+      FROM generate_series(
+        date_trunc(${unit}, now() AT TIME ZONE 'Europe/Brussels'),
+        date_trunc(${unit}, now() AT TIME ZONE 'Europe/Brussels') + ('1 ' || ${unit})::interval - ('1 ' || ${bucket})::interval,
+        ('1 ' || ${bucket})::interval) AS d
+      LEFT JOIN activities a ON date_trunc(${bucket}, a.started_at AT TIME ZONE 'Europe/Brussels') = d
+      GROUP BY d ORDER BY d`;
     periods.push({
-      label,
+      label, acts, chart: rows.length ? String(periodChart(unit, parts, localToday())) : '',
       count: rows.reduce((a, r) => a + r.count, 0),
       distance: rows.reduce((a, r) => a + r.distance, 0),
       duration: rows.reduce((a, r) => a + r.duration, 0),
@@ -572,6 +602,16 @@ web.get('/plannen/suggesties', async (c) => {
 web.get('/plannen/adres', async (c) => {
   const q = c.req.query();
   return c.json({ name: await nameAt({ lat: q.lat, lon: q.lon }) });
+});
+
+// Which way a round trip should leave, from wind and rain (see weather.js).
+web.get('/plannen/weer', async (c) => {
+  const q = c.req.query();
+  try {
+    return c.json(await planWeather({ start: [q.lat, q.lon], km: q.km, sport: q.sport }));
+  } catch (e) {
+    return c.json({ error: e instanceof WeatherError ? e.message : 'Het weerbericht lukte niet.' }, e instanceof WeatherError ? 400 : 502);
+  }
 });
 
 web.get('/plannen/zoek', async (c) => {

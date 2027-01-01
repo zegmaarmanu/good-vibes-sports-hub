@@ -534,3 +534,36 @@ test('routeThumb: a route shape that fits its box', () => {
   for (let i = 0; i < nums.length; i += 2) { assert.ok(nums[i] >= 0 && nums[i] <= 96); assert.ok(nums[i + 1] >= 0 && nums[i + 1] <= 64); }
   assert.match(routeThumb([[51, 4], [51, 4]]), /<svg/);          // two equal points do not break it
 });
+
+test('weatherAdvice: into the wind, unless rain is likely there and another side is drier', async () => {
+  const { weatherAdvice, rideHours, planWeather } = await import('../src/weather.js');
+  assert.equal(rideHours(30), 2); assert.equal(rideHours(10, 'walk'), 2); assert.equal(rideHours(400), 8); assert.equal(rideHours(1), 1);
+  const same = (p) => Array.from({ length: 8 }, () => [p, p]);
+  // Wind from the south-west, dry everywhere: leave to the south-west.
+  let a = weatherAdvice({ wind: [{ speed: 20, dir: 220 }, { speed: 24, dir: 230 }], rainHere: [10, 10], rainBy: same(10) });
+  assert.equal(a.heading, 225); assert.equal(a.why, 'wind'); assert.equal(a.wind.kmh, 22); assert.equal(a.text, 'Wind 22 km/u uit ZW · tegenwind eerst · regenkans 10 %');
+  // 350° and 10° are north, not south.
+  a = weatherAdvice({ wind: [{ speed: 15, dir: 350 }, { speed: 15, dir: 10 }], rainHere: [0], rainBy: same(0) });
+  assert.equal(a.heading, 0);
+  // Rain likely into the wind, the east much drier: go east.
+  const by = same(80); by[2] = [30, 30];
+  a = weatherAdvice({ wind: [{ speed: 20, dir: 225 }], rainHere: [80], rainBy: by });
+  assert.equal(a.heading, 90); assert.equal(a.why, 'rain'); assert.equal(a.rain.there, 30); assert.match(a.text, /^Droogst richting O: regenkans 30 % \(80 % tegen de wind in\)/);
+  // A little drier elsewhere is not enough against the wind.
+  const by2 = same(40); by2[2] = [25, 25];
+  assert.equal(weatherAdvice({ wind: [{ speed: 20, dir: 225 }], rainHere: [40], rainBy: by2 }).why, 'wind');
+  // Hardly any wind: the drier side wins sooner.
+  assert.equal(weatherAdvice({ wind: [{ speed: 4, dir: 225 }], rainHere: [40], rainBy: by2 }).heading, 90);
+  assert.throws(() => weatherAdvice({ wind: [], rainHere: [], rainBy: [] }));
+
+  // The request: nine rounded places, as many hours as the trip takes; an outage gives a clear message.
+  let url = '';
+  const place = (dir) => ({ hourly: { wind_speed_10m: [18, 18], wind_direction_10m: [dir, dir], precipitation_probability: [5, 5] } });
+  const ok = async (u) => { url = String(u); return { ok: true, json: async () => Array.from({ length: 9 }, () => place(270)) }; };
+  const w = await planWeather({ start: [50.12345, 4.98765], km: 40, sport: 'bike' }, ok);
+  assert.equal(w.heading, 270); assert.equal(w.hours, 2);
+  const q = new URL(url).searchParams;
+  assert.equal(q.get('latitude').split(',').length, 9); assert.equal(q.get('latitude').split(',')[0], '50.12'); assert.equal(q.get('forecast_hours'), '2');
+  await assert.rejects(planWeather({ start: [51.5, 3.5], km: 40 }, async () => ({ ok: false, status: 500 })), /niet bereikbaar/);
+  await assert.rejects(planWeather({ start: ['x', 4], km: 40 }, ok), /vertrekpunt/);
+});

@@ -84,6 +84,8 @@ document.querySelectorAll('[data-panes]').forEach(function (box) {
       document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
     });
     if (focus) tab.focus();
+    // Overzicht: the activities and the chart of the chosen period (see dashboardPage).
+    if (name === 'periode') document.querySelectorAll('[data-dashperiod]').forEach(function (x) { x.hidden = 'tab-periode-' + x.dataset.dashperiod !== tab.id; });
     try { sessionStorage.setItem('pane:' + name, tab.id); } catch (e) { /* private mode */ }
   }
   tabs.forEach(function (t, i) {
@@ -190,3 +192,52 @@ document.querySelectorAll('[data-panes]').forEach(function (box) {
 })();
 
 document.documentElement.classList.add('js');
+
+// Charts: under the pointer a bar or a point on a line says its value, in the accent colour.
+(function () {
+  var charts = document.querySelectorAll('figure.chart svg');
+  if (!charts.length) return;
+  var tip = document.createElement('div');
+  tip.className = 'charttip'; tip.hidden = true; tip.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(tip);
+  function say(text, x, y) {
+    tip.textContent = text; tip.hidden = false;
+    var w = tip.offsetWidth;
+    tip.style.left = Math.max(4, Math.min(window.innerWidth - w - 4, x - w / 2)) + 'px';
+    tip.style.top = Math.max(4, y - tip.offsetHeight - 10) + 'px';
+  }
+  function hush() { tip.hidden = true; }
+  var NS = 'http://www.w3.org/2000/svg';
+  charts.forEach(function (svg) {
+    // Bars: the browser's own slow tooltip makes way for ours.
+    svg.querySelectorAll('rect.bar').forEach(function (bar) {
+      var t = bar.querySelector('title');
+      if (!t || !t.textContent) return;
+      bar.dataset.tip = t.textContent; t.remove();
+      bar.addEventListener('pointerenter', function () { var r = bar.getBoundingClientRect(); say(bar.dataset.tip, r.left + r.width / 2, r.top); });
+      bar.addEventListener('pointerleave', hush);
+    });
+    // Lines: a marker on the nearest point.
+    var pts = [];
+    try { pts = JSON.parse(svg.dataset.tips || '[]'); } catch (e) { /* no read-out */ }
+    if (pts.length < 2) return;
+    var mark = document.createElementNS(NS, 'g');
+    mark.setAttribute('class', 'hovermark'); mark.style.display = 'none';
+    mark.innerHTML = '<line y1="0" y2="0"/><circle r="5"/>';
+    svg.appendChild(mark);
+    var vb = svg.viewBox.baseVal;
+    function move(e) {
+      var r = svg.getBoundingClientRect(), x = (e.clientX - r.left) * vb.width / r.width, best = pts[0];
+      for (var i = 1; i < pts.length; i++) if (Math.abs(pts[i][0] - x) < Math.abs(best[0] - x)) best = pts[i];
+      mark.style.display = '';
+      mark.setAttribute('transform', 'translate(' + best[0] + ',0)');
+      mark.firstChild.setAttribute('y1', best[1]); mark.firstChild.setAttribute('y2', vb.height - 24);
+      mark.lastChild.setAttribute('cy', best[1]);
+      say(best[2], r.left + best[0] * r.width / vb.width, r.top + best[1] * r.height / vb.height);
+    }
+    svg.addEventListener('pointermove', move);
+    svg.addEventListener('pointerdown', move);
+    svg.addEventListener('pointerleave', function () { mark.style.display = 'none'; hush(); });
+  });
+  window.addEventListener('scroll', hush, { passive: true });
+})();

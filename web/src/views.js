@@ -252,6 +252,7 @@ export function healthPage({ day, today, prev, next, d, charts, stats, last, fir
     ${last || first ? html`<p class="muted small hfoot">${last ? html`Laatst opgehaald van de watch: ${dateLong(last)}.` : ''}${first ? html` Gegevens vanaf ${dayName(first, { day: 'numeric', month: 'long', year: 'numeric' })}.` : ''}</p>` : ''}` });
 }
 
+const PKEYS = ['week', 'maand', 'jaar'];
 export function dashboardPage({ periods, weeks, recent, today }) {
   const period = (p) => html`<div class="stats">${stat(km(p.distance), 'afstand')}${stat(duration(p.duration), 'tijd')}${stat(p.count, p.count === 1 ? 'activiteit' : 'activiteiten')}</div>
         ${p.bySport.length ? html`<p class="muted small">${p.bySport.map((s, i) => html`${i ? ' · ' : ''}${sportLabel(s.sport)} ${km(s.distance)}`)}</p>` : html`<p class="muted small">Nog niets gereden.</p>`}`;
@@ -261,11 +262,14 @@ export function dashboardPage({ periods, weeks, recent, today }) {
     <h1 class="sr-mobile">Overzicht</h1>
     ${todayLine(today)}
     <div class="dash">
-      <section class="dash-period" aria-label="Totalen">${panes('periode', periods.map((p, i) => ({ key: ['week', 'maand', 'jaar'][i], label: p.label, body: period(p) })))}</section>
-      <section class="dash-recent"><h2>Laatste activiteiten</h2>
-        ${activityList(recent.slice(0, 6))}
+      <section class="dash-period" aria-label="Totalen">${panes('periode', periods.map((p, i) => ({ key: PKEYS[i], label: p.label, body: period(p) })))}</section>
+      <section class="dash-recent">
+        ${periods.map((p, i) => html`<div data-dashperiod="${PKEYS[i]}"${i ? raw(' hidden') : ''}>
+          <h2>${p.acts.length ? `Activiteiten ${p.label.toLowerCase()}` : 'Laatste activiteiten'}</h2>
+          ${p.acts.length || !recent.length ? '' : html`<p class="muted small dashnone">Nog niets ${p.label.toLowerCase()}.</p>`}
+          ${activityList(p.acts.length ? p.acts : recent.slice(0, 6))}</div>`)}
         ${recent.length ? html`<p class="morewrap"><a href="/activiteiten" class="more">Alle activiteiten ›</a></p>` : ''}</section>
-      <section class="dash-weeks">${raw(weeks)}</section>
+      <section class="dash-weeks">${periods.map((p, i) => html`<div data-dashperiod="${PKEYS[i]}"${i ? raw(' hidden') : ''}>${raw(p.chart || weeks)}</div>`)}</section>
     </div>
     ${planBar()}` });
 }
@@ -618,6 +622,7 @@ export function planPage({ configured, sports, surfaces, networks, csrf, home, e
             <span class="lock" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16"><rect x="2.5" y="7" width="11" height="8" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="2"/></svg></span>
           </div>
         </div>
+        <p class="weerline" id="weerline" hidden><button type="button" class="small withico" id="weerbtn"><svg class="ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M3 9h10a3 3 0 1 0-3-3M3 14h15a3 3 0 1 1-3 3M3 19h6"/></svg>Richting op het weer</button><span class="small" id="weertext" role="status"></span></p>
         <div class="planline">
           <span class="planresult" id="planresult" aria-live="polite"><b id="planresstats">Nog geen route</b><span class="small" id="planresnote" hidden></span></span>
           <button type="button" class="small icon" id="planrev" hidden aria-pressed="false" aria-label="Route omdraaien" title="Route omdraaien">${raw(ICONS.swap)}</button>

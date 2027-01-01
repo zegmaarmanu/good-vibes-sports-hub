@@ -304,6 +304,7 @@
     byId('planerror').hidden = true;
     root.querySelectorAll('[data-for]').forEach(function (x) { var f = x.dataset.for; x.hidden = f === 'to' ? trip() !== 'to' : f === 'len' ? !lenShown() : f !== m; });
     byId('dial').hidden = m !== 'loop' && m !== 'point' && m !== 'nodes';   // somewhere else: which side the route bends to
+    byId('weerline').hidden = m !== 'loop';                                   // the weather only picks the way a round trip leaves
     hint(curHint());
     if (m === 'target' && picked.length > 1) picked = picked.slice(-1);
     // Sport only matters where the profile is not set by the network.
@@ -1382,6 +1383,21 @@
     inp.value = v;
     inp.dispatchEvent(new Event('change', { bubbles: true }));
   }
+  // --- direction from the weather: into the wind first, or the driest side (see weather.js) ---
+  byId('weerbtn').addEventListener('click', function () {
+    var s = start(), out = byId('weertext'), btn = byId('weerbtn');
+    if (!s) { out.textContent = 'Kies eerst een vertrekpunt.'; return; }
+    btn.disabled = true; out.textContent = 'Weerbericht ophalen…';
+    fetch('/plannen/weer?' + new URLSearchParams({ lat: s.lat, lon: s.lon, km: val('km'), sport: loopType() === 'rwn' ? 'walk' : val('sport') }), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (w) {
+        btn.disabled = false;
+        if (w.error || typeof w.heading !== 'number') { out.textContent = w.error || 'Het weerbericht lukte niet.'; return; }
+        out.textContent = w.text;
+        setDir(w.heading);
+      })
+      .catch(function () { btn.disabled = false; out.textContent = 'Het weerbericht is nu niet bereikbaar. Kies de richting zelf.'; });
+  });
   function dirAt(e) {         // compass point under the finger, or null in the middle
     var r = dial.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
     if (Math.sqrt(x * x + y * y) < r.width * 0.22) return null;
