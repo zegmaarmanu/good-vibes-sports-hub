@@ -1137,32 +1137,25 @@ static void prv_rdet_update(Layer *layer, GContext *ctx) {
     else snprintf(buf, sizeof(buf), "+%d m", r->ascent);
   }
   if (r->stops) snprintf(buf + strlen(buf), sizeof(buf) - strlen(buf), "%s%d stop%s", buf[0] ? " \xc2\xb7 " : "", r->stops, r->stops == 1 ? "" : "s");
+  if (r->junctions > 0) snprintf(buf + strlen(buf), sizeof(buf) - strlen(buf), "%s%d junctions", buf[0] ? " \xc2\xb7 " : "", r->junctions);
   if (r->kind == 0 && r->km10 >= 0) snprintf(buf, sizeof(buf), "Update the phone app for more");
   graphics_context_set_text_color(ctx, C_DIM);
   graphics_draw_text(ctx, buf, f18, GRect(6, 124, w - 28, 22), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
 
-  // The junctions in order, as signs: two rows of five, the last one "+n" when there are more.
+  // The junctions in order, as plain numbers over two lines. Signs of this size cannot hold
+  // two digits; what does not fit ends in "...". How many there are is in the line above.
   if (r->refs[0]) {
-    const int rad = 16, step = 35, x0 = 6 + rad;
-    int n = 0;
+    char line[96]; int n = 0;
     const char *p = r->refs;
-    while (*p && n < 10) {
+    while (*p && n < (int)sizeof(line) - 3) {
       while (*p == ' ') p++;
       if (!*p) break;
-      char ref[8]; int k = 0;
-      while (*p && *p != ' ' && k < (int)sizeof(ref) - 1) ref[k++] = *p++;
-      while (*p && *p != ' ') p++;
-      ref[k] = 0;
-      if (strcmp(ref, "...") == 0) break;
-      int left = r->junctions - n;
-      GPoint c = GPoint(x0 + (n % 5) * step, 166 + (n / 5) * 38);
-      if (n == 9 && left > 1) {
-        snprintf(ref, sizeof(ref), "+%d", left);
-        graphics_context_set_text_color(ctx, C_FG);
-        graphics_draw_text(ctx, ref, f18b, GRect(c.x - rad, c.y - 12, 2 * rad + 4, 22), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
-      } else prv_draw_node_sign(ctx, c, rad, ref);
-      n++;
+      if (n) { line[n++] = ' '; line[n++] = ' '; }
+      while (*p && *p != ' ' && n < (int)sizeof(line) - 1) line[n++] = *p++;
     }
+    line[n] = 0;
+    graphics_context_set_text_color(ctx, C_FG);
+    graphics_draw_text(ctx, line, f24b, GRect(6, 146, w - 28, 58), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
   } else if (r->shape[0]) {
     prv_draw_shape(ctx, GRect(10, 150, w - 40, 72), r->shape, r->loop);
   } else if (r->km10 < 0) {
