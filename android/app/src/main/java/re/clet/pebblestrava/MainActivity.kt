@@ -117,9 +117,9 @@ class MainActivity : AppCompatActivity() {
             tabs[key] = t
             bar.addView(t)
         }
-        tab("home", "Overzicht", 0.95f) { open("/") }
+        // Overzicht and Activiteiten are one page on the site (2027-01-01): one tab, which is also the start.
         tab("ritten", "Activiteiten", 1.1f) { open("/activiteiten") }
-        tab("routes", "Routes", 0.75f) { open("/routes") }
+        tab("routes", "Routes", 0.9f) { open("/routes") }
         tab("gezondheid", "Gezondheid", 1.05f) { open("/gezondheid") }
         tab("gear", "⚙", 0.6f) { startActivity(Intent(this, SettingsActivity::class.java)) }
 
@@ -231,10 +231,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun markTab(path: String) {
         val key = when {
-            path.startsWith("/activiteiten") || path.startsWith("/ritten") -> "ritten"
+            path == "/" || path.isEmpty() || path.startsWith("/activiteiten") || path.startsWith("/ritten") -> "ritten"
             path.startsWith("/routes") -> "routes"
             path.startsWith("/gezondheid") -> "gezondheid"
-            path == "/" || path.isEmpty() -> "home"
             else -> ""
         }
         for ((k, t) in tabs) {

@@ -1000,3 +1000,28 @@ button.tile[aria-pressed="true"] span { color: inherit; opacity: .85; }
 }
 .actchart .chart .axis { font-size: 20px; }
 .actchart .chart .ctitle { font-size: 22px; }
+
+/* Phone pass (2027-01-01): what you tap is at least 44 px, also where the look stays smaller. */
+nav.top .brand { min-height: 44px; }
+.split .crumb a { position: relative; }
+.split .crumb a::after { content: ""; position: absolute; inset: -6px -10px; }
+.weerline button { min-height: 44px; }
+.dayjump label { min-height: 44px; display: flex; align-items: center; justify-content: center; }
+.actwhen .button { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; font-size: 1.3rem; }
+.pv-tag { font-size: 12px; }
+@media (max-width: 699px) {
+  /* Activiteiten: the choice, its numbers and the first rides on one screen. The count is already
+     among the numbers; Vandaag moves under the list (Gezondheid is one tab away). */
+  .acthead { margin-bottom: 8px; }
+  .actgrid { display: flex; flex-direction: column; }
+  .actside, .actmain { display: contents; }
+  .actgrid .todayline { order: 9; margin-top: 16px; }
+  .actwhen { margin-bottom: 6px; }
+  .stats.grid2 { margin: 4px 0; }
+  .stats.grid2 .stat b { font-size: 16px; white-space: nowrap; }
+  .stats.grid2 .stat span { font-size: 12px; }
+  .actinsight { margin: 4px 0 6px; }
+  .actcount { display: none; }
+  .actmain .selhead { justify-content: space-between; }
+  .actmain .selhead .pager { margin-left: 0; white-space: nowrap; }
+}

@@ -327,12 +327,12 @@ export function activitiesPage({ list, sport, periode, on, span, tot, before, ch
     </nav>` : '';
   const ptab = (key) => html`<a href="${at({ periode: key, op: null })}" class="${periode === key ? 'on' : ''}"${periode === key ? raw(' aria-current="true"') : ''}>${PERIOD_LABELS[key]}</a>`;
   const stab = (key, label) => html`<a href="${at({ sport: key })}" class="${(sport || '') === key ? 'on' : ''}" title="${label}"${(sport || '') === key ? raw(' aria-current="true"') : ''}>${key ? html`${sportIcon(key, 22)}<span class="sr">${label}</span>` : label}</a>`;
-  const count = html`<span class="muted small">${nf0.format(tot.count)} ${tot.count === 1 ? 'activiteit' : 'activiteiten'}</span>`;
+  const count = html`<span class="muted small actcount">${nf0.format(tot.count)} ${tot.count === 1 ? 'activiteit' : 'activiteiten'}</span>`;
   return layout({
     title: 'Activiteiten', active: 'ritten', wide: true, body: html`
     <div class="actpage${any ? ' abovefold' : ''}">
     <div class="acthead">
-      <h1>Activiteiten</h1>
+      <h1 class="sr-mobile">Activiteiten</h1>
       <nav class="tabs" aria-label="Periode">${ptab('week')}${ptab('maand')}${ptab('jaar')}${ptab('alles')}</nav>
       <nav class="tabs sporttabs" aria-label="Sport">${stab('', 'Alles')}${stab('cycling', 'Fietsen')}${stab('running', 'Lopen')}${stab('walking', 'Wandelen')}</nav>
     </div>
@@ -343,7 +343,7 @@ export function activitiesPage({ list, sport, periode, on, span, tot, before, ch
         <h2>${what}${sport ? html` <span class="muted">· ${sportLabel(sport).toLowerCase()}</span>` : ''}</h2>
         ${periode === 'alles' ? '' : span.next ? html`<a class="button small" href="${at({ op: span.next })}" rel="next" aria-label="Volgende ${unitWord}">›</a>` : html`<span class="button small off" aria-hidden="true">›</span>`}
       </div>
-      <div class="stats grid2">${stat(km(tot.distance), 'afstand')}${stat(duration(tot.duration), 'tijd')}${stat(nf0.format(tot.count), tot.count === 1 ? 'activiteit' : 'activiteiten')}${stat(`${nf0.format(Math.round(tot.ascent))} m`, 'stijgen')}</div>
+      <div class="stats grid2">${stat(tot.distance >= 1e6 ? `${nf0.format(Math.round(tot.distance / 1000))} km` : km(tot.distance), 'afstand')}${stat(duration(tot.duration), 'tijd')}${stat(nf0.format(tot.count), tot.count === 1 ? 'activiteit' : 'activiteiten')}${stat(`${nf0.format(Math.round(tot.ascent))} m`, 'stijgen')}</div>
       ${insight ? html`<p class="muted small actinsight">${insight}</p>` : ''}
       ${chart ? html`<div class="actchart">${raw(chart)}</div>` : ''}
       ${todayLine(today)}
@@ -436,7 +436,7 @@ const KINDS = {
 };
 const routeKindKeys = (r) => [KINDS[r.trip] ? r.trip : 'to', ...(KINDS[r.net] ? [r.net] : [])];
 const kindChip = (k) => html`<span class="kind${KINDS[k].cls || ''}" title="${KINDS[k].label}">${KINDS[k].icon()}<span class="sr">${KINDS[k].label}</span></span>`;
-const routeWhen = (r) => [Number(r.nstops) ? `${r.nstops} ${Number(r.nstops) === 1 ? 'tussenstop' : 'tussenstops'}` : '', `toegevoegd ${dateShort(r.created_at)}`].filter(Boolean).join(' · ');
+const routeWhen = (r) => [Number(r.nstops) ? `${r.nstops} ${Number(r.nstops) === 1 ? 'tussenstop' : 'tussenstops'}` : '', dateShort(r.created_at)].filter(Boolean).join(' · ');
 // Filters above the list: one button per kind of route that is in the list (app.js).
 const routeFilters = (list) => {
   const have = ['rcn', 'rwn', 'loop', 'to', 'target'].filter((k) => list.some((r) => routeKindKeys(r).includes(k)));
@@ -452,7 +452,7 @@ export function routesPage({ list, csrf, error }) {
   return layout({
     title: 'Routes', active: 'routes', wide: true, body: html`
     <div class="centerpage"><div class="${list.length ? 'abovefold' : ''}">
-    <div class="pagehead"><h1>Routes</h1></div>
+    <div class="pagehead sr-mobile"><h1>Routes</h1></div>
     ${error ? html`<p class="alarm">${error}</p>` : ''}
     ${list.length > 1 ? html`<form method="post" action="/routes/selectie" class="rideselect" id="routeselect" data-one="route" data-many="routes">
       <input type="hidden" name="csrf" value="${csrf}">

@@ -41,6 +41,9 @@ app.use('*', secureHeaders({
 }));
 app.use('*', bodyLimit({ maxSize: 25 * 1024 * 1024, onError: (c) => c.text('Bestand te groot (max. 25 MB)', 413) }));
 
+// Scripts and styles change with every deploy: the browser and the app ask again each time
+// (answered with "not changed" when they are the same), so nobody keeps an old planner.
+app.use('/static/*', async (c, next) => { await next(); c.header('Cache-Control', 'no-cache'); });
 app.use('/static/leaflet/*', serveStatic({ root: './node_modules/leaflet/dist', rewriteRequestPath: (p) => p.replace(/^\/static\/leaflet/, '') }));
 app.use('/static/*', serveStatic({ root: './public', rewriteRequestPath: (p) => p.replace(/^\/static/, '') }));
 
