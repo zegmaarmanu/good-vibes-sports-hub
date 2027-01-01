@@ -333,65 +333,88 @@ const csrf = (c) => auth.csrfToken(c);
 
 // Distance in the parts of a period: the days of this week or month, the months of this year.
 const WEEKDAYS = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'];
-function periodChart(unit, parts, today) {
-  const dayNo = (r) => Number(r.day.slice(8, 10));
-  return barChart({
-    title: unit === 'week' ? 'Afstand per dag (deze week)' : unit === 'month' ? 'Afstand per dag (deze maand)' : 'Afstand per maand (dit jaar)',
-    fmt: (v) => Math.round(v / 1000), axis: true,
-    mark: parts.findIndex((r) => (unit === 'year' ? r.day.slice(0, 7) === today.slice(0, 7) : r.day === today)),
-    values: parts.map((r, i) => ({
-      label: unit === 'week' ? WEEKDAYS[i] : unit === 'year' ? MONTHS[i] : (dayNo(r) % 7 === 1 ? String(dayNo(r)) : ''),
-      value: r.distance,
-      title: `${unit === 'year' ? MONTHS[i] : V.dateShort(r.day)}: ${V.km(r.distance)}`,
-    })),
-  });
-}
-
-web.get('/', async (c) => {
-  const periods = [];
-  for (const [label, unit] of [['Deze week', 'week'], ['Deze maand', 'month'], ['Dit jaar', 'year']]) {
-    const rows = await sql`
-      SELECT sport, count(*)::int AS count, coalesce(sum(distance_m), 0) AS distance, coalesce(sum(duration_s), 0)::int AS duration
-      FROM activities
-      WHERE started_at >= date_trunc(${unit}, now() AT TIME ZONE 'Europe/Brussels') AT TIME ZONE 'Europe/Brussels'
-      GROUP BY sport ORDER BY distance DESC`;
-    // The period's own activities and its own chart, shown when its tab is chosen.
-    const acts = await sql`SELECT id, name, sport, started_at, distance_m, duration_s, avg_hr FROM activities
-      WHERE started_at >= date_trunc(${unit}, now() AT TIME ZONE 'Europe/Brussels') AT TIME ZONE 'Europe/Brussels'
-      ORDER BY started_at DESC LIMIT 6`;
-    const bucket = unit === 'year' ? 'month' : 'day';
-    const parts = await sql`
-      SELECT to_char(d, 'YYYY-MM-DD') AS day, coalesce(sum(a.distance_m), 0) AS distance
-      FROM generate_series(
-        date_trunc(${unit}, now() AT TIME ZONE 'Europe/Brussels'),
-        date_trunc(${unit}, now() AT TIME ZONE 'Europe/Brussels') + ('1 ' || ${unit})::interval - ('1 ' || ${bucket})::interval,
-        ('1 ' || ${bucket})::interval) AS d
-      LEFT JOIN activities a ON date_trunc(${bucket}, a.started_at AT TIME ZONE 'Europe/Brussels') = d
-      GROUP BY d ORDER BY d`;
-    periods.push({
-      label, acts, chart: rows.length ? String(periodChart(unit, parts, localToday())) : '',
-      count: rows.reduce((a, r) => a + r.count, 0),
-      distance: rows.reduce((a, r) => a + r.distance, 0),
-      duration: rows.reduce((a, r) => a + r.duration, 0),
-      bySport: rows,
-    });
+// Overzicht and Activiteiten are one page: a period (week, month, year, everything) and a sport
+// are chosen at the top; the numbers and a chart for that choice on one side, its activities
+// on the other. ?periode=week|maand|jaar|alles &sport= &op=YYYY-MM-DD (a day in the period) &pagina=
+const PERIODS = { week: 'week', maand: 'month', jaar: 'year', alles: null };
+const actThumbCache = new Map();   // activity id -> { key, svg }
+const activitiesOverview = async (c) => {
+  const q = c.req.query();
+  const sport = SPORT_KEYS.includes(q.sport) ? q.sport : null;
+  const today = localToday();
+  let periode = Object.hasOwn(PERIODS, q.periode) ? q.periode : null;
+  if (!periode) {
+    // Nothing chosen: the shortest period that has the latest activity in it, so the page never opens empty.
+    const [last] = await sql`SELECT (date_trunc('week', ${today}::date) <= d) AS week, (date_trunc('month', ${today}::date) <= d) AS maand, (date_trunc('year', ${today}::date) <= d) AS jaar
+      FROM (SELECT (max(started_at) AT TIME ZONE 'Europe/Brussels')::date AS d FROM activities WHERE ${sport}::text IS NULL OR sport = ${sport}) x`;
+    periode = !last || last.week === null || last.week ? 'week' : last.maand ? 'maand' : last.jaar ? 'jaar' : 'alles';
   }
-  const weekRows = await sql`
-    SELECT to_char(w, 'YYYY-MM-DD') AS week, coalesce(sum(a.distance_m), 0) AS distance
-    FROM generate_series(
-      date_trunc('week', now() AT TIME ZONE 'Europe/Brussels') - interval '11 weeks',
-      date_trunc('week', now() AT TIME ZONE 'Europe/Brussels'), interval '1 week') AS w
-    LEFT JOIN activities a ON date_trunc('week', a.started_at AT TIME ZONE 'Europe/Brussels') = w
-    GROUP BY w ORDER BY w`;
-  const weeks = barChart({
-    title: 'Afstand per week (laatste 12 weken)',
-    fmt: (v) => Math.round(v / 1000),
-    values: weekRows.map((r) => ({ label: r.week.slice(8, 10).replace(/^0/, '') + '/' + r.week.slice(5, 7).replace(/^0/, ''), value: r.distance, title: `week van ${V.dateShort(r.week)}: ${V.km(r.distance)}` })),
-  });
-  const recent = await sql`SELECT id, name, sport, started_at, distance_m, duration_s, avg_hr FROM activities ORDER BY started_at DESC LIMIT 8`;
-  const today = (await hasHealth()) ? await healthDay(localToday()) : null;
-  return c.html(V.dashboardPage({ periods, weeks: String(weeks), recent, today }));
-});
+  const unit = PERIODS[periode];
+  const on = /^\d{4}-\d{2}-\d{2}$/.test(q.op || '') && q.op <= today ? q.op : today;
+  // The period's first day, the first day after it, and the periods before and after.
+  let span = { a: null, b: null, prev: null, next: null, before: null };
+  if (unit) {
+    [span] = await sql`SELECT to_char(s, 'YYYY-MM-DD') AS a, to_char(s + i, 'YYYY-MM-DD') AS b,
+        to_char(s - i, 'YYYY-MM-DD') AS prev, to_char(s + i, 'YYYY-MM-DD') AS next
+      FROM (SELECT date_trunc(${unit}, ${on}::date)::date AS s, ('1 ' || ${unit})::interval AS i) x`;
+    if (span.next > today) span.next = null;
+  }
+  const inSpan = (col) => (unit
+    ? sql`${col} >= (${span.a}::timestamp AT TIME ZONE 'Europe/Brussels') AND ${col} < (${span.b}::timestamp AT TIME ZONE 'Europe/Brussels')`
+    : sql`true`);
+  const bySport = sql`(${sport}::text IS NULL OR sport = ${sport})`;
+  const [tot] = await sql`SELECT count(*)::int AS count, coalesce(sum(distance_m), 0) AS distance, coalesce(sum(duration_s), 0)::int AS duration,
+      coalesce(sum(ascent_m), 0) AS ascent, coalesce(max(distance_m), 0) AS longest
+    FROM activities WHERE ${inSpan(sql`started_at`)} AND ${bySport}`;
+  // The same period before this one, to say whether it is more or less.
+  let before = null;
+  if (unit) {
+    [before] = await sql`SELECT coalesce(sum(distance_m), 0) AS distance, count(*)::int AS count FROM activities
+      WHERE started_at >= (${span.prev}::timestamp AT TIME ZONE 'Europe/Brussels') AND started_at < (${span.a}::timestamp AT TIME ZONE 'Europe/Brussels') AND ${bySport}`;
+  }
+  // The chart: days of a week or month, months of a year, years of everything.
+  const bucket = unit === 'year' ? 'month' : unit ? 'day' : 'year';
+  const parts = unit
+    ? await sql`SELECT to_char(d, 'YYYY-MM-DD') AS day, coalesce(sum(a.distance_m), 0) AS distance
+        FROM generate_series(${span.a}::timestamp, ${span.b}::timestamp - ('1 ' || ${bucket})::interval, ('1 ' || ${bucket})::interval) AS d
+        LEFT JOIN activities a ON date_trunc(${bucket}, a.started_at AT TIME ZONE 'Europe/Brussels') = d AND (${sport}::text IS NULL OR a.sport = ${sport})
+        GROUP BY d ORDER BY d`
+    : await sql`SELECT to_char(date_trunc('year', started_at AT TIME ZONE 'Europe/Brussels'), 'YYYY-MM-DD') AS day, sum(distance_m) AS distance
+        FROM activities WHERE ${bySport} GROUP BY 1 ORDER BY 1`;
+  const dayNo = (r) => Number(r.day.slice(8, 10));
+  const chart = tot.count ? String(barChart({
+    title: unit === 'year' ? 'Afstand per maand' : unit ? 'Afstand per dag' : 'Afstand per jaar',
+    fmt: (v) => Math.round(v / 1000), axis: true, h: 300,
+    mark: parts.findIndex((r) => (unit === 'year' ? r.day.slice(0, 7) === today.slice(0, 7) : unit ? r.day === today : r.day.slice(0, 4) === today.slice(0, 4))),
+    values: parts.map((r, i) => ({
+      label: unit === 'week' ? WEEKDAYS[i] : unit === 'year' ? MONTHS[i] : unit ? (dayNo(r) % 7 === 1 ? String(dayNo(r)) : '') : r.day.slice(0, 4),
+      value: r.distance,
+      title: `${unit === 'year' ? MONTHS[i] : unit ? V.dateShort(r.day) : r.day.slice(0, 4)}: ${V.km(r.distance)}`,
+    })),
+  })) : '';
+  // The list, in pages, each ride with a little map (kept per ride until the ride changes).
+  const per = 6;
+  const pages = Math.max(1, Math.ceil(tot.count / per));
+  const page = Math.min(Math.max(Math.floor(Number(q.pagina)) || 1, 1), pages);
+  const list = await sql`SELECT id, name, sport, started_at, updated_at, distance_m, duration_s, avg_hr, ascent_m, avg_speed_ms FROM activities
+    WHERE ${inSpan(sql`started_at`)} AND ${bySport} ORDER BY started_at DESC LIMIT ${per} OFFSET ${(page - 1) * per}`;
+  const key = (a) => String(new Date(a.updated_at).getTime());
+  const miss = list.filter((a) => (actThumbCache.get(String(a.id)) || {}).key !== key(a));
+  if (miss.length) {
+    for (const p of await sql`SELECT id, points FROM activities WHERE id IN ${sql(miss.map((a) => a.id))}`) {
+      const a = miss.find((x) => String(x.id) === String(p.id));
+      actThumbCache.set(String(p.id), { key: key(a), svg: routeThumb((p.points || []).map((pt) => [pt[1], pt[2]])) });
+    }
+    while (actThumbCache.size > 600) actThumbCache.delete(actThumbCache.keys().next().value);
+  }
+  for (const a of list) a.thumb = (actThumbCache.get(String(a.id)) || {}).svg || '';
+  const [{ any }] = await sql`SELECT EXISTS (SELECT 1 FROM activities) AS any`;
+  const health = (await hasHealth()) ? await healthDay(today) : null;
+  return c.html(V.activitiesPage({
+    list, sport, periode, on: on === today ? null : on, span, tot, before, chart, page, pages, any, today: health, csrf: csrf(c),
+  }));
+};
+web.get('/', activitiesOverview);
 
 // Before 2026-12-16 this section was called Ritten (/ritten): old links, bookmarks and older
 // app versions still land on the right page.
@@ -402,29 +425,7 @@ const oldRides = (c) => {
 web.all('/ritten', oldRides);
 web.all('/ritten/*', oldRides);
 
-const actThumbCache = new Map();   // activity id -> { key, svg }
-web.get('/activiteiten', async (c) => {
-  const sport = SPORT_KEYS.includes(c.req.query('sport')) ? c.req.query('sport') : null;
-  // In pages: with years of history the list would otherwise run for dozens of screens.
-  const per = 6;
-  const [{ n }] = await sql`SELECT count(*)::int AS n FROM activities WHERE ${sport}::text IS NULL OR sport = ${sport}`;
-  const pages = Math.max(1, Math.ceil(n / per));
-  const page = Math.min(Math.max(Math.floor(Number(c.req.query('pagina')) || 1), 1), pages);
-  const list = await sql`SELECT id, name, sport, started_at, updated_at, distance_m, duration_s, avg_hr, ascent_m, avg_speed_ms FROM activities
-    WHERE ${sport}::text IS NULL OR sport = ${sport} ORDER BY started_at DESC LIMIT ${per} OFFSET ${(page - 1) * per}`;
-  // A little map per ride, kept per ride until the ride changes.
-  const key = (a) => String(new Date(a.updated_at).getTime());
-  const miss = list.filter((a) => (actThumbCache.get(String(a.id)) || {}).key !== key(a));
-  if (miss.length) {
-    for (const p of await sql`SELECT id, points FROM activities WHERE id IN ${sql(miss.map((a) => a.id))}`) {
-      const a = miss.find((x) => String(x.id) === String(p.id));
-      actThumbCache.set(String(p.id), { key: key(a), svg: routeThumb((p.points || []).map((q) => [q[1], q[2]])) });
-    }
-    while (actThumbCache.size > 600) actThumbCache.delete(actThumbCache.keys().next().value);
-  }
-  for (const a of list) a.thumb = (actThumbCache.get(String(a.id)) || {}).svg || '';
-  return c.html(V.activitiesPage({ list, sport, page, pages, total: n, csrf: csrf(c) }));
-});
+web.get('/activiteiten', activitiesOverview);
 
 web.post('/activiteiten/import', async (c) => {
   const body = c.get('body');

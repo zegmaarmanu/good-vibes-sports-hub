@@ -506,7 +506,7 @@ nav.top .themeform { order: 8; }
   body:not(.inapp) { --tabbar-h: calc(62px + env(safe-area-inset-bottom)); }
   body:not(.inapp) main { padding-bottom: calc(64px + var(--tabbar-h)); }
   nav.top { overflow: visible; }
-  nav.top .tabbar { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 1100;
+  nav.top .tabbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 1100;
     background: var(--paper); border-top: 2px solid var(--ink); padding-bottom: env(safe-area-inset-bottom); }
   nav.top .tabbar a, nav.top .tabbar .gear { order: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
     min-height: 60px; padding: 4px 2px; border: 0; border-top: 4px solid transparent; font-size: 12px; font-weight: 700; color: var(--muted); }
@@ -969,3 +969,34 @@ button.tile[aria-pressed="true"] span { color: inherit; opacity: .85; }
   .kindfilter { flex: 1 0 100%; flex-wrap: nowrap; gap: 6px; }
   .kindfilter button { flex: 1 1 auto; min-width: 40px; padding: 0 6px; }
 }
+
+/* Activiteiten (was Overzicht + Activiteiten): the period and the sport at the top; on wide
+   screens the numbers and the chart on the left, the activities on the right. */
+.actpage { max-width: 1180px; margin: 0 auto; }
+.acthead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; margin-bottom: 12px; }
+.acthead h1 { flex: 1 0 100%; margin: 0; }
+.acthead nav.tabs { margin: 0; flex-wrap: nowrap; }
+.acthead nav.tabs a { --sh: 3px; }
+.sporttabs a { min-width: 48px; justify-content: center; padding-left: 10px; padding-right: 10px; }
+.actwhen { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.actwhen h2 { flex: 1; margin: 0; font-size: 20px; text-align: center; }
+.actwhen .button { --sh: 2px; }
+.stats.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+.actinsight { margin: 8px 0 0; }
+.actchart { margin-top: 10px; }
+.actside .todayline { margin-top: 12px; }
+.actmain .selhead { margin-bottom: 6px; }
+.actmain .selhead .pager { margin-left: auto; }
+@media (min-width: 960px) {
+  .actgrid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 0 40px; align-items: start; }
+  .actmain .astats { gap: 14px; }
+}
+@media (max-width: 699px) {
+  .acthead nav.tabs { flex: 1 1 100%; }
+  .acthead nav.tabs a { flex: 1; justify-content: center; padding: 8px 6px; }
+  .stats.grid2 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+  .stats.grid2 .stat b { font-size: 17px; }
+  .actchart { display: none; }   /* the phone shows the numbers and the list; the chart is for wide screens */
+}
+.actchart .chart .axis { font-size: 20px; }
+.actchart .chart .ctitle { font-size: 22px; }

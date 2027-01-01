@@ -120,7 +120,9 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   assert.match(page, /0,6 km/);
   assert.match(page, /Hartslag/);
   const home = await (await req('/')).text();
-  assert.match(home, /Deze week/);
+  assert.match(home, /class="actwhen"/);
+  assert.match(home, /aria-label="Periode"/);
+  assert.doesNotMatch(home, />Overzicht</);
 
   // Health from the watch: minutes, day totals and sleep; sending again changes nothing.
   assert.doesNotMatch(home, /todayline/);

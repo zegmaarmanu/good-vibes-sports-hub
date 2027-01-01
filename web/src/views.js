@@ -129,7 +129,7 @@ export function layout({ title, active = '', body, loggedIn = true, wide = false
   const nav = loggedIn && !rc.app ? html`<nav class="top" aria-label="Hoofdmenu">
     <a href="/" class="brand"><img class="logo" src="/static/logo-ink.png" alt="Good Vibes" width="544" height="360"><span>Sports HUB</span></a>
     <div class="tabbar">
-      ${tab('/', 'home', 'Overzicht', ICONS.home)}${tab('/activiteiten', 'ritten', 'Activiteiten', ICONS.rides)}${tab('/routes', 'routes', 'Routes', ICONS.routes)}${tab('/gezondheid', 'gezondheid', 'Gezondheid', ICONS.heart)}${tab('/instellingen', 'instellingen', 'Instellingen', ICONS.gear)}
+      ${tab('/activiteiten', 'ritten', 'Activiteiten', ICONS.rides)}${tab('/routes', 'routes', 'Routes', ICONS.routes)}${tab('/gezondheid', 'gezondheid', 'Gezondheid', ICONS.heart)}${tab('/instellingen', 'instellingen', 'Instellingen', ICONS.gear)}
     </div>
     ${planning ? '' : html`<a class="button primary navcta" href="/plannen">${raw(PLUS)}<span>Route plannen</span></a>`}
     ${toggle}
@@ -254,27 +254,6 @@ export function healthPage({ day, today, prev, next, d, charts, stats, last, fir
 }
 
 const PKEYS = ['week', 'maand', 'jaar'];
-export function dashboardPage({ periods, weeks, recent, today }) {
-  const period = (p) => html`<div class="stats">${stat(km(p.distance), 'afstand')}${stat(duration(p.duration), 'tijd')}${stat(p.count, p.count === 1 ? 'activiteit' : 'activiteiten')}</div>
-        ${p.bySport.length ? html`<p class="muted small">${p.bySport.map((s, i) => html`${i ? ' · ' : ''}${sportLabel(s.sport)} ${km(s.distance)}`)}</p>` : html`<p class="muted small">Nog niets gereden.</p>`}`;
-  // One screen: the period as tabs, the latest rides and the weeks next to it on wide screens.
-  return layout({
-    title: 'Overzicht', active: 'home', wide: true, body: html`
-    <h1 class="sr-mobile">Overzicht</h1>
-    ${todayLine(today)}
-    <div class="dash">
-      <section class="dash-period" aria-label="Totalen">${panes('periode', periods.map((p, i) => ({ key: PKEYS[i], label: p.label, body: period(p) })))}</section>
-      <section class="dash-recent">
-        ${periods.map((p, i) => html`<div data-dashperiod="${PKEYS[i]}"${i ? raw(' hidden') : ''}>
-          <h2>${p.acts.length ? `Activiteiten ${p.label.toLowerCase()}` : 'Laatste activiteiten'}</h2>
-          ${p.acts.length || !recent.length ? '' : html`<p class="muted small dashnone">Nog niets ${p.label.toLowerCase()}.</p>`}
-          ${activityList(p.acts.length ? p.acts : recent.slice(0, 6))}</div>`)}
-        ${recent.length ? html`<p class="morewrap"><a href="/activiteiten" class="more">Alle activiteiten ›</a></p>` : ''}</section>
-      <section class="dash-weeks">${periods.map((p, i) => html`<div data-dashperiod="${PKEYS[i]}"${i ? raw(' hidden') : ''}>${raw(p.chart || weeks)}</div>`)}</section>
-    </div>
-    ${planBar()}` });
-}
-
 // The name as the page title, changed right there (as in the planner's save box): tap, type,
 // Enter or tap elsewhere saves it.
 const PENCIL = '<svg class="pencil" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>';
@@ -314,24 +293,66 @@ function activityList(list, pickable = false) {
   </a></li>`)}</ul>`;
 }
 
-export function activitiesPage({ list, sport, page = 1, pages = 1, total = list.length, csrf }) {
-  const at = (n) => `/activiteiten?${new URLSearchParams({ ...(sport ? { sport } : {}), ...(n > 1 ? { pagina: n } : {}) })}`.replace(/\?$/, '');
-  // Paging next to "Selecteren", above the list: no scrolling down to reach it.
+const PERIOD_LABELS = { week: 'Week', maand: 'Maand', jaar: 'Jaar', alles: 'Alles' };
+const MONTH_NAMES = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+
+// Overzicht and Activiteiten in one: the period and the sport are chosen at the top; on wide
+// screens the numbers and the chart for that choice on the left, its activities on the right.
+export function activitiesPage({ list, sport, periode, on, span, tot, before, chart, page = 1, pages = 1, any, today, csrf }) {
+  const at = (o = {}) => {
+    const p = { periode, sport, op: on, pagina: null, ...o };
+    const qs = new URLSearchParams();
+    if (p.periode) qs.set('periode', p.periode);
+    if (p.sport) qs.set('sport', p.sport);
+    if (p.op && p.periode !== 'alles') qs.set('op', p.op);
+    if (p.pagina > 1) qs.set('pagina', p.pagina);
+    return `/activiteiten${qs.size ? `?${qs}` : ''}`;
+  };
+  const what = periode === 'alles' ? 'Alles'
+    : periode === 'jaar' ? span.a.slice(0, 4)
+    : periode === 'maand' ? `${MONTH_NAMES[Number(span.a.slice(5, 7)) - 1]} ${span.a.slice(0, 4)}`
+    : `Week van ${dateShort(span.a)}`;
+  const unitWord = { week: 'week', maand: 'maand', jaar: 'jaar' }[periode];
+  const theUnit = periode === 'jaar' ? 'het jaar' : `de ${unitWord}`;
+  // One line of insight: more or less than the period before, and the longest one.
+  const diff = before && (tot.count || before.count) ? Math.round((tot.distance - before.distance) / 1000) : null;
+  const insight = [
+    diff === null ? '' : diff === 0 ? `Evenveel als ${theUnit} ervoor` : `${Math.abs(diff)} km ${diff > 0 ? 'meer' : 'minder'} dan ${theUnit} ervoor`,
+    tot.longest > 0 ? `langste ${km(tot.longest)}` : '',
+  ].filter(Boolean).join(' · ');
   const pager = pages > 1 ? html`<nav class="pager" aria-label="Pagina's">
-      ${page > 1 ? html`<a class="button small" href="${at(page - 1)}" rel="prev" aria-label="Nieuwere activiteiten">‹</a>` : html`<span class="button small off" aria-hidden="true">‹</span>`}
-      <span class="small"><b>${page}</b> / ${pages}<span class="muted"> · ${nf0.format(total)}</span></span>
-      ${page < pages ? html`<a class="button small" href="${at(page + 1)}" rel="next" aria-label="Oudere activiteiten">›</a>` : html`<span class="button small off" aria-hidden="true">›</span>`}
-    </nav>` : html`<span></span>`;
-  const tab = (key, label) => html`<a href="/activiteiten${key ? `?sport=${key}` : ''}" class="${(sport || '') === key ? 'on' : ''}">${label}</a>`;
+      ${page > 1 ? html`<a class="button small" href="${at({ pagina: page - 1 })}" rel="prev" aria-label="Nieuwere activiteiten">‹</a>` : html`<span class="button small off" aria-hidden="true">‹</span>`}
+      <span class="small"><b>${page}</b> / ${pages}</span>
+      ${page < pages ? html`<a class="button small" href="${at({ pagina: page + 1 })}" rel="next" aria-label="Oudere activiteiten">›</a>` : html`<span class="button small off" aria-hidden="true">›</span>`}
+    </nav>` : '';
+  const ptab = (key) => html`<a href="${at({ periode: key, op: null })}" class="${periode === key ? 'on' : ''}"${periode === key ? raw(' aria-current="true"') : ''}>${PERIOD_LABELS[key]}</a>`;
+  const stab = (key, label) => html`<a href="${at({ sport: key })}" class="${(sport || '') === key ? 'on' : ''}" title="${label}"${(sport || '') === key ? raw(' aria-current="true"') : ''}>${key ? html`${sportIcon(key, 22)}<span class="sr">${label}</span>` : label}</a>`;
+  const count = html`<span class="muted small">${nf0.format(tot.count)} ${tot.count === 1 ? 'activiteit' : 'activiteiten'}</span>`;
   return layout({
     title: 'Activiteiten', active: 'ritten', wide: true, body: html`
-    <div class="centerpage"><div class="${list.length ? 'abovefold' : ''}">
-    <div class="pagehead"><h1>Activiteiten</h1></div>
-    <nav class="tabs">${tab('', 'Alles')}${tab('cycling', 'Fietsen')}${tab('running', 'Lopen')}${tab('walking', 'Wandelen')}</nav>
+    <div class="actpage${any ? ' abovefold' : ''}">
+    <div class="acthead">
+      <h1>Activiteiten</h1>
+      <nav class="tabs" aria-label="Periode">${ptab('week')}${ptab('maand')}${ptab('jaar')}${ptab('alles')}</nav>
+      <nav class="tabs sporttabs" aria-label="Sport">${stab('', 'Alles')}${stab('cycling', 'Fietsen')}${stab('running', 'Lopen')}${stab('walking', 'Wandelen')}</nav>
+    </div>
+    ${any ? html`<div class="actgrid">
+    <section class="actside" aria-label="Cijfers">
+      <div class="actwhen">
+        ${periode === 'alles' ? '' : html`<a class="button small" href="${at({ op: span.prev })}" rel="prev" aria-label="Vorige ${unitWord}">‹</a>`}
+        <h2>${what}${sport ? html` <span class="muted">· ${sportLabel(sport).toLowerCase()}</span>` : ''}</h2>
+        ${periode === 'alles' ? '' : span.next ? html`<a class="button small" href="${at({ op: span.next })}" rel="next" aria-label="Volgende ${unitWord}">›</a>` : html`<span class="button small off" aria-hidden="true">›</span>`}
+      </div>
+      <div class="stats grid2">${stat(km(tot.distance), 'afstand')}${stat(duration(tot.duration), 'tijd')}${stat(nf0.format(tot.count), tot.count === 1 ? 'activiteit' : 'activiteiten')}${stat(`${nf0.format(Math.round(tot.ascent))} m`, 'stijgen')}</div>
+      ${insight ? html`<p class="muted small actinsight">${insight}</p>` : ''}
+      ${chart ? html`<div class="actchart">${raw(chart)}</div>` : ''}
+      ${todayLine(today)}
+    </section>
+    <section class="actmain" aria-label="Activiteiten">
     ${list.length > 1 ? html`<form method="post" action="/activiteiten/selectie" class="rideselect" id="rideselect" data-one="activiteit" data-many="activiteiten">
       <input type="hidden" name="csrf" value="${csrf}">
       <input type="hidden" name="sport" value="${sport || ''}">
-      <div class="selhead">${pager}<button type="button" class="small" id="selstart" aria-pressed="false">Selecteren</button></div>
+      <div class="selhead">${count}${pager}<button type="button" class="small" id="selstart" aria-pressed="false">Selecteren</button></div>
       ${activityRows(list, true)}
       <div class="selbar" id="selbar" hidden>
         <span id="selcount" aria-live="polite">Niets gekozen</span>
@@ -339,10 +360,12 @@ export function activitiesPage({ list, sport, page = 1, pages = 1, total = list.
         <button type="submit" name="do" value="delete" class="danger" id="seldelete" disabled>Verwijderen</button>
         <button type="button" id="seldone">Klaar</button>
       </div>
-    </form>` : activityRows(list)}
+    </form>` : list.length ? activityRows(list) : html`<p class="empty">Geen activiteiten in deze keuze.</p>`}
+    </section>
+    </div>` : activityRows([])}
     </div>
-    ${gpxDrop({ action: '/activiteiten/import', csrf, ask: true })}
-    </div>` });
+    <div class="centerpage">${gpxDrop({ action: '/activiteiten/import', csrf, ask: true })}</div>
+    ${planBar()}` });
 }
 
 export function activityPage({ a, charts, zones, maxHr, geo, csrf }) {
