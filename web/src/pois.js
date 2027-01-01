@@ -78,11 +78,26 @@ export async function poisIn({ kinds, south, west, north, east, limit = 250 }) {
  * What the map needs of a place. plain: a pub (in Belgium: a café) without a chain and without
  * a kitchen, the closest OpenStreetMap gets to a "volkscafé" (there is no tag for it).
  */
+// A title for a smokespot that has no name in OpenStreetMap (94 % of them): what you sit on plus
+// the strongest reason it was picked, like "Picknicktafel aan het water".
+const SEATS = { viewpoint: 'Uitkijkpunt', picnic: 'Picknicktafel', shelter: 'Schuilhut', bench: 'Bank' };
+export function smokeTitle(type, why = '') {
+  const seat = SEATS[type] || 'Smokespot';
+  const water = /water op (\d+) m/.exec(why);
+  if (water && Number(water[1]) <= 30) return `${seat} aan het water`;
+  if (why.includes('in bos of natuur')) return `${seat} in de natuur`;
+  if (type !== 'viewpoint' && why.includes('open zicht')) return `${seat} met open zicht`;
+  if (water) return `${seat} bij het water`;
+  if (why.includes('bos of natuur vlakbij')) return `${seat} bij de natuur`;
+  if (why.includes('aan fietspad')) return `${seat} langs het fietspad`;
+  return seat;
+}
+
 export function toPoi(r) {
   // Cafés from the guide Kroeg & Karaf: id "kk:<page>", type is their kind of café.
   const kk = r.osm_id.startsWith('kk:');
   if (r.kind === 'smoke') {
-    return { id: r.osm_id, kind: r.kind, type: r.amenity, name: r.name, lat: r.lat, lon: r.lon, source: 'osm', page: null,
+    return { id: r.osm_id, kind: r.kind, type: r.amenity, name: r.name || smokeTitle(r.amenity, r.hours || ''), lat: r.lat, lon: r.lon, source: 'osm', page: null,
       hours: null, cycling: !!r.cycling, food: false, plain: false, why: r.hours || '', score: Number(r.brand) || 0 };
   }
   return {

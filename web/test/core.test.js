@@ -580,5 +580,12 @@ test('smokespots: a place kind with its reasons and score, and a kind of stop', 
   assert.equal(POI_KINDS.smoke, 'Smokespots');
   const p = toPoi({ kind: 'smoke', osm_id: 'n12', amenity: 'picnic', name: '', lat: 50.8, lon: 4.1, hours: 'picknicktafel · water op 10 m', brand: '6.5', cuisine: null, cycling: false, food: false });
   assert.deepEqual([p.kind, p.type, p.why, p.score, p.hours, p.plain], ['smoke', 'picnic', 'picknicktafel · water op 10 m', 6.5, null, false]);
+  // No name in OpenStreetMap: a title from the seat and the strongest reason; a real name stays.
+  assert.equal(p.name, 'Picknicktafel aan het water');
+  const { smokeTitle } = await import('../src/pois.js');
+  assert.equal(smokeTitle('bench', 'bank · water op 90 m · open zicht'), 'Bank met open zicht');
+  assert.equal(smokeTitle('viewpoint', 'uitkijkpunt · open zicht · aan fietspad of veldweg'), 'Uitkijkpunt langs het fietspad');
+  assert.equal(smokeTitle('shelter', 'schuilhut'), 'Schuilhut');
+  assert.equal(toPoi({ kind: 'smoke', osm_id: 'n13', amenity: 'viewpoint', name: 'De Slokkert', lat: 50.8, lon: 4.1, hours: 'uitkijkpunt', brand: '8' }).name, 'De Slokkert');
   assert.deepEqual(cleanStops([{ lat: 50.8, lon: 4.1, kind: 'smoke', id: 'n12' }]), [{ name: 'Smokespot', kind: 'smoke', lat: 50.8, lon: 4.1, id: 'n12' }]);
 });
