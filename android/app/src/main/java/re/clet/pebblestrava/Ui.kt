@@ -182,6 +182,30 @@ object Ui {
         return row to (label to value)
     }
 
+    /**
+     * The Good Vibes logo, `h` dp high, with its letters and wheels in the accent: the accent is
+     * painted behind the sticker's black and white (which has a hole there) and cut to its outline.
+     */
+    fun logo(c: Context, h: Int): View {
+        val opts = android.graphics.BitmapFactory.Options().apply { inScaled = false }
+        val ink = android.graphics.BitmapFactory.decodeResource(c.resources, R.drawable.logo_ink, opts)
+        val shape = android.graphics.BitmapFactory.decodeResource(c.resources, R.drawable.logo_shape, opts)
+        val out = android.graphics.Bitmap.createBitmap(ink.width, ink.height, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(out).apply {
+            drawColor(LIME)
+            drawBitmap(ink, 0f, 0f, null)
+            drawBitmap(shape, 0f, 0f, android.graphics.Paint().apply {
+                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+            })
+        }
+        return android.widget.ImageView(c).apply {
+            setImageBitmap(out)
+            contentDescription = "Good Vibes"
+            adjustViewBounds = true
+            layoutParams = LinearLayout.LayoutParams(dp(c, h) * ink.width / ink.height, dp(c, h))
+        }
+    }
+
     fun divider(c: Context) = View(c).apply {
         setBackgroundColor(LINE)
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(c, 1))

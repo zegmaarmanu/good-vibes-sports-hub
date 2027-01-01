@@ -109,6 +109,12 @@ def main():
     ink.save(pub / 'logo-ink.png', optimize=True)
     black = Image.new('L', logo.size, 0)
     Image.merge('RGBA', (black, black, black, a)).save(pub / 'logo-shape.png', optimize=True)
+    # The same two layers for the bar on top of the Android app (see Ui.logo), 176 px high (44dp at 4x).
+    nodpi = res / 'drawable-nodpi'
+    nodpi.mkdir(exist_ok=True)
+    small = (round(logo.width * 176 / logo.height), 176)
+    ink.resize(small, Image.LANCZOS).save(nodpi / 'logo_ink.png', optimize=True)
+    Image.open(pub / 'logo-shape.png').resize(small, Image.LANCZOS).save(nodpi / 'logo_shape.png', optimize=True)
 
 if __name__ == '__main__':
     main()

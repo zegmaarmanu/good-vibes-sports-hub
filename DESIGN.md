@@ -162,6 +162,7 @@ Een kort BACK na de vraag houdt de rit; na 5 s verdwijnt de vraag vanzelf.
 - Kleine iconen gebruiken alleen het beeldmerk, de twee wielen; het volledige logo is te breed. Alle iconen komen uit `python3 resources/make-icons.py`: nooit met de hand bijwerken.
 - Watch-menu-icoon: zwart op transparant, 25×25. Het Pebble-menu kleurt het zelf (zwart, wit op de geselecteerde rij).
 - Het logo op de site volgt de accentkleur: het groen van de letters en wielen is een uitsparing (`logo-ink.png`) waar de accentkleur doorheen komt, bijgesneden op de omtrek van de sticker (`logo-shape.png`). Zwart en de witte rand blijven. De iconen (favicon, app-icoon) zijn vaste bestanden en blijven lime.
+- Android-app: een smalle balk bovenaan het hoofdscherm (44 dp, logo 36 dp hoog, links) met hetzelfde logo in de accentkleur (`Ui.logo`, beelden in `res/drawable-nodpi`). Keuze van Manu op 2027-01-01, ook al kost het hoogte op elk tabblad.
 - App-icoon: wielen met spaken op zwart. Site: favicon (SVG en PNG), apple-touch-icon, het logo links in de menubalk (alleen het logo op telefoon) en groot op de inlogpagina.
 
 ## Knooppuntenroutes volgen de officiële verbindingen
