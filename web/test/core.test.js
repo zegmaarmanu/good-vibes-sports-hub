@@ -226,6 +226,12 @@ test('nodesAlongRoute: junctions in order, a loop passes the start twice', async
   assert.ok(got[1].at > 500 && got[1].at < 600);
   assert.ok(got[3].at > got[2].at);
   assert.deepEqual(nodesAlongRoute(route, []), []);
+  // Placeholders from the map data (-9999, *, ?) are no junctions; B10 and 06 are.
+  const odd = nodesAlongRoute(route, [...cands, { ref: '-9999', lat: 51 + 2 * d, lon: 4 }, { ref: '?', lat: 51 + 3 * d, lon: 4 }, { ref: 'B10', lat: 51 + 8 * d, lon: 4 }]);
+  assert.deepEqual(odd.map((n) => n.ref), ['1', '2', 'B10', '3', '1']);
+  // One junction drawn as two points 400 m apart counts once.
+  const twice = nodesAlongRoute(route, [{ ref: '14', lat: 51 + 2 * d, lon: 4 }, { ref: '14', lat: 51 + 5.6 * d, lon: 4 }, { ref: '3', lat: 51 + 10 * d, lon: 4.005 }]);
+  assert.deepEqual(twice.map((n) => n.ref), ['14', '3']);
 });
 
 test('decodeLine reads Google encoded polylines', () => {

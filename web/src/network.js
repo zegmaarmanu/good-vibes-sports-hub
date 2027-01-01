@@ -1,6 +1,7 @@
 // Routing over the official node networks (knooppunten): the network_links graph.
 // A route between two junctions follows the signposted links, not just any road.
 import { sql, getSetting, setSetting } from './db.js';
+import { isJunctionRef } from './nodes.js';
 
 const R = 6371000;
 const rad = Math.PI / 180;
@@ -211,13 +212,13 @@ export async function refsOnPath(net, vertices) {
   const out = [];
   for (const v of vertices) {
     const r = ref.get(v);
-    if (r && out[out.length - 1] !== r) out.push(r);
+    if (r && isJunctionRef(r) && out[out.length - 1] !== r) out.push(r);
   }
   return out;
 }
 
 export async function junctionsIn(net, [south, west, north, east]) {
-  const rows = await sql`SELECT osm_id FROM network_nodes WHERE net = ${net}
+  const rows = await sql`SELECT osm_id, ref FROM network_nodes WHERE net = ${net}
     AND lat BETWEEN ${south} AND ${north} AND lon BETWEEN ${west} AND ${east}`;
-  return new Set(rows.map((r) => String(r.osm_id)));
+  return new Set(rows.filter((r) => isJunctionRef(r.ref)).map((r) => String(r.osm_id)));
 }

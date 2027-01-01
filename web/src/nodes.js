@@ -4,6 +4,12 @@ import { sql } from './db.js';
 const known = new Map();   // net -> true once the table holds junctions for it
 
 /** Junctions in an area from the own copy, or null when there is no copy for this network yet. */
+/**
+ * A real junction number: 1 to 3 digits, with at most two letters before or one after (B10, W16, 4a).
+ * OpenStreetMap also holds placeholders for points without a sign, such as -9999, * and ?.
+ */
+export const isJunctionRef = (ref) => /^[A-Za-z]{0,2}\d{1,3}[A-Za-z]?$/.test(String(ref ?? '').trim());
+
 export async function localNodes({ net, south, west, north, east, limit = 30000 }) {
   if (!known.get(net)) {
     const [row] = await sql`SELECT 1 FROM network_nodes WHERE net = ${net} LIMIT 1`;
@@ -12,7 +18,7 @@ export async function localNodes({ net, south, west, north, east, limit = 30000 
   }
   return (await sql`SELECT ref, lat, lon FROM network_nodes
     WHERE net = ${net} AND lat BETWEEN ${south} AND ${north} AND lon BETWEEN ${west} AND ${east}
-    LIMIT ${limit}`).map((r) => ({ ref: r.ref, lat: r.lat, lon: r.lon }));
+    LIMIT ${limit}`).filter((r) => isJunctionRef(r.ref)).map((r) => ({ ref: r.ref, lat: r.lat, lon: r.lon }));
 }
 
 /** Replaces all junctions of one network. list: [[osmId, ref, lat, lon], ...]. Returns the count. */
@@ -38,6 +44,9 @@ const rad = Math.PI / 180;
  * the route. A junction counts when the route comes within NEAR_M of it; passing the same
  * junction again later (a loop back to the start) counts again.
  */
+// The same number twice in a row counts once, unless the route comes back to it after a real detour:
+// one junction is often drawn as several points, some hundreds of metres apart.
+const SAME_AGAIN_M = 1500;
 export function nodesAlongRoute(points, candidates, NEAR_M = 25) {
   if (!points.length || !candidates.length) return [];
   const lat0 = points[0][0] * rad, kx = Math.cos(lat0) * R * rad, ky = R * rad;
@@ -46,6 +55,7 @@ export function nodesAlongRoute(points, candidates, NEAR_M = 25) {
   const grid = new Map();
   const cell = (x, y) => `${Math.floor(x / 100)},${Math.floor(y / 100)}`;
   for (const c of candidates) {
+    if (!isJunctionRef(c.ref)) continue;
     const [x, y] = xy(c.lat, c.lon);
     const k = cell(x, y);
     if (!grid.has(k)) grid.set(k, []);
@@ -80,7 +90,7 @@ export function nodesAlongRoute(points, candidates, NEAR_M = 25) {
     if (open && (!best || best !== open.node)) {
       // Left the junction (or reached another one): record the pass.
       const last = out[out.length - 1];
-      if (!last || last.ref !== open.node.ref || open.at - last.at > 300) {
+      if (!last || last.ref !== open.node.ref || open.at - last.at > SAME_AGAIN_M) {
         out.push({ ref: open.node.ref, lat: open.node.lat, lon: open.node.lon, at: Math.round(open.at) });
       }
       open = null;
@@ -89,7 +99,7 @@ export function nodesAlongRoute(points, candidates, NEAR_M = 25) {
   }
   if (open) {
     const last = out[out.length - 1];
-    if (!last || last.ref !== open.node.ref || open.at - last.at > 300) out.push({ ref: open.node.ref, lat: open.node.lat, lon: open.node.lon, at: Math.round(open.at) });
+    if (!last || last.ref !== open.node.ref || open.at - last.at > SAME_AGAIN_M) out.push({ ref: open.node.ref, lat: open.node.lat, lon: open.node.lon, at: Math.round(open.at) });
   }
   return out;
 }
