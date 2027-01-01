@@ -787,6 +787,10 @@ form.gpxdrop { margin: 12px var(--nb-s) 12px 0; }
 /* Routes (2027-01-01): one centred column. Title and a small GPX import on one line, then the list;
    every route shows a little map of its shape, what kind of route it is, and its numbers. */
 .centerpage { max-width: 860px; margin: 0 auto; }
+/* Importing a GPX is rare: its box comes last, just below what the screen shows, so it is
+   there when you scroll down (dropping files anywhere on the page still works). */
+.abovefold { min-height: calc(100vh - 86px); min-height: calc(100dvh - 86px); }
+.centerpage > form.gpxdrop { margin: 24px var(--nb-s) 0 0; }
 .pagehead h1 { margin-bottom: 0; }
 .pagehead form.gpxdrop { margin: 10px var(--nb-s) 14px 0; }
 @media (min-width: 700px) {

@@ -324,8 +324,8 @@ export function activitiesPage({ list, sport, page = 1, pages = 1, total = list.
   const tab = (key, label) => html`<a href="/activiteiten${key ? `?sport=${key}` : ''}" class="${(sport || '') === key ? 'on' : ''}">${label}</a>`;
   return layout({
     title: 'Activiteiten', active: 'ritten', wide: true, body: html`
-    <div class="centerpage">
-    <div class="pagehead"><h1>Activiteiten</h1>${gpxDrop({ action: '/activiteiten/import', csrf, ask: true })}</div>
+    <div class="centerpage"><div class="${list.length ? 'abovefold' : ''}">
+    <div class="pagehead"><h1>Activiteiten</h1></div>
     <nav class="tabs">${tab('', 'Alles')}${tab('cycling', 'Fietsen')}${tab('running', 'Lopen')}${tab('walking', 'Wandelen')}</nav>
     ${list.length > 1 ? html`<form method="post" action="/activiteiten/selectie" class="rideselect" id="rideselect" data-one="activiteit" data-many="activiteiten">
       <input type="hidden" name="csrf" value="${csrf}">
@@ -339,6 +339,8 @@ export function activitiesPage({ list, sport, page = 1, pages = 1, total = list.
         <button type="button" id="seldone">Klaar</button>
       </div>
     </form>` : activityRows(list)}
+    </div>
+    ${gpxDrop({ action: '/activiteiten/import', csrf, ask: true })}
     </div>` });
 }
 
@@ -425,8 +427,9 @@ export function routesPage({ list, csrf, error }) {
   const inApp = !!(requestCtx.getStore() || {}).app;
   return layout({
     title: 'Routes', active: 'routes', wide: true, body: html`
-    <div class="centerpage">
-    <div class="pagehead"><h1>Routes</h1>${gpxDrop({ action: '/routes/import', csrf, error })}</div>
+    <div class="centerpage"><div class="${list.length ? 'abovefold' : ''}">
+    <div class="pagehead"><h1>Routes</h1></div>
+    ${error ? html`<p class="alarm">${error}</p>` : ''}
     ${list.length > 1 ? html`<form method="post" action="/routes/selectie" class="rideselect" id="routeselect" data-one="route" data-many="routes">
       <input type="hidden" name="csrf" value="${csrf}">
       <div class="selhead">${routeFilters(list)}<span class="muted small" id="routecount" data-total="${list.length}" role="status">${list.length} routes</span><button type="button" class="small" id="selstart" aria-pressed="false">Selecteren</button></div>` : ''}
@@ -444,6 +447,8 @@ export function routesPage({ list, csrf, error }) {
       </div>
     </form>` : ''}
     ${list.length ? '' : html`<p class="empty">Nog geen routes. Plan er een; open ze daarna in de app en tik op <b>Start op de watch</b>.</p>`}
+    </div>
+    ${gpxDrop({ action: '/routes/import', csrf })}
     </div>
     ${planBar()}` });
 }
