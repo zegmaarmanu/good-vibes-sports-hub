@@ -107,6 +107,7 @@ def days_and_sleep(z):
                 'day': day, 'steps': num(d.get('totalSteps')), 'distance_m': num(d.get('totalDistanceMeters')),
                 'active_s': active or None, 'active_kcal': num(d.get('activeKilocalories')),
                 'resting_kcal': num(d.get('bmrKilocalories')), 'rest_hr': num(d.get('restingHeartRate')),
+                'spo2': num(d.get('averageSpo2Value')), 'spo2_low': num(d.get('lowestSpo2Value')),
             }
     nights, sessions = {}, []
     for name in members(z, r'DI-Connect-Wellness/.*sleepData\.json$'):
@@ -135,7 +136,8 @@ def parse_gmt(v):
 def send_days(args, z):
     days, sessions = days_and_sleep(z)
     log(f'days: {len(days)} ({days[0]["day"]} to {days[-1]["day"]}), nights: {len(sessions)}, '
-        f'with resting heart rate: {sum(1 for d in days if d.get("rest_hr"))}')
+        f'with resting heart rate: {sum(1 for d in days if d.get("rest_hr"))}, '
+        f'with blood oxygen: {sum(1 for d in days if d.get("spo2"))}')
     for i in range(0, len(days), 400):
         post(args, '/health', {'source': 'garmin', 'days': days[i:i + 400]})
     for i in range(0, len(sessions), 1000):

@@ -7,7 +7,7 @@ import { sql } from './db.js';
 const TZ = 'Europe/Brussels';
 export const SESSION_KINDS = ['sleep', 'deep_sleep', 'walk', 'run', 'workout'];
 const int = (v, lo, hi) => { if (v == null || v === '') return null; const n = Math.round(Number(v)); return Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
-const DAY_KEYS = ['steps', 'active_s', 'distance_m', 'sleep_s', 'deep_sleep_s', 'active_kcal', 'resting_kcal', 'rest_hr'];
+const DAY_KEYS = ['steps', 'active_s', 'distance_m', 'sleep_s', 'deep_sleep_s', 'active_kcal', 'resting_kcal', 'rest_hr', 'spo2', 'spo2_low'];
 export const HEALTH_SOURCES = ['pebble', 'garmin', 'googlefit'];
 // Which source counts when several have the same day: the watch, then Garmin, then Google Fit.
 const priority = () => sql`CASE source WHEN 'pebble' THEN 0 WHEN 'garmin' THEN 1 ELSE 2 END`;
@@ -28,6 +28,7 @@ export function cleanHealth(b, now = Date.now()) {
     const row = { day: d.day };
     for (const k of DAY_KEYS) row[k] = int(d[k], 0, 10_000_000);
     if (row.rest_hr != null && (row.rest_hr < 25 || row.rest_hr > 200)) row.rest_hr = null;
+    for (const k of ['spo2', 'spo2_low']) if (row[k] != null && (row[k] < 50 || row[k] > 100)) row[k] = null;   // percent
     return [row];
   });
   const sessions = (Array.isArray(b?.sessions) ? b.sessions : []).flatMap((s) => {
@@ -70,7 +71,8 @@ export async function saveHealth({ minutes, days, sessions }, source = 'pebble')
     await sql`INSERT INTO health_days ${sql(rows, 'day', ...DAY_KEYS, 'source')}
       ON CONFLICT (day, source) DO UPDATE SET steps = excluded.steps, active_s = excluded.active_s,
         distance_m = excluded.distance_m, sleep_s = excluded.sleep_s, deep_sleep_s = excluded.deep_sleep_s,
-        active_kcal = excluded.active_kcal, resting_kcal = excluded.resting_kcal, rest_hr = excluded.rest_hr, updated_at = now()`;
+        active_kcal = excluded.active_kcal, resting_kcal = excluded.resting_kcal, rest_hr = excluded.rest_hr,
+        spo2 = excluded.spo2, spo2_low = excluded.spo2_low, updated_at = now()`;
   }
   if (sessions.length) {
     const rows = sessions.map((s) => ({ ...s, source }));
@@ -136,6 +138,7 @@ export async function healthDay(day) {
     sleepFrom: sleep.from_t, sleepTo: sleep.to_t,
     // The device's own resting heart rate (Garmin) before one worked out from the minutes.
     restHr: d?.rest_hr ?? m.rest_hr ?? null, avgHr: m.avg_hr, maxHr: m.max_hr,
+    spo2: d?.spo2 ?? null, spo2Low: d?.spo2_low ?? null,
     hr: hr.map((r) => [Number(r.t), r.hr]), hours,   // hr: [seconds since local midnight, bpm]
   };
 }

@@ -144,6 +144,13 @@ const MIGRATIONS = [
    CREATE VIEW health_day_best AS
      SELECT DISTINCT ON (day) * FROM health_days
      ORDER BY day, CASE source WHEN 'pebble' THEN 0 WHEN 'garmin' THEN 1 ELSE 2 END, updated_at DESC;`,
+  // Blood oxygen (SpO2) per day (2027-01-02): the day's average and lowest value, in percent.
+  // From the Garmin export for now; the Pebble measures it too but apps cannot read it yet.
+  // The view is made again because its columns were fixed when it was created.
+  `ALTER TABLE health_days ADD COLUMN spo2 smallint, ADD COLUMN spo2_low smallint;
+   CREATE OR REPLACE VIEW health_day_best AS
+     SELECT DISTINCT ON (day) * FROM health_days
+     ORDER BY day, CASE source WHEN 'pebble' THEN 0 WHEN 'garmin' THEN 1 ELSE 2 END, updated_at DESC;`,
 ];
 
 export async function migrate() {
