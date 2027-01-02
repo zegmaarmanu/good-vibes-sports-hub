@@ -264,6 +264,7 @@ class MainActivity : AppCompatActivity() {
         if (loadedTheme.isNotEmpty() && loadedTheme != Ui.theme(this)) retheme()
         if (ServerClient.lookChanged) { ServerClient.lookChanged = false; recreate(); return }
         checkLook()
+        HealthSync.appOpened(this)   // steps, heart rate and sleep up to now, at most every half hour
         if (!server.isPaired) showNotPaired()
         // Upload rides that are still waiting (also done after each ride).
         if (server.isPaired) Thread {

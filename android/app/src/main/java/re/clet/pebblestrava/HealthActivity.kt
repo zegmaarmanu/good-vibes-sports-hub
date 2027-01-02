@@ -63,6 +63,14 @@ class HealthActivity : AppCompatActivity() {
         page.addView(Ui.hint(this, if (auto) "Elke nacht rond 3:30 opent de telefoon even de app op de watch om alles op te halen."
             else "Ophalen gebeurt alleen als je de app op de watch opent, of hier met Nu ophalen."))
 
+        val onOpen = HealthSync.onOpenOn(this)
+        page.addView(Ui.section(this, "Bij het openen van de app"))
+        page.addView(Ui.buttonRow(this,
+            Ui.button(this, "Uit", on = !onOpen) { HealthSync.setOnOpen(this, false); build() },
+            Ui.button(this, "Aan", on = onOpen) { HealthSync.setOnOpen(this, true); build() }))
+        page.addView(Ui.hint(this, if (onOpen) "Open je deze app, dan haalt de telefoon op wat nieuw is: hoogstens om het halfuur en niet tijdens een activiteit. De watch toont even de app en keert terug naar de wijzerplaat."
+            else "De app haalt niets op wanneer je ze opent."))
+
         val lines = HealthSync.logLines(this, 12)
         shown = lines.joinToString("\n")
         if (lines.isNotEmpty()) {

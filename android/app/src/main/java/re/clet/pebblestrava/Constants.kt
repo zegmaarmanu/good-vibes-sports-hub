@@ -111,6 +111,8 @@ object Constants {
     const val PREF_HEALTH_UPLOADED      = "health_uploaded"      // long: epoch ms of the last upload to the site
     const val PREF_HEALTH_AUTO          = "health_auto"          // boolean: open the watch app at night to fetch
     const val PREF_HEALTH_AUTO_STARTED  = "health_auto_started"  // long: epoch ms the phone opened the watch app for it
+    const val PREF_HEALTH_ON_OPEN       = "health_on_open"       // boolean: also fetch when the Android app is opened
+    const val PREF_HEALTH_OPEN_TRIED    = "health_open_tried"    // long: epoch ms of the last fetch started by opening the app
     const val PREF_HEALTH_LOG           = "health_log"           // JSON [[epoch ms, text], ...]: what the nightly fetch did
     const val PREF_THEME                = "theme"                // dark | light | auto
     const val PREF_LOOK_ACCENT          = "look_accent"          // #RRGGBB, from the site (see Look)

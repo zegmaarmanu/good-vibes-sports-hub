@@ -23,6 +23,10 @@ import java.util.Calendar
  * 15 minutes later it tries again, three times in all. When still nothing came in for three
  * days, a notification asks to open the app on the watch.
  *
+ * Opening the Android app fetches too (since 2027-01-02), so the site is up to date when you
+ * look: at most once per [OPEN_EVERY_MS], not during an activity, and the watch goes back to
+ * its watchface afterwards, as at night.
+ *
  * Every step is kept in a short log (see [log]), shown under Instellingen › Gezondheid and sent
  * to the site, so a night that failed can be explained afterwards.
  */
@@ -30,6 +34,7 @@ object HealthSync {
     private const val REMIND_AFTER_MS = 3 * 24 * 3600_000L
     private const val CHECK_AFTER_MS = 15 * 60_000L
     private const val ATTEMPTS = 3
+    private const val OPEN_EVERY_MS = 30 * 60_000L
     private const val LOG_MAX = 60
     private const val CHANNEL = "health"
     private const val NOTIF_ID = 7
@@ -106,6 +111,30 @@ object HealthSync {
             prefs(c).edit().putLong(Constants.PREF_HEALTH_AUTO_STARTED, 0L).apply()
             if (GpsService.currentWorkoutState == Constants.STATUS_NONE) PebbleMessenger(c).stopWatchApp()
         }
+    }
+
+    fun onOpenOn(c: Context) = prefs(c).getBoolean(Constants.PREF_HEALTH_ON_OPEN, true)
+    fun setOnOpen(c: Context, on: Boolean) {
+        prefs(c).edit().putBoolean(Constants.PREF_HEALTH_ON_OPEN, on).apply()
+        log(c, if (on) "Ophalen bij het openen van de app aangezet" else "Ophalen bij het openen van de app uitgezet")
+    }
+
+    /** Whether opening the Android app should fetch now (see the class comment). */
+    fun dueOnOpen(on: Boolean, recording: Boolean, watchAppOpen: Boolean, lastSync: Long, lastTried: Long, now: Long) =
+        on && !recording && !watchAppOpen && now - lastSync > OPEN_EVERY_MS && now - lastTried > OPEN_EVERY_MS
+
+    /** The Android app came to the front: fetch what is new, when it is time for that. */
+    fun appOpened(c: Context) {
+        val p = prefs(c)
+        val now = System.currentTimeMillis()
+        if (!dueOnOpen(onOpenOn(c), GpsService.currentWorkoutState != Constants.STATUS_NONE,
+                // Open on the watch right now (a missed "closed" must not block this for ever).
+                p.getLong(Constants.PREF_LAST_APP_OPENED, 0L).let { it > 0L && now - it < 60 * 60_000L }, lastSync(c),
+                p.getLong(Constants.PREF_HEALTH_OPEN_TRIED, 0L), now)) return
+        // AUTO_STARTED: done() then closes the app on the watch again, as after the nightly fetch.
+        p.edit().putLong(Constants.PREF_HEALTH_OPEN_TRIED, now).putLong(Constants.PREF_HEALTH_AUTO_STARTED, now).apply()
+        val app = c.applicationContext
+        Thread { log(app, "Android-app geopend: app op de watch openen, antwoord: ${startAndWait(app)}") }.start()
     }
 
     /** Opens the app on the watch now, from the settings screen. */
