@@ -232,13 +232,13 @@ function junctionsOf(r, want) {
   return routeNodes(r.points, m ? [m[1]] : want).catch(() => ({ net: null, nodes: [] }));
 }
 api.get('/routes/:id{[0-9]+}', async (c) => {
-  const [r] = await sql`SELECT id, name, points, stops, source FROM routes WHERE id = ${c.req.param('id')}`;
+  const [r] = await sql`SELECT id, name, points, stops, source, updated_at FROM routes WHERE id = ${c.req.param('id')}`;
   if (!r) return c.json({ error: 'not found' }, 404);
   // Junctions the route passes, for the watch's "next junction" box.
   const { net, nodes } = await junctionsOf(r);
   // Stops (tussenstops): [[name, lat, lon, at, kind], ...], in riding order.
   const stops = (r.stops || []).map((s) => [s.name, s.lat, s.lon, s.at, s.kind]);
-  return c.json({ id: String(r.id), name: r.name, points: r.points, net, nodes, stops });
+  return c.json({ id: String(r.id), name: r.name, points: r.points, net, nodes, stops, updatedAt: r.updated_at });
 });
 // Own copy of the junctions, sent by scripts/import-nodes.py: { net, nodes: [[osmId, ref, lat, lon], ...] }.
 // Own copy of places to stop (map layers), sent by scripts/import-pois.py: { kind, pois: [[osmId, amenity, name, lat, lon, hours, brand, cuisine, cycling, food], ...] }.

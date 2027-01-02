@@ -29,7 +29,7 @@ class ServerClient(private val context: Context) {
         }
     }
 
-    data class RemoteRoute(val id: String, val name: String, val distanceM: Double)
+    data class RemoteRoute(val id: String, val name: String, val distanceM: Double, val updatedAt: String = "")
 
     private fun prefs() = context.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -162,12 +162,12 @@ class ServerClient(private val context: Context) {
         val arr = JSONArray(text)
         return (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
-            RemoteRoute(o.get("id").toString(), o.optString("name", "Route"), o.optDouble("distanceM", 0.0))
+            RemoteRoute(o.get("id").toString(), o.optString("name", "Route"), o.optDouble("distanceM", 0.0), o.optString("updatedAt", ""))
         }
     }
 
     /** Downloads one server route into the local RouteStore (replaces an older copy). */
-    fun downloadRoute(id: String, fallbackName: String = "Route"): RouteStore.Route? {
+    fun downloadRoute(id: String, fallbackName: String = "Route", updatedAt: String = ""): RouteStore.Route? {
         val (code, text) = request("GET", "/api/routes/$id")
         if (code != 200) return null
         val o = JSONObject(text)
@@ -183,7 +183,8 @@ class ServerClient(private val context: Context) {
             if (ref.isEmpty()) null else RouteStore.Node(ref, n.getDouble("lat"), n.getDouble("lon"), n.optDouble("at", 0.0))
         }
         return if (pts.isNotEmpty()) RouteStore(context).save(o.optString("name", fallbackName), pts, id,
-            nodes, System.currentTimeMillis(), RouteStore.parseStops(o.optJSONArray("stops"))) else null
+            nodes, System.currentTimeMillis(), RouteStore.parseStops(o.optJSONArray("stops")),
+            updatedAt.ifEmpty { o.optString("updatedAt", "") }) else null
     }
 
     /** Downloads all server routes into the local RouteStore. Returns how many. */

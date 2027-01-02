@@ -54,6 +54,24 @@ class StopTrackerTest {
         assertEquals(1, done.count)
     }
 
+    /** A loop: the first fix is matched to the end of the route (same spot as the start). */
+    @Test fun firstFixOnTheEndOfALoopKeepsTheStops() {
+        val t = StopTracker(stops)
+        val wrong = t.update(5000.0, true, 51.0, 4.0)        // "5 km along", standing at the start
+        assertEquals("De Blauwe Kiosk", wrong.name)           // not dropped
+        assertEquals(0, t.index)
+        t.at(100.0)                                           // the match corrects itself
+        t.at(620.0); assertEquals(StopTracker.ALERT_NEAR, t.alert)
+        t.at(1090.0); assertEquals(StopTracker.ALERT_ARRIVED, t.alert)
+    }
+
+    @Test fun standingAtALaterStopMakesItCurrent() {
+        val t = StopTracker(stops)
+        val i = t.update(0.0, false, 51.0 + 20 * d, 4.0)      // off the route, at the second stop
+        assertEquals("Picknick", i.name)
+        assertEquals(StopTracker.ALERT_ARRIVED, t.alert)
+    }
+
     @Test fun offRouteUsesStraightLine() {
         val t = StopTracker(stops)
         val i = t.update(300.0, false, 51.0 + 10 * d, 4.00143)   // ~100 m east of the café

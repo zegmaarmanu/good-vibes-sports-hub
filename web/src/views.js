@@ -485,8 +485,14 @@ export function routePage({ r, chart, geo, csrf, nodes = [], net = null, ready =
   const inApp = !!(requestCtx.getStore() || {}).app;
   // Just saved from the planner as a GPX file or for the watch: do that right away.
   const go = then === 'gpx' ? `/routes/${r.id}.gpx` : then === 'watch' && inApp ? `gvsports://follow?id=${r.id}&start=1` : '';
-  const nodeBody = nodes.length ? html`<p class="noderow"><span class="muted small">${net === 'rwn' ? 'Wandelknooppunten' : 'Fietsknooppunten'}</span>
-      ${nodes.map((n, i) => html`${i ? html`<span class="muted" aria-hidden="true">›</span>` : ''}<b class="node">${n.ref}</b>`)}</p>` : '';
+  // The junctions in riding order, with the stops where you pass them: 12 › 34 › [café] › 56.
+  const seq = [...nodes.map((n) => ({ ref: n.ref, at: Number(n.at) || 0 })),
+    ...(nodes.length ? (r.stops || []) : []).map((s) => ({ stop: s, at: Number(s.at) || 0 }))]
+    .sort((a, b) => a.at - b.at || (a.ref ? -1 : 1));
+  const nodeBody = nodes.length ? html`<p class="noderow"><span class="muted small">${net === 'rwn' ? 'Wandelknooppunten' : 'Fietsknooppunten'}${seq.length > nodes.length ? ' en tussenstops, in de volgorde waarin je ze passeert' : ''}</span>
+      ${seq.map((it, i) => html`${i ? html`<span class="muted" aria-hidden="true">›</span>` : ''}${it.ref
+        ? html`<b class="node">${it.ref}</b>`
+        : html`<span class="nodestop">${raw(POI_ICONS[it.stop.kind] || POI_ICONS.own || '')}<span><span class="sr">Tussenstop: </span>${it.stop.name || STOP_KINDS[it.stop.kind] || 'Tussenstop'} <span class="muted">${km(it.stop.at)}</span></span></span>`}`)}</p>` : '';
   const stopBody = (r.stops || []).length ? html`<ol class="stoplist" aria-label="Tussenstops">
       ${r.stops.map((s) => html`<li><span class="stopkind">${STOP_KINDS[s.kind] || 'Stop'}</span> <b>${s.name}</b> <span class="muted">${km(s.at)}</span></li>`)}</ol>` : '';
   // One screen, like the ride page: map left on wide screens, the junctions, stops and

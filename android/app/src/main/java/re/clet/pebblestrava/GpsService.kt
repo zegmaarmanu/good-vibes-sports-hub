@@ -502,7 +502,9 @@ class GpsService : Service() {
 
     /**
      * Fetches routes saved on the site that the phone does not have yet, so they show up
-     * in the watch's route menu. Sends the new list to the watch when something was added.
+     * in the watch's route menu, and routes that changed on the site since the phone's copy
+     * (a stop added, turned round, drawn again): the copy here is what the ride follows.
+     * Sends the new list to the watch when something was added.
      */
     private fun syncNewRoutes() {
         if (routeSyncing) return
@@ -517,8 +519,9 @@ class GpsService : Service() {
                 // have its junction copy by now).
                 val added = server.listRoutes().filter { r ->
                     val l = local[r.id]
-                    l == null || (l.nodes.isEmpty() && l.points.size > 1 && l.nodesCheckedAt < dayAgo)
-                }.count { server.downloadRoute(it.id, it.name) != null }
+                    l == null || (l.nodes.isEmpty() && l.points.size > 1 && l.nodesCheckedAt < dayAgo) ||
+                        (r.updatedAt.isNotEmpty() && l.remoteUpdatedAt != r.updatedAt)
+                }.count { server.downloadRoute(it.id, it.name, it.updatedAt) != null }
                 if (added > 0) messenger.sendRoutes(watchRoutes())
             } catch (e: Exception) {
                 Log.w(TAG, "route sync failed: ${e.message}")

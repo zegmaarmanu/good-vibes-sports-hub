@@ -15,7 +15,10 @@ import kotlin.math.roundToInt
  * - A stop the rider has arrived at stays the current one until they are LEAVE_M away again,
  *   so the phone can pause the ride while they stand there (here = true).
  * - A stop the rider passes on the route without coming within HERE_M (skipped) counts as
- *   passed once they are LEAVE_M beyond it.
+ *   passed once they are LEAVE_M beyond it, but only when they were seen at or before it first.
+ *   A position that starts beyond the stop is not trusted: on a loop the start lies on the end
+ *   of the route too, and a first fix matched there would drop every stop before the ride began.
+ * - Standing at a later stop (started halfway, or took a shortcut) makes that one the current stop.
  */
 class StopTracker(private val stops: List<RouteStore.Stop>, private val scale: Double = 1.0) {
 
@@ -33,6 +36,7 @@ class StopTracker(private val stops: List<RouteStore.Stop>, private val scale: D
         private set
     private var nearSaid = -1     // index of the last stop NEAR was given for
     private var arrived = -1      // index of the last stop the rider arrived at
+    private var seen = -1         // index of the last stop the rider was seen at or before, on the route
 
     /** The event this update brought, if any: ALERT_NEAR or ALERT_ARRIVED, else 0. */
     var alert = 0
@@ -43,12 +47,14 @@ class StopTracker(private val stops: List<RouteStore.Stop>, private val scale: D
         while (index < stops.size) {
             val s = stops[index]
             val straight = straightM(lat, lon, s)
-            val beyond = onRoute && progressM > s.atM * scale + LEAVE_M
+            if (onRoute && progressM <= s.atM * scale + LEAVE_M) seen = index
+            val beyond = onRoute && seen == index && progressM > s.atM * scale + LEAVE_M
             val left = arrived == index && straight > LEAVE_M
             if (!(left || (beyond && straight > HERE_M))) break
             index++
         }
         if (index >= stops.size) return Info("", "", 0, 0, false, stops.size, stops.size)
+        for (j in index + 1 until stops.size) if (straightM(lat, lon, stops[j]) <= HERE_M) { index = j; break }
         val s = stops[index]
         val straight = straightM(lat, lon, s)
         val along = s.atM * scale - progressM

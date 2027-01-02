@@ -589,3 +589,18 @@ test('smokespots: a place kind with its reasons and score, and a kind of stop', 
   assert.equal(toPoi({ kind: 'smoke', osm_id: 'n13', amenity: 'viewpoint', name: 'De Slokkert', lat: 50.8, lon: 4.1, hours: 'uitkijkpunt', brand: '8' }).name, 'De Slokkert');
   assert.deepEqual(cleanStops([{ lat: 50.8, lon: 4.1, kind: 'smoke', id: 'n12' }]), [{ name: 'Smokespot', kind: 'smoke', lat: 50.8, lon: 4.1, id: 'n12' }]);
 });
+
+test('route page: stops sit between the junctions, in riding order', async () => {
+  const V = await import('../src/views.js');
+  const r = { id: 7, name: 'Nieuwheidsloopje', distance_m: 9000, ascent_m: 40, points: [[50.9, 4.0, 0], [50.91, 4.0, 0], [50.9, 4.0, 0]],
+    stops: [{ name: 'Bank aan het water', kind: 'smoke', lat: 50.905, lon: 4.0, at: 4200 }] };
+  const nodes = [{ ref: '12', at: 0 }, { ref: '34', at: 3000 }, { ref: '56', at: 6000 }];
+  const page = String(V.routePage({ r, chart: '', geo: {}, csrf: 'x', nodes, net: 'rwn' }));
+  const row = page.slice(page.indexOf('class="noderow"'), page.indexOf('</p>', page.indexOf('class="noderow"')));
+  const order = ['>12<', '>34<', 'Bank aan het water', '>56<'].map((t) => row.indexOf(t));
+  assert.ok(order.every((i) => i > 0), 'all four are in the row');
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.match(row, /en tussenstops/);
+  // Without stops the row is as before.
+  assert.doesNotMatch(String(V.routePage({ r: { ...r, stops: [] }, chart: '', geo: {}, csrf: 'x', nodes, net: 'rwn' })), /nodestop/);
+});

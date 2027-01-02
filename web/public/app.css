@@ -1031,3 +1031,7 @@ nav.top .brand { min-height: 44px; }
 /* Nothing of the menu over the big map: the header and the phone's tab bar step aside. */
 body:has(.planner.bigmap) nav.top { display: none; }
 .planner.bigmap .maplayers { bottom: calc(26px + env(safe-area-inset-bottom)); }
+/* A stop between the junctions of a route: a box with its icon and name, so it reads as another kind of point. */
+.noderow .nodestop { display: inline-flex; align-items: center; gap: 6px; min-height: 2.2em; padding: 0 .6em; border: 2px solid var(--ink); border-radius: 6px; background: var(--paper); font-weight: 700; }
+.noderow .nodestop .ico { flex: none; }
+.noderow .nodestop .muted { font-weight: 400; }

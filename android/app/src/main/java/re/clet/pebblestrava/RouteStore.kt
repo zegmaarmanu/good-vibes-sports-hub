@@ -30,6 +30,7 @@ class RouteStore(private val dir: File) {
         val nodes: List<Node> = emptyList(),
         val nodesCheckedAt: Long = 0L,
         val stops: List<Stop> = emptyList(),
+        val remoteUpdatedAt: String = "",   // the site's "updatedAt" of this copy; "" = unknown
     )
 
     data class Node(val ref: String, val lat: Double, val lon: Double, val atM: Double)
@@ -49,11 +50,11 @@ class RouteStore(private val dir: File) {
 
     fun save(name: String, points: List<Navigator.GeoPoint>, remoteId: String = "",
              nodes: List<Node> = emptyList(), nodesCheckedAt: Long = 0L,
-             stops: List<Stop> = emptyList()): Route {
+             stops: List<Stop> = emptyList(), remoteUpdatedAt: String = ""): Route {
         // Re-downloading a server route replaces the local copy instead of duplicating it.
         val existing = if (remoteId.isNotEmpty()) list().firstOrNull { it.remoteId == remoteId } else null
         val id = existing?.id ?: System.currentTimeMillis().toString()
-        val r = Route(id, name, routeLengthM(points), remoteId, points, nodes, nodesCheckedAt, stops)
+        val r = Route(id, name, routeLengthM(points), remoteId, points, nodes, nodesCheckedAt, stops, remoteUpdatedAt)
         write(r)
         return r
     }
@@ -68,6 +69,7 @@ class RouteStore(private val dir: File) {
                 for (n in r.nodes) put(JSONArray().put(n.ref).put(n.lat).put(n.lon).put(n.atM))
             })
             .put("nodesCheckedAt", r.nodesCheckedAt)
+            .put("remoteUpdatedAt", r.remoteUpdatedAt)
             .put("stops", JSONArray().apply {
                 for (st in r.stops) put(JSONArray().put(st.name).put(st.lat).put(st.lon).put(st.atM).put(st.kind))
             })
@@ -93,7 +95,7 @@ class RouteStore(private val dir: File) {
         }
         Route(o.getString("id"), o.optString("name", "Route"), o.optDouble("distanceM", 0.0),
             o.optString("remoteId", ""), pts, nodes, o.optLong("nodesCheckedAt", 0L),
-            parseStops(o.optJSONArray("stops")))
+            parseStops(o.optJSONArray("stops")), o.optString("remoteUpdatedAt", ""))
     } catch (e: Exception) {
         null
     }
