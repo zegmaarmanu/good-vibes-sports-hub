@@ -13,7 +13,9 @@ import { fontList, fontCategory, fontCss, fontNamesCss, fontTtf, fontFile } from
 import { activityStats, ascentOf, hrPerPoint, hrZones, routeLength, routeKind, mergeRides } from './stats.js';
 import { parseActivityGpx, parseRouteGpx, activityToGpx, routeToGpx, safeFileName } from './gpx.js';
 import { lineChart, barChart, routeThumb } from './charts.js';
-import { cleanHealth, saveHealth, hasHealth, healthDay, healthTrend, periodStats, weeksOf, yearSpan, healthLast, healthFirstDay, HEALTH_SOURCES } from './health.js';
+import { cleanHealth, saveHealth, hasHealth, healthDay, healthTrend, periodStats, weeksOf, yearSpan, healthLast, healthFirstDay, healthMonths, HEALTH_SOURCES } from './health.js';
+import { analyse, cleanProfile, modelInput } from './analysis.js';
+import { coachConfigured, writeAnalysis, CoachError } from './coach.js';
 import { localNodes, replaceNodes, routeNodes } from './nodes.js';
 import { POI_KINDS, PoiError, poisIn, replacePois } from './pois.js';
 import { cleanStops, insertStops, insertStopsOrdered, stopsAlong, sortAlong, itinerary, removeSpurs } from './stops.js';
@@ -939,13 +941,56 @@ web.get('/gezondheid', async (c) => {
       slaap: barChart({ h: H, axis: true, title: 'Slaap per nacht, gemiddeld per week', fmt: hrs, values: weeks.map((r, i) => ({ label: newMonth(i), value: r.sleep / 3600, title: `week van ${V.dateShort(r.week)}: gemiddeld ${V.duration(r.sleep)} per nacht` })) }),
     },
   };
-  return c.html(V.healthPage({ day, today, prev: dayShift(day, -1), next: day < today ? dayShift(day, 1) : null, d, charts, stats: { maand: periodStats(trend), jaar: periodStats(all) }, last: await healthLast(), first: await healthFirstDay() }));
+  const findings = analyse({ rows: all, profile: await getSetting('profile', {}), today: day, sport: await sportWindows(day), maxHr: await getSetting('maxHr', 190) });
+  const written = await getSetting('healthAnalysis', null);
+  const coach = { configured: coachConfigured(), busy: coachBusy, text: written?.text || '', at: written?.at || null, error: written?.error || '' };
+  return c.html(V.healthPage({ day, today, prev: dayShift(day, -1), next: day < today ? dayShift(day, 1) : null, d, charts, stats: { maand: periodStats(trend), jaar: periodStats(all) }, last: await healthLast(), first: await healthFirstDay(), findings, coach, csrf: csrf(c) }));
+});
+
+// Recorded activities in the 30 days up to `day` and the 30 before, for the analysis.
+async function sportWindows(day) {
+  const [r] = await sql`
+    SELECT count(*) FILTER (WHERE d > ${day}::date - 30)::int AS n1, coalesce(sum(duration_s) FILTER (WHERE d > ${day}::date - 30), 0)::int AS s1,
+           coalesce(sum(distance_m) FILTER (WHERE d > ${day}::date - 30), 0) / 1000 AS km1,
+           count(*) FILTER (WHERE d <= ${day}::date - 30)::int AS n0, coalesce(sum(duration_s) FILTER (WHERE d <= ${day}::date - 30), 0)::int AS s0,
+           coalesce(sum(distance_m) FILTER (WHERE d <= ${day}::date - 30), 0) / 1000 AS km0
+    FROM (SELECT (started_at AT TIME ZONE 'Europe/Brussels')::date AS d, duration_s, distance_m FROM activities) a
+    WHERE d > ${day}::date - 60 AND d <= ${day}::date`;
+  return { now: { n: r.n1, seconds: r.s1, km: Number(r.km1) }, before: { n: r.n0, seconds: r.s0, km: Number(r.km0) } };
+}
+
+// The written analysis: on a button only (each run costs money), one at a time, at most one
+// per ten minutes. It runs after the answer is sent; the page reloads itself until it is there.
+let coachBusy = false;
+web.post('/gezondheid/analyse', async (c) => {
+  const was = await getSetting('healthAnalysis', null);
+  if (!coachConfigured() || coachBusy || (was?.at && Date.now() - Date.parse(was.at) < 10 * 60000 && !was.error)) return c.redirect('/gezondheid');
+  coachBusy = true;
+  (async () => {
+    try {
+      const today = localToday();
+      const rows = await yearTrend(today);
+      const profile = await getSetting('profile', {}), maxHr = await getSetting('maxHr', 190);
+      const findings = analyse({ rows, profile, today, sport: await sportWindows(today), maxHr });
+      const sportMonths = await sql`
+        SELECT to_char(date_trunc('month', started_at AT TIME ZONE 'Europe/Brussels'), 'YYYY-MM') AS maand, sport, count(*)::int AS aantal,
+               round(sum(duration_s) / 360.0) / 10 AS uren, round(sum(distance_m) / 1000)::int AS km, round(avg(avg_hr))::int AS gem_hartslag
+        FROM activities GROUP BY 1, 2 ORDER BY 1, 2`;
+      const out = await writeAnalysis(modelInput({ rows, profile, today, findings, months: await healthMonths(), sportMonths: sportMonths.map((r) => ({ ...r, uren: Number(r.uren) })), maxHr }));
+      await setSetting('healthAnalysis', { text: out.text, model: out.model, at: new Date().toISOString() });
+    } catch (e) {
+      if (!(e instanceof CoachError)) console.error('health analysis failed', e);
+      const kept = await getSetting('healthAnalysis', null);
+      await setSetting('healthAnalysis', { ...(kept || {}), error: e instanceof CoachError ? e.message : 'De analyse is mislukt. Probeer het later opnieuw.' });
+    } finally { coachBusy = false; }
+  })();
+  return c.redirect('/gezondheid');
 });
 
 web.get('/instellingen', async (c) => {
   const tokens = await sql`SELECT id, name, created_at, last_used_at FROM api_tokens ORDER BY created_at DESC`;
   const look = await currentLook();
-  return c.html(V.settingsPage({ maxHr: await getSetting('maxHr', 190), home: await getSetting('home', null), phoneLog: await getSetting('phoneLog', null), tokens, csrf: csrf(c), saved: c.req.query('ok'), homeMissed: c.req.query('thuis') === '0', look, fontMissed: c.req.query('font') === '0', watchFontIdx: watchFont(look.font, look.font ? await fontCategory(look.font).catch(() => null) : null) }));
+  return c.html(V.settingsPage({ profile: await getSetting('profile', {}), maxHr: await getSetting('maxHr', 190), home: await getSetting('home', null), phoneLog: await getSetting('phoneLog', null), tokens, csrf: csrf(c), saved: c.req.query('ok'), homeMissed: c.req.query('thuis') === '0', look, fontMissed: c.req.query('font') === '0', watchFontIdx: watchFont(look.font, look.font ? await fontCategory(look.font).catch(() => null) : null) }));
 });
 // Look: accent colour (watch colours with enough contrast) and font (any Google font).
 web.post('/instellingen/look', async (c) => {
@@ -970,6 +1015,11 @@ web.get('/instellingen/fontnames.css', async (c) => c.body(await fontNamesCss(St
 web.post('/instellingen', async (c) => {
   const maxHr = Math.round(Number(c.get('body').maxHr));
   if (maxHr >= 120 && maxHr <= 230) await setSetting('maxHr', maxHr);
+  return c.redirect('/instellingen?ok=1#hartslag');
+});
+// Profile for the health analysis: year of birth, sex, height and weight. Empty fields are fine.
+web.post('/instellingen/profiel', async (c) => {
+  await setSetting('profile', cleanProfile(c.get('body') || {}));
   return c.redirect('/instellingen?ok=1#hartslag');
 });
 // Home address: put on the map once (Photon), so the planner can start or end there with one tap.

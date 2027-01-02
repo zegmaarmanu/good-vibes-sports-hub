@@ -173,7 +173,15 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   assert.deepEqual({ ...(await sql`SELECT spo2, spo2_low FROM health_day_best WHERE day = '2021-05-04'`)[0] }, { spo2: 94, spo2_low: 89 });
   assert.equal((await sql`SELECT spo2 FROM health_days WHERE day = '2021-05-05'`)[0].spo2, null);   // 140 % is not a value
   const gp = await (await req('/gezondheid?dag=2021-05-04')).text();
-  assert.match(gp, /12\.345/); assert.match(gp, /7u30/); assert.match(gp, /Meer gegevens/); assert.match(gp, /Zuurstof in het bloed<\/dt><dd><b>94 %<\/b> <span>laagste 89 %/); assert.match(gp, />52</); assert.match(gp, /2021/); assert.match(gp, /Gegevens vanaf 4 mei 2021/);
+  assert.match(gp, /12\.345/); assert.match(gp, /7u30/); assert.match(gp, /Meer gegevens/);
+  // The analysis tab: findings from fixed rules; the written one needs a key on the server.
+  assert.match(gp, /id="hp-analyse"/); assert.match(gp, /Profiel <span class="flag">Let op<\/span><\/dt><dd><b>niet volledig/); assert.match(gp, /Nog niet ingesteld/); assert.doesNotMatch(gp, /gezondheid\/analyse/);
+  await req('/instellingen/profiel', form({ csrf: await csrfFrom('/instellingen'), birthYear: '1985', sex: 'm', heightCm: '180', weightKg: '82,5' }));
+  assert.match(await (await req('/instellingen')).text(), /name="weightKg"[^>]*value="82.5"/);
+  const gp2 = await (await req('/gezondheid?dag=2021-05-04')).text();
+  assert.match(gp2, /BMI <span class="flag">Let op<\/span><\/dt><dd><b>25,5/); assert.doesNotMatch(gp2, /niet volledig/);
+  assert.equal((await req('/gezondheid/analyse', form({ csrf: await csrfFrom('/gezondheid') }))).status, 302);   // no key: nothing happens
+  assert.equal((await sql`SELECT count(*)::int AS n FROM settings WHERE key = 'healthAnalysis'`)[0].n, 0); assert.match(gp, /Zuurstof in het bloed<\/dt><dd><b>94 %<\/b> <span>laagste 89 %/); assert.match(gp, />52</); assert.match(gp, /2021/); assert.match(gp, /Gegevens vanaf 4 mei 2021/);
   const gdup = await (await req('/api/activities', { method: 'POST', headers: auth, body: JSON.stringify({ clientId: 'garmin-1', source: 'garmin', sport: 'cycling', points: points.map((p) => [p[0] + 30000, p[1], p[2], p[3]]), hr: [] }) })).json();
   assert.equal(gdup.skipped, true); assert.equal(gdup.id, id);
   // Google Fit: a day Garmin also has shows Garmin's; a ride that overlaps with about the same length is the same ride.

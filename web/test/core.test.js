@@ -5,6 +5,7 @@ import { parseActivityGpx, parseRouteGpx, activityToGpx, safeFileName } from '..
 import { lineChart, barChart, routeThumb } from '../src/charts.js';
 import { periodStats, weeksOf, yearSpan } from '../src/health.js';
 import { html, raw } from '../src/views.js';
+import { analyse, cleanProfile, ageOf, bmrOf, modelInput, proseHtml } from '../src/analysis.js';
 import { decodeLine, buildGraph, shortestPath } from '../src/network.js';
 import { cleanStops, insertStops, orderAround, stopsAlong, sortAlong, towardsStops } from '../src/stops.js';
 
@@ -603,4 +604,35 @@ test('route page: stops sit between the junctions, in riding order', async () =>
   assert.match(row, /en tussenstops/);
   // Without stops the row is as before.
   assert.doesNotMatch(String(V.routePage({ r: { ...r, stops: [] }, chart: '', geo: {}, csrf: 'x', nodes, net: 'rwn' })), /nodestop/);
+});
+
+test('health analysis: findings from fixed rules, fitted to the profile', () => {
+  const day = (i) => new Date(Date.UTC(2026, 10, 1) + i * 86400000).toISOString().slice(0, 10);
+  // 60 days: the first 30 calm (9,000 steps, 7u30, 52), the last 30 worse (5,000 steps, 6u, 58).
+  const rows = Array.from({ length: 60 }, (_, i) => ({ day: day(i), steps: i < 30 ? 9000 : 5000, sleep: i < 30 ? 27000 : 21600,
+    rest_hr: i < 30 ? 52 : 58, kcal: 2400, active_s: 1800, spo2: null }));
+  const profile = cleanProfile({ birthYear: '1985', sex: 'm', heightCm: '180', weightKg: '82,5' }, 2026);
+  assert.deepEqual(profile, { birthYear: 1985, sex: 'm', heightCm: 180, weightKg: 82.5 });
+  assert.equal(ageOf(profile, '2026-12-30'), 41);
+  assert.equal(bmrOf(profile, '2026-12-30'), Math.round(10 * 82.5 + 6.25 * 180 - 5 * 41 + 5));
+  const f = analyse({ rows, profile, today: day(59), sport: { now: { n: 3, seconds: 10800, km: 60 }, before: { n: 6, seconds: 21600, km: 120 } }, maxHr: 190 });
+  const by = Object.fromEntries(f.map((x) => [x.key, x]));
+  assert.equal(by.slaap.tone, 'note'); assert.match(by.slaap.text, /minder dan de 7 tot 9 uur/); assert.match(by.slaap.text, /1u30 minder/);
+  assert.equal(by.stappen.tone, 'note'); assert.match(by.stappen.text, /3\.000 onder/); assert.match(by.stappen.text, /44 % minder/);
+  assert.equal(by.rusthartslag.tone, 'note'); assert.match(by.rusthartslag.text, /6 hoger dan de 30 dagen ervoor/);
+  assert.equal(by.actief.tone, 'good');                       // 30 min a day = 210 min a week
+  assert.match(by.sport.text, /6 activiteiten/);
+  assert.match(by.calorieen.text, /1,4 keer je rustverbruik: licht actief/);
+  assert.equal(by.bmi.value, '25,5'); assert.equal(by.bmi.tone, 'note');
+  assert.match(by.maxhartslag.text, /ongeveer 179/);          // Tanaka for 41, against 190 set
+  assert.equal(by.profiel, undefined); assert.equal(by.dekking, undefined); assert.equal(by.zuurstof, undefined);
+  // Without a profile and with hardly any data: it says so and draws no conclusions.
+  const thin = analyse({ rows: rows.map((r, i) => (i > 33 ? { ...r, steps: 0, sleep: 0, rest_hr: null, kcal: null, active_s: null } : r)), profile: cleanProfile({ birthYear: '1700', sex: 'x' }), today: day(59) });
+  assert.deepEqual(thin.map((x) => x.key), ['dekking', 'profiel']);
+  // What the language model gets: figures only, and the model's text comes back as safe HTML.
+  const input = modelInput({ rows, profile, today: day(59), findings: f, maxHr: 190 });
+  assert.equal(input.profiel.leeftijd, 41); assert.equal(input.laatste_30_dagen.length, 30); assert.equal(input.laatste_30_dagen[0].slaap_uur, 6);
+  assert.equal(JSON.stringify(input).includes('1985'), false);
+  assert.equal(proseHtml('Kort.\n## Slaap <b>\n- **6u** per nacht\n- <script>x</script>\n\nKlaar'),
+    '<p>Kort.</p><h3>Slaap &lt;b&gt;</h3><ul><li><b>6u</b> per nacht</li><li>&lt;script&gt;x&lt;/script&gt;</li></ul><p>Klaar</p>');
 });

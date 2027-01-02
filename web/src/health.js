@@ -184,6 +184,18 @@ export async function healthTrend(n = 30, end = null) {
     ORDER BY days.day`;
 }
 
+/** Every month on record, from the day totals: averages per day with a value (for the written analysis). */
+export async function healthMonths() {
+  const rows = await sql`
+    SELECT to_char(date_trunc('month', day), 'YYYY-MM') AS maand, count(*)::int AS dagen,
+           round(avg(nullif(steps, 0)))::int AS stappen, round(avg(nullif(sleep_s, 0)) / 360.0) / 10 AS slaap_uur,
+           round(avg(rest_hr))::int AS rusthartslag,
+           round(avg(nullif(coalesce(active_kcal, 0) + coalesce(resting_kcal, 0), 0)))::int AS kcal,
+           round(avg(nullif(active_s, 0)) / 60)::int AS actief_min, round(avg(spo2))::int AS spo2
+    FROM health_day_best GROUP BY 1 ORDER BY 1`;
+  return rows.map((r) => ({ ...r, slaap_uur: r.slaap_uur == null ? null : Number(r.slaap_uur) }));
+}
+
 /** Steps per week over the year up to `end` (YYYY-MM-DD). */
 export async function healthWeeks(end = null) {
   return sql`

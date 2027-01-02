@@ -1,6 +1,7 @@
 // HTML views. The `html` tag escapes every value unless it is wrapped in raw().
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { PRESETS, WATCH_COLOURS, usableAccent, WATCH_FONTS, DEFAULT_LOOK } from './look.js';
+import { proseHtml } from './analysis.js';
 
 /** Per request: { theme: 'dark'|'light'|'auto', csrf, path, app } (app = shown inside the Android app). Set by a middleware in server.js. */
 export const requestCtx = new AsyncLocalStorage();
@@ -212,7 +213,7 @@ const MOVES = { walk: 'Wandeling', run: 'Loop', workout: 'Training' };
 // Health as statistics. Two choices, each one tap: the period (day, 30 days, year) and the number
 // (steps, heart rate, sleep). The three tiles show the number for that period and are the buttons
 // for the chart under them, so one chart shows at a time and it is always clear which one.
-export function healthPage({ day, today, prev, next, d, charts, stats, last, first }) {
+export function healthPage({ day, today, prev, next, d, charts, stats, last, first, findings = [], coach = null, csrf = '' }) {
   const isToday = day === today;
   const thisYear = day.slice(0, 4) === today.slice(0, 4);
   const dayName = (s, opts) => new Intl.DateTimeFormat('nl-BE', { timeZone: 'UTC', ...opts }).format(new Date(s + 'T12:00:00Z'));
@@ -258,13 +259,33 @@ export function healthPage({ day, today, prev, next, d, charts, stats, last, fir
     { key: 'maand', label: '30 dagen', caption: `Gemiddeld over 30 dagen${until}`, tiles: periodTiles(stats.maand, 'deze 30 dagen'), facts: periodFacts(stats.maand) },
     { key: 'jaar', label: 'Jaar', caption: `Gemiddeld over een jaar${until}`, tiles: periodTiles(stats.jaar, 'dit jaar'), facts: periodFacts(stats.jaar) },
   ];
+  // Analyse: what fixed rules see in the 30 days up to this day, then the text a language model
+  // wrote on request. "Let op" is written out, so a finding never depends on colour alone.
+  const written = coach && (coach.text || coach.busy || coach.error || coach.configured);
+  const analysis = html`<section class="hperiod hanalysis" id="hs-analyse" role="tabpanel" aria-labelledby="hp-analyse" data-period="analyse" hidden>
+      <h2 class="hcaption">De laatste 30 dagen${until}, bekeken</h2>
+      ${findings.length ? html`<dl class="hfind">${findings.map((f) => html`<div${f.tone ? raw(` class="${f.tone}"`) : ''}><dt>${f.title}${f.tone === 'note' ? html` <span class="flag">Let op</span>` : ''}</dt><dd><b>${f.value}</b><p>${f.text}</p></dd></div>`)}</dl>` : raw(none('Nog te weinig gegevens voor een analyse.'))}
+      <h2 class="hcaption">Uitgebreide analyse</h2>
+      ${coach && coach.busy ? html`<p class="hbusy" role="status" data-reload="6">De analyse wordt geschreven. Dat duurt één tot twee minuten; deze pagina ververst vanzelf.</p>` : ''}
+      ${coach && coach.error && !coach.busy ? html`<p class="error">${coach.error}</p>` : ''}
+      ${coach && coach.text ? html`<div class="hprose">${raw(proseHtml(coach.text))}</div>
+        <p class="muted small">Geschreven door een taalmodel op ${dateLong(coach.at)}, op basis van je cijfers tot die dag.</p>` : ''}
+      ${coach && coach.configured && !coach.busy ? html`<form method="post" action="/gezondheid/analyse" class="hask">
+          <input type="hidden" name="csrf" value="${csrf}">
+          <button${coach.text ? '' : raw(' class="primary"')}>${coach.text ? 'Opnieuw laten schrijven' : 'Analyse laten schrijven'}</button>
+          <p class="muted small">Je cijfers en je profiel gaan hiervoor naar Anthropic, zonder je naam. Elke analyse kost ongeveer 10 tot 25 cent.</p>
+        </form>` : ''}
+      ${coach && !coach.configured && !coach.text ? html`<p class="muted small">Nog niet ingesteld: hiervoor moet een sleutel van Anthropic op de server staan.</p>` : ''}
+      ${written || findings.length ? html`<p class="muted small">Dit is een overzicht van je cijfers, geen medisch advies.</p>` : ''}
+    </section>`;
   const daynav = html`<div class="daynav"><a class="button small" href="/gezondheid?dag=${prev}" aria-label="Vorige dag">‹</a><form class="dayjump" action="/gezondheid" data-autosave><label><h2>${title}</h2><input type="date" name="dag" value="${day}" max="${today}" ${first ? html`min="${first}"` : ''} aria-label="Kies een dag"></label></form>${next ? html`<a class="button small" href="${next === today ? '/gezondheid' : `/gezondheid?dag=${next}`}" aria-label="Volgende dag">›</a>` : html`<span></span>`}</div>`;
   return layout({
     title: 'Gezondheid', active: 'gezondheid', wide: true, body: html`
     <h1 class="sr-mobile hhead">Gezondheid</h1>
     ${last || first ? '' : html`<p class="empty">Nog geen gegevens van je watch. Open de Sports HUB-app op je watch met je telefoon in de buurt: de telefoon haalt dan alles op wat de watch nog bewaart (stappen, hartslag en slaap) en zet het hier.</p>`}
     <div class="hstats" data-hstats>
-      <div class="panetabs" role="tablist" aria-label="Periode">${periods.map((p, i) => html`<button type="button" role="tab" id="hp-${p.key}" data-period="${p.key}" aria-controls="hs-${p.key}" aria-selected="${i ? 'false' : 'true'}"${i ? raw(' tabindex="-1"') : ''}>${p.label}</button>`)}</div>
+      <div class="panetabs" role="tablist" aria-label="Periode">${periods.map((p, i) => html`<button type="button" role="tab" id="hp-${p.key}" data-period="${p.key}" aria-controls="hs-${p.key}" aria-selected="${i ? 'false' : 'true'}"${i ? raw(' tabindex="-1"') : ''}>${p.label}</button>`)}<button type="button" role="tab" id="hp-analyse" data-period="analyse" aria-controls="hs-analyse" aria-selected="false" tabindex="-1">Analyse</button></div>
+      ${analysis}
       ${periods.map((p, i) => html`<section class="hperiod" id="hs-${p.key}" role="tabpanel" aria-labelledby="hp-${p.key}" data-period="${p.key}"${i ? raw(' hidden') : ''}>
         ${p.key === 'dag' ? daynav : html`<h2 class="hcaption">${p.caption}</h2>`}
         <div class="tiles" role="group" aria-label="Wat wil je zien?">${p.tiles.map((t, j) => html`<button type="button" class="tile" data-metric="${t.key}" aria-pressed="${j ? 'false' : 'true'}"><b>${t.value}</b><span>${t.label}</span></button>`)}</div>
@@ -819,7 +840,7 @@ export function pairPage({ link, token, csrf }) {
     </section>` });
 }
 
-export function settingsPage({ maxHr, home, phoneLog, tokens, csrf, saved, homeMissed, look: chosen = DEFAULT_LOOK, fontMissed, watchFontIdx = 0 }) {
+export function settingsPage({ profile = {}, maxHr, home, phoneLog, tokens, csrf, saved, homeMissed, look: chosen = DEFAULT_LOOK, fontMissed, watchFontIdx = 0 }) {
   const rc = requestCtx.getStore() || {};
   const current = rc.theme || 'dark';
   const themes = rc.app ? '' : html`<div class="choices themes3">${Object.entries(THEMES).map(([k, label]) => html`<form method="post" action="/weergave">
@@ -868,6 +889,15 @@ export function settingsPage({ maxHr, home, phoneLog, tokens, csrf, saved, homeM
       ${home ? html`<p class="small muted">Op de kaart: ${home.name}</p>` : ''}
       <button>Opslaan</button>
     </form>`;
+  const profileForm = html`<form method="post" action="/instellingen/profiel" class="stack" id="profiel">
+      <input type="hidden" name="csrf" value="${csrf}">
+      <p class="muted small">Voor de analyse op de pagina Gezondheid: je cijfers worden vergeleken met wat past bij je leeftijd, geslacht en bouw. Alles is vrij in te vullen.</p>
+      <label>Geboortejaar <input type="number" name="birthYear" min="1915" max="2022" value="${profile.birthYear ?? ''}" inputmode="numeric" autocomplete="bday-year"></label>
+      <label>Geslacht <select name="sex"><option value=""${profile.sex ? '' : raw(' selected')}>Zeg ik niet</option><option value="m"${profile.sex === 'm' ? raw(' selected') : ''}>Man</option><option value="v"${profile.sex === 'v' ? raw(' selected') : ''}>Vrouw</option></select></label>
+      <label>Lengte <span class="muted small">(cm)</span> <input type="number" name="heightCm" min="100" max="230" value="${profile.heightCm ?? ''}" inputmode="numeric"></label>
+      <label>Gewicht <span class="muted small">(kg)</span> <input type="number" name="weightKg" min="25" max="300" step="0.1" value="${profile.weightKg ?? ''}" inputmode="decimal"></label>
+      <button>Opslaan</button>
+    </form>`;
   const hrForm = html`<form method="post" action="/instellingen" class="stack" id="hartslag">
       <input type="hidden" name="csrf" value="${csrf}">
       <label>Maximale hartslag <span class="muted small">(voor de hartslagzones)</span>
@@ -892,7 +922,7 @@ export function settingsPage({ maxHr, home, phoneLog, tokens, csrf, saved, homeM
     ${panes('instellingen', [
       { key: 'weergave', label: 'Weergave', body: look },
       { key: 'thuis', label: 'Thuis', body: homeForm },
-      { key: 'hartslag', label: 'Hartslag', body: hrForm },
+      { key: 'hartslag', label: 'Profiel', body: html`${profileForm}${hrForm}` },
       { key: 'telefoons', label: 'Telefoons', body: phones },
     ], true)}
     <form method="post" action="/logout" class="logout"><input type="hidden" name="csrf" value="${csrf}"><button class="link">Uitloggen</button></form>` });

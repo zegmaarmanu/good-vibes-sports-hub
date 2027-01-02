@@ -961,6 +961,24 @@ button.tile[aria-pressed="true"] span { color: inherit; opacity: .85; }
 .hfacts dt { font-weight: 600; }
 .hfacts dd { margin: 0; text-align: right; }
 .hfacts dd span { display: block; font-size: 13px; color: var(--muted); }
+/* Analyse (2027-01-02): findings as a list (title and number on one line, the explanation under
+   it), then the text a language model wrote. "Let op" is a word, never colour alone. */
+.hfind { margin: 0 0 18px; }
+.hfind > div { padding: 12px 0; border-top: 1px solid var(--line); }
+.hfind > div:first-child { border-top: 2px solid var(--ink); }
+.hfind dt { font-weight: 700; font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.hfind .flag { font-size: 12px; font-weight: 800; color: var(--paper); background: var(--ink); padding: 1px 6px; }
+.hfind dd { margin: 2px 0 0; }
+.hfind dd b { font-size: 22px; font-weight: 800; line-height: 1.2; }
+.hfind dd p { margin: 4px 0 0; max-width: 68ch; }
+.hanalysis .hcaption { justify-content: flex-start; text-align: left; }
+.hprose { max-width: 68ch; }
+.hprose h3 { margin: 18px 0 4px; font-size: 18px; }
+.hprose p, .hprose ul { margin: 0 0 10px; }
+.hprose ul { padding-left: 20px; }
+.hbusy { font-weight: 700; padding: 12px; border: 2px solid var(--ink); }
+.hask { margin: 12px 0; }
+.hask p { margin: 8px 0 0; max-width: 68ch; }
 .hfoot { margin-top: 14px; }
 @media (max-width: 600px) {
   button.tile b { font-size: 21px; }

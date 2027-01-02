@@ -105,6 +105,12 @@ document.querySelectorAll('[data-panes]').forEach(function (box) {
   if (want && tabs.indexOf(want) >= 0) show(want);
 });
 
+// A page that waits for something (the written health analysis): reload after data-reload seconds.
+(function () {
+  var w = document.querySelector('[data-reload]');
+  if (w) setTimeout(function () { location.reload(); }, (Number(w.getAttribute('data-reload')) || 6) * 1000);
+})();
+
 // Gezondheid (views.js healthPage): a period and a number, one chart at a time. The chosen number
 // stays when the period changes; both are remembered for this visit.
 (function () {
