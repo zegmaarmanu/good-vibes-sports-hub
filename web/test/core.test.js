@@ -625,6 +625,15 @@ test('health analysis: findings from fixed rules, fitted to the profile', () => 
   assert.match(by.calorieen.text, /1,4 keer je rustverbruik: licht actief/);
   assert.equal(by.bmi.value, '25,5'); assert.equal(by.bmi.tone, 'note');
   assert.match(by.maxhartslag.text, /ongeveer 179/);          // Tanaka for 41, against 190 set
+  // The maximum heart rate: measured values go before the estimate for the age (179 here).
+  const top = (maxHr, peakHr, p = profile) => analyse({ rows, profile: p, today: day(59), maxHr, peakHr }).find((x) => x.key === 'maxhartslag');
+  assert.equal(top(190, 192).tone, 'good'); assert.match(top(190, 192).text, /drie dagen 192 of meer.*190 past daarbij/); assert.doesNotMatch(top(190, 192).text, /179 dichter/);
+  assert.equal(top(180, 192).tone, 'note'); assert.match(top(180, 192).text, /te laag.*op ongeveer 192/);
+  assert.match(top(200, 170).text, /hoogstens twee dagen boven 170.*179 dichter/);   // never went to the limit: the estimate
+  assert.match(top(200, 188).text, /188 dichter/);              // measured above the estimate: that one
+  assert.equal(top(182, 176), undefined); assert.equal(top(182, null), undefined);
+  assert.equal(top(190, 170, {}), undefined);                   // no age: a low measured value proves nothing
+  assert.match(top(180, 192, {}).text, /te laag/); assert.doesNotMatch(top(180, 192, {}).text, /null|Tanaka/);
   assert.equal(by.profiel, undefined); assert.equal(by.dekking, undefined); assert.equal(by.zuurstof, undefined);
   // Without a profile and with hardly any data: it says so and draws no conclusions.
   const thin = analyse({ rows: rows.map((r, i) => (i > 33 ? { ...r, steps: 0, sleep: 0, rest_hr: null, kcal: null, active_s: null } : r)), profile: cleanProfile({ birthYear: '1700', sex: 'x' }), today: day(59) });

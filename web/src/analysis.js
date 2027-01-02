@@ -43,9 +43,11 @@ export function bmrOf(p, today) {
  * The findings for the 30 days up to `today`. rows: one per day, oldest first, at least 60 for
  * the comparison with the 30 days before ({ day, steps, sleep, rest_hr, kcal, active_s, spo2 }).
  * sport: { now, before } with { n, seconds, km } of recorded activities in both windows.
+ * maxHr: the maximum the heart rate zones use; peakHr: the heart rate reached on at least three
+ * days of sport in the last two years (one odd peak of a wrist sensor does not count).
  * Each finding: { key, title, value, text, tone } with tone 'good' | 'note' | ''.
  */
-export function analyse({ rows, profile = {}, today, sport = null, maxHr = null }) {
+export function analyse({ rows, profile = {}, today, sport = null, maxHr = null, peakHr = null }) {
   const now = rows.slice(-30), before = rows.slice(-60, -30), year = rows;
   const age = ageOf(profile, today);
   const out = [];
@@ -145,12 +147,25 @@ export function analyse({ rows, profile = {}, today, sport = null, maxHr = null 
       [ox.avg >= 95 ? 'Vanaf 95 % is gewoon.' : 'Onder 95 % is lager dan gewoon. Een polsmeting is onnauwkeurig; blijft het laag, bespreek het met je arts.'], ox.avg >= 95 ? 'good' : 'note');
   }
 
-  // The maximum heart rate the zones use, against the usual estimate for the age.
-  if (age != null && maxHr) {
-    const est = Math.round(208 - 0.7 * age);
-    if (Math.abs(est - maxHr) >= 8) {
-      add('maxhartslag', 'Maximale hartslag', `${maxHr} ingesteld`,
-        [`Voor ${age} jaar geeft de formule van Tanaka ongeveer ${est}. Je hartslagzones gebruiken ${maxHr}; heb je nooit een maximaaltest gedaan, dan ligt ${est} dichter bij wat te verwachten is.`]);
+  // The maximum heart rate the zones use. What was measured goes before the estimate for the age
+  // (Tanaka), which can be 10 to 20 beats off for one person. A measured value is a lower limit:
+  // the real maximum is at least that, so the estimate still counts when it is higher.
+  if (maxHr && (age != null || peakHr)) {
+    const est = age != null ? Math.round(208 - 0.7 * age) : null;
+    const best = Math.max(est ?? 0, peakHr ?? 0);
+    const reached = `Je hartslag haalde in de laatste twee jaar op minstens drie dagen ${peakHr} of meer tijdens het sporten.`;
+    const formula = `Voor ${age} jaar geeft de formule van Tanaka ongeveer ${est}`;
+    const set = `${maxHr} ingesteld`;
+    if (peakHr && peakHr - maxHr >= 5) {
+      add('maxhartslag', 'Maximale hartslag', set, [reached,
+        `Je hartslagzones gebruiken ${maxHr}, dus die staan waarschijnlijk te laag. Zet je maximum bij Instellingen › Profiel op ongeveer ${peakHr}, tenzij je weet dat de meting aan je pols er tijdens het sporten naast zat.`], 'note');
+    } else if (est != null && Math.abs(best - maxHr) >= 8) {
+      add('maxhartslag', 'Maximale hartslag', set, [
+        peakHr && peakHr < maxHr ? `Je hartslag kwam in de laatste twee jaar op hoogstens twee dagen boven ${peakHr} tijdens het sporten.` : '', `${formula}.`,
+        `Je hartslagzones gebruiken ${maxHr}; heb je nooit een maximaaltest gedaan, dan ligt ${best} dichter bij wat te verwachten is.`]);
+    } else if (peakHr && est != null && Math.abs(est - maxHr) >= 8) {
+      add('maxhartslag', 'Maximale hartslag', set, [reached, `${maxHr} past daarbij.`,
+        `${formula}, maar je eigen metingen zeggen meer dan een formule.`], 'good');
     }
   }
 
@@ -165,7 +180,7 @@ export function analyse({ rows, profile = {}, today, sport = null, maxHr = null 
  * The figures a language model gets for the written analysis: no name, no dates of birth, no
  * places. The profile, the findings above, the last 30 days per day and every month on record.
  */
-export function modelInput({ rows, profile = {}, today, findings, months = [], sportMonths = [], maxHr = null }) {
+export function modelInput({ rows, profile = {}, today, findings, months = [], sportMonths = [], maxHr = null, peakHr = null }) {
   const bmi = bmiOf(profile);
   const r1 = (v) => (v == null ? null : Math.round(v * 10) / 10);
   return {
@@ -174,6 +189,7 @@ export function modelInput({ rows, profile = {}, today, findings, months = [], s
       leeftijd: ageOf(profile, today), geslacht: profile.sex === 'm' ? 'man' : profile.sex === 'v' ? 'vrouw' : null,
       lengte_cm: profile.heightCm ?? null, gewicht_kg: profile.weightKg ?? null, bmi: bmi ? r1(bmi) : null,
       rustverbruik_kcal: bmrOf(profile, today), ingestelde_max_hartslag: maxHr,
+      hartslag_gehaald_op_minstens_3_sportdagen_in_2_jaar: peakHr,
     },
     berekende_bevindingen: findings.map((f) => ({ onderwerp: f.title, waarde: f.value, uitleg: f.text })),
     laatste_30_dagen: rows.slice(-30).map((r) => ({

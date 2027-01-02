@@ -941,7 +941,9 @@ web.get('/gezondheid', async (c) => {
       slaap: barChart({ h: H, axis: true, title: 'Slaap per nacht, gemiddeld per week', fmt: hrs, values: weeks.map((r, i) => ({ label: newMonth(i), value: r.sleep / 3600, title: `week van ${V.dateShort(r.week)}: gemiddeld ${V.duration(r.sleep)} per nacht` })) }),
     },
   };
-  const findings = analyse({ rows: all, profile: await getSetting('profile', {}), today: day, sport: await sportWindows(day), maxHr: await getSetting('maxHr', 190) });
+  // The zones' maximum is a setting of now: no finding about it when looking at an earlier day.
+  const findings = analyse({ rows: all, profile: await getSetting('profile', {}), today: day, sport: await sportWindows(day),
+    ...(day === today ? { maxHr: await getSetting('maxHr', 190), peakHr: await peakHr(today) } : {}) });
   const written = await getSetting('healthAnalysis', null);
   const coach = { configured: coachConfigured(), busy: coachBusy, text: written?.text || '', at: written?.at || null, error: written?.error || '' };
   return c.html(V.healthPage({ day, today, prev: dayShift(day, -1), next: day < today ? dayShift(day, 1) : null, d, charts, stats: { maand: periodStats(trend), jaar: periodStats(all) }, last: await healthLast(), first: await healthFirstDay(), findings, coach, csrf: csrf(c) }));
@@ -959,6 +961,16 @@ async function sportWindows(day) {
   return { now: { n: r.n1, seconds: r.s1, km: Number(r.km1) }, before: { n: r.n0, seconds: r.s0, km: Number(r.km0) } };
 }
 
+// The heart rate reached on at least three days of sport in the two years up to `day`: the third
+// highest of the day maxima. One or two odd peaks of a wrist sensor do not count. null when there are fewer days.
+async function peakHr(day) {
+  const r = await sql`
+    SELECT max(max_hr)::int AS hr FROM (SELECT (started_at AT TIME ZONE 'Europe/Brussels')::date AS d, max_hr FROM activities WHERE max_hr BETWEEN 100 AND 230) a
+    WHERE d > ${day}::date - interval '2 years' AND d <= ${day}::date
+    GROUP BY d ORDER BY 1 DESC LIMIT 3`;
+  return r.length === 3 ? r[2].hr : null;
+}
+
 // The written analysis: on a button only (each run costs money), one at a time, at most one
 // per ten minutes. It runs after the answer is sent; the page reloads itself until it is there.
 let coachBusy = false;
@@ -970,13 +982,13 @@ web.post('/gezondheid/analyse', async (c) => {
     try {
       const today = localToday();
       const rows = await yearTrend(today);
-      const profile = await getSetting('profile', {}), maxHr = await getSetting('maxHr', 190);
-      const findings = analyse({ rows, profile, today, sport: await sportWindows(today), maxHr });
+      const profile = await getSetting('profile', {}), maxHr = await getSetting('maxHr', 190), peak = await peakHr(today);
+      const findings = analyse({ rows, profile, today, sport: await sportWindows(today), maxHr, peakHr: peak });
       const sportMonths = await sql`
         SELECT to_char(date_trunc('month', started_at AT TIME ZONE 'Europe/Brussels'), 'YYYY-MM') AS maand, sport, count(*)::int AS aantal,
                round(sum(duration_s) / 360.0) / 10 AS uren, round(sum(distance_m) / 1000)::int AS km, round(avg(avg_hr))::int AS gem_hartslag
         FROM activities GROUP BY 1, 2 ORDER BY 1, 2`;
-      const out = await writeAnalysis(modelInput({ rows, profile, today, findings, months: await healthMonths(), sportMonths: sportMonths.map((r) => ({ ...r, uren: Number(r.uren) })), maxHr }));
+      const out = await writeAnalysis(modelInput({ rows, profile, today, findings, months: await healthMonths(), sportMonths: sportMonths.map((r) => ({ ...r, uren: Number(r.uren) })), maxHr, peakHr: peak }));
       await setSetting('healthAnalysis', { text: out.text, model: out.model, at: new Date().toISOString() });
     } catch (e) {
       if (!(e instanceof CoachError)) console.error('health analysis failed', e);
