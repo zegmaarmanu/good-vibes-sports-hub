@@ -1019,7 +1019,10 @@ web.post('/instellingen', async (c) => {
 });
 // Profile for the health analysis: year of birth, sex, height and weight. Empty fields are fine.
 web.post('/instellingen/profiel', async (c) => {
-  await setSetting('profile', cleanProfile(c.get('body') || {}));
+  const body = c.get('body') || {};
+  await setSetting('profile', cleanProfile(body));
+  const maxHr = Math.round(Number(body.maxHr));   // one form, one Opslaan: the zones' maximum too
+  if (maxHr >= 120 && maxHr <= 230) await setSetting('maxHr', maxHr);
   return c.redirect('/instellingen?ok=1#hartslag');
 });
 // Home address: put on the map once (Photon), so the planner can start or end there with one tap.

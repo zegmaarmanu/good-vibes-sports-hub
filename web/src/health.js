@@ -36,7 +36,12 @@ export function cleanHealth(b, now = Date.now()) {
     return s && SESSION_KINDS.includes(s.kind) && t != null && dur != null
       ? [{ kind: s.kind, started_at: new Date(t * 1000), duration_s: dur }] : [];
   });
-  return { minutes, days, sessions };
+  // The phone joins what the watch sent on several occasions into one upload, so a minute, a
+  // day or a session can be in it twice. The last one counts; Postgres refuses the same row
+  // twice in one insert, and the phone would then keep sending that upload for ever.
+  const last = (rows, key) => [...new Map(rows.map((r) => [key(r), r])).values()];
+  return { minutes: last(minutes, (m) => m.t.getTime()), days: last(days, (d) => d.day),
+    sessions: last(sessions, (s) => `${s.kind} ${s.started_at.getTime()}`) };
 }
 
 /**

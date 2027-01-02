@@ -164,6 +164,16 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   assert.match(hp, /Stappen per dag, gemiddeld per week/); assert.doesNotMatch(hp, /data-panes="dag"/);
   assert.equal((await req('/gezondheid?dag=2026-02-31')).status, 200);
 
+  // The phone joins what the watch sent on several occasions into one upload, so the same day,
+  // minute or session can be in it twice: the last one counts (this used to fail for good).
+  const twice = JSON.stringify({ minutes: [[1798790400, 10, 60, 5, 2], [1798790400, 12, 61, 5, 2]],
+    days: [{ day: '2027-01-01', steps: 100 }, { day: '2027-01-01', steps: 250 }],
+    sessions: [{ kind: 'walk', start: 1798790400, duration: 600 }, { kind: 'walk', start: 1798790400, duration: 900 }] });
+  assert.equal((await req('/api/health', { method: 'POST', headers: auth, body: twice })).status, 200);
+  assert.equal((await sql`SELECT steps FROM health_days WHERE day = '2027-01-01' AND source = 'pebble'`)[0].steps, 250);
+  assert.equal((await sql`SELECT steps FROM health_minutes WHERE t = to_timestamp(1798790400) AND source = 'pebble'`)[0].steps, 12);
+  assert.equal((await sql`SELECT duration_s FROM health_sessions WHERE kind = 'walk' AND started_at = to_timestamp(1798790400)`)[0].duration_s, 900);
+  await sql`DELETE FROM health_days WHERE day = '2027-01-01'`; await sql`DELETE FROM health_minutes WHERE t = to_timestamp(1798790400)`; await sql`DELETE FROM health_sessions WHERE started_at = to_timestamp(1798790400)`;
   // History from Garmin (scripts/import-garmin.py): its own source, resting heart rate per day,
   // its day total counts for sleep; an activity another source already has is skipped.
   const gb = JSON.stringify({ source: 'garmin', days: [{ day: '2021-05-04', steps: 12345, rest_hr: 52, sleep_s: 27000, deep_sleep_s: 5400, spo2: 94, spo2_low: 89 }, { day: '2021-05-05', rest_hr: 999, spo2: 140 }],
@@ -176,8 +186,11 @@ test('login, pairing, phone upload, pages, routes', opts, async () => {
   assert.match(gp, /12\.345/); assert.match(gp, /7u30/); assert.match(gp, /Meer gegevens/);
   // The analysis tab: findings from fixed rules; the written one needs a key on the server.
   assert.match(gp, /id="hp-analyse"/); assert.match(gp, /Profiel <span class="flag">Let op<\/span><\/dt><dd><b>niet volledig/); assert.match(gp, /Nog niet ingesteld/); assert.doesNotMatch(gp, /gezondheid\/analyse/);
-  await req('/instellingen/profiel', form({ csrf: await csrfFrom('/instellingen'), birthYear: '1985', sex: 'm', heightCm: '180', weightKg: '82,5' }));
-  assert.match(await (await req('/instellingen')).text(), /name="weightKg"[^>]*value="82.5"/);
+  await req('/instellingen/profiel', form({ csrf: await csrfFrom('/instellingen'), birthYear: '1985', sex: 'm', heightCm: '180', weightKg: '82,5', maxHr: '181' }));
+  const setp = await (await req('/instellingen')).text();
+  assert.match(setp, /name="weightKg"[^>]*value="82.5"/); assert.match(setp, /name="maxHr"[^>]*value="181"/);
+  assert.equal(setp.split('action="/instellingen/profiel"')[1].split('</form>')[0].match(/<button/g).length, 1);   // one Opslaan
+  assert.doesNotMatch(setp, /action="\/instellingen" class="stack"/);
   const gp2 = await (await req('/gezondheid?dag=2021-05-04')).text();
   assert.match(gp2, /BMI <span class="flag">Let op<\/span><\/dt><dd><b>25,5/); assert.doesNotMatch(gp2, /niet volledig/);
   assert.equal((await req('/gezondheid/analyse', form({ csrf: await csrfFrom('/gezondheid') }))).status, 302);   // no key: nothing happens

@@ -896,11 +896,7 @@ export function settingsPage({ profile = {}, maxHr, home, phoneLog, tokens, csrf
       <label>Geslacht <select name="sex"><option value=""${profile.sex ? '' : raw(' selected')}>Zeg ik niet</option><option value="m"${profile.sex === 'm' ? raw(' selected') : ''}>Man</option><option value="v"${profile.sex === 'v' ? raw(' selected') : ''}>Vrouw</option></select></label>
       <label>Lengte <span class="muted small">(cm)</span> <input type="number" name="heightCm" min="100" max="230" value="${profile.heightCm ?? ''}" inputmode="numeric"></label>
       <label>Gewicht <span class="muted small">(kg)</span> <input type="number" name="weightKg" min="25" max="300" step="0.1" value="${profile.weightKg ?? ''}" inputmode="decimal"></label>
-      <button>Opslaan</button>
-    </form>`;
-  const hrForm = html`<form method="post" action="/instellingen" class="stack" id="hartslag">
-      <input type="hidden" name="csrf" value="${csrf}">
-      <label>Maximale hartslag <span class="muted small">(voor de hartslagzones)</span>
+      <label id="hartslag">Maximale hartslag <span class="muted small">(voor de hartslagzones)</span>
         <input type="number" name="maxHr" min="120" max="230" value="${maxHr}" required></label>
       <button>Opslaan</button>
     </form>`;
@@ -922,7 +918,7 @@ export function settingsPage({ profile = {}, maxHr, home, phoneLog, tokens, csrf
     ${panes('instellingen', [
       { key: 'weergave', label: 'Weergave', body: look },
       { key: 'thuis', label: 'Thuis', body: homeForm },
-      { key: 'hartslag', label: 'Profiel', body: html`${profileForm}${hrForm}` },
+      { key: 'hartslag', label: 'Profiel', body: profileForm },
       { key: 'telefoons', label: 'Telefoons', body: phones },
     ], true)}
     <form method="post" action="/logout" class="logout"><input type="hidden" name="csrf" value="${csrf}"><button class="link">Uitloggen</button></form>` });
