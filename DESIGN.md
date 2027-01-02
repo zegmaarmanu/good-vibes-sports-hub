@@ -230,6 +230,7 @@ Regel: de duim zit onderaan. Op de telefoon staat de ene volgende stap vast onde
 ## Gezondheid als statistieken en de look-keuze (2026-12-31)
 
 - **Gezondheid:** twee keuzes, elk één tik. Bovenaan de periode (Dag, 30 dagen, Jaar), daaronder drie tegels (stappen, rusthartslag, slaap). Een tegel toont het getal voor die periode en is de knop voor de grafiek eronder; de gekozen tegel staat ingedrukt. Eén grafiek per keer, met zijn titel erin en één regel uitleg eronder. De keuze van het getal blijft als de periode wisselt.
+- **Meer gegevens (2027-01-02):** wat verder bewaard is (calorieën, zuurstof, licht, herkende wandelingen) staat onder de grafiek in een dichtgeklapt blok "Meer gegevens": label links, waarde rechts vet, toelichting klein eronder. Alleen regels met een waarde; dicht, zodat de pagina op één scherm blijft passen.
 - **Grafieken met veel staven** (30 dagen, 52 weken): getallen links op lijnen in plaats van op elke staaf, en alleen de labels die ertoe doen (elke vijfde dag, de maandnaam bij de eerste week). Een gat in de metingen onderbreekt de lijn.
 - **Geen tabs in tabs met `panes()` op brede schermen:** daar toont `.panes.wide` alle panelen. Voor een keuze binnen een paneel: `.segtabs` (Instellingen › Weergave) of een eigen opbouw (Gezondheid).
 - **Look kiezen:** het voorbeeld bovenaan volgt elke keuze meteen en blijft in beeld; niets is bewaard tot Opslaan ("Nog niet opgeslagen" ernaast). Hoofdfont = titels, grote cijfers, knoppen en tabs; tweede font = gewone tekst. In de lijst staat elk lettertype in zijn eigen letter.

@@ -953,6 +953,14 @@ button.tile[aria-pressed="true"] span { color: inherit; opacity: .85; }
 .hpanel .ctitle { font-size: 16px; }
 .hsub { margin: 0; font-weight: 600; }
 .hnone { margin: 28px 0; }
+/* Everything else that is stored (calories, blood oxygen, light, what the watch noticed): closed by default, so the page still fits one screen. */
+.hmore { margin-top: 12px; border-top: 2px solid var(--ink); }
+.hmore summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
+.hfacts { margin: 0 0 6px; }
+.hfacts div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.hfacts dt { font-weight: 600; }
+.hfacts dd { margin: 0; text-align: right; }
+.hfacts dd span { display: block; font-size: 13px; color: var(--muted); }
 .hfoot { margin-top: 14px; }
 @media (max-width: 600px) {
   button.tile b { font-size: 21px; }

@@ -208,6 +208,7 @@ const todayLine = (t) => t ? html`<a class="todayline" href="/gezondheid"><b>Van
   ${t.sleep ? html`<span><b>${hm(t.sleep)}</b> slaap</span>` : ''}
   ${t.restHr ? html`<span><b>${t.restHr}</b> rust-hartslag</span>` : ''}<i aria-hidden="true">›</i></a>` : '';
 
+const MOVES = { walk: 'Wandeling', run: 'Loop', workout: 'Training' };
 // Health as statistics. Two choices, each one tap: the period (day, 30 days, year) and the number
 // (steps, heart rate, sleep). The three tiles show the number for that period and are the buttons
 // for the chart under them, so one chart shows at a time and it is always clear which one.
@@ -228,19 +229,34 @@ export function healthPage({ day, today, prev, next, d, charts, stats, last, fir
     { key: 'slaap', value: st.sleep.avg != null ? hm(st.sleep.avg) : '–', label: 'slaap / nacht',
       sub: st.sleep.nights ? sub([`Kortste ${hm(st.sleep.short.sleep)} (${on(st.sleep.short.day)})`, `langste ${hm(st.sleep.long.sleep)} (${on(st.sleep.long.day)})`, span(st.sleep, 'nachten gemeten')]) : '', empty: `Geen slaap gemeten in ${per}.` },
   ];
+  // Everything else that is stored, under "Meer gegevens": only the lines that have a value.
+  const kcalDay = d.kcalActive != null || d.kcalRest != null ? (d.kcalActive || 0) + (d.kcalRest || 0) || null : null;
+  const nDays = (n) => `${n} ${n === 1 ? 'dag' : 'dagen'} gemeten`;
+  const periodFacts = (st) => [
+    st.kcal?.avg != null && ['Calorieën per dag', `${nf0.format(st.kcal.avg)} kcal`, nDays(st.kcal.days)],
+    st.active?.avg != null && ['Actief per dag', duration(st.active.avg), nDays(st.active.days)],
+    st.distance?.days > 0 && ['Gestapt, samen', km(st.distance.total), nDays(st.distance.days)],
+    st.spo2?.avg != null && ['Zuurstof in het bloed', `${st.spo2.avg} %`, nDays(st.spo2.days)],
+  ];
+  const factList = (facts) => { const f = (facts || []).filter(Boolean); return f.length ? html`<details class="hmore"><summary>Meer gegevens</summary>
+    <dl class="hfacts">${f.map(([k, v, note]) => html`<div><dt>${k}</dt><dd><b>${v}</b>${note ? html` <span>${note}</span>` : ''}</dd></div>`)}</dl></details>` : ''; };
   const until = isToday ? '' : ` tot ${on(day)}`;
   const periods = [
     { key: 'dag', label: isToday ? 'Vandaag' : 'Dag', tiles: [
       { key: 'stappen', value: nf0.format(d.steps || 0), label: 'stappen',
         sub: sub([d.distance != null && `${km(d.distance)} gestapt`, d.active != null && `${duration(d.active)} actief`]), empty: 'Geen stappen per uur voor deze dag.' },
       { key: 'hartslag', value: d.restHr || '–', label: 'rusthartslag',
-        sub: sub([d.avgHr && `Gemiddeld ${d.avgHr}`, d.maxHr && `hoogste ${d.maxHr}`,
-          d.spo2 && `zuurstof ${d.spo2} %${d.spo2Low ? ` (laagste ${d.spo2Low} %)` : ''}`]), empty: 'Geen hartslag gemeten op deze dag.' },
+        sub: sub([d.avgHr && `Gemiddeld ${d.avgHr}`, d.maxHr && `hoogste ${d.maxHr}`]), empty: 'Geen hartslag gemeten op deze dag.' },
       { key: 'slaap', value: d.sleep ? hm(d.sleep) : '–', label: 'slaap',
-        sub: sub([d.sleepFrom && `Van ${clock(d.sleepFrom)} tot ${clock(d.sleepTo)}`, d.deep ? `diepe slaap ${hm(d.deep)}` : '']), empty: 'Geen slaap gemeten.' },
+        sub: sub([d.sleepFrom && `Van ${clock(d.sleepFrom)} tot ${clock(d.sleepTo)}`, d.deep ? `diepe slaap ${hm(d.deep)}${d.deepBlocks > 1 ? ` in ${d.deepBlocks} blokken` : ''}` : '']), empty: 'Geen slaap gemeten.' },
+    ], facts: [
+      kcalDay != null && ['Calorieën', `${nf0.format(kcalDay)} kcal`, sub([d.kcalActive ? `${nf0.format(d.kcalActive)} actief` : '', d.kcalRest ? `${nf0.format(d.kcalRest)} in rust` : ''])],
+      d.spo2 && ['Zuurstof in het bloed', `${d.spo2} %`, d.spo2Low ? `laagste ${d.spo2Low} %` : ''],
+      d.lightS > 0 && ['In het licht', hm(d.lightS), 'gemeten door de watch'],
+      ...(d.moves || []).map((s) => [MOVES[s.kind], duration(s.duration), `om ${clock(s.start)}, herkend door de watch`]),
     ] },
-    { key: 'maand', label: '30 dagen', caption: `Gemiddeld over 30 dagen${until}`, tiles: periodTiles(stats.maand, 'deze 30 dagen') },
-    { key: 'jaar', label: 'Jaar', caption: `Gemiddeld over een jaar${until}`, tiles: periodTiles(stats.jaar, 'dit jaar') },
+    { key: 'maand', label: '30 dagen', caption: `Gemiddeld over 30 dagen${until}`, tiles: periodTiles(stats.maand, 'deze 30 dagen'), facts: periodFacts(stats.maand) },
+    { key: 'jaar', label: 'Jaar', caption: `Gemiddeld over een jaar${until}`, tiles: periodTiles(stats.jaar, 'dit jaar'), facts: periodFacts(stats.jaar) },
   ];
   const daynav = html`<div class="daynav"><a class="button small" href="/gezondheid?dag=${prev}" aria-label="Vorige dag">‹</a><form class="dayjump" action="/gezondheid" data-autosave><label><h2>${title}</h2><input type="date" name="dag" value="${day}" max="${today}" ${first ? html`min="${first}"` : ''} aria-label="Kies een dag"></label></form>${next ? html`<a class="button small" href="${next === today ? '/gezondheid' : `/gezondheid?dag=${next}`}" aria-label="Volgende dag">›</a>` : html`<span></span>`}</div>`;
   return layout({
@@ -253,6 +269,7 @@ export function healthPage({ day, today, prev, next, d, charts, stats, last, fir
         ${p.key === 'dag' ? daynav : html`<h2 class="hcaption">${p.caption}</h2>`}
         <div class="tiles" role="group" aria-label="Wat wil je zien?">${p.tiles.map((t, j) => html`<button type="button" class="tile" data-metric="${t.key}" aria-pressed="${j ? 'false' : 'true'}"><b>${t.value}</b><span>${t.label}</span></button>`)}</div>
         ${p.tiles.map((t, j) => html`<div class="hpanel" data-metric="${t.key}"${j ? raw(' hidden') : ''}>${raw(charts[p.key][t.key] || none(t.empty))}${t.sub ? html`<p class="hsub">${t.sub}</p>` : ''}</div>`)}
+        ${factList(p.facts)}
       </section>`)}
     </div>
     ${last || first ? html`<p class="muted small hfoot">${last ? html`Laatst opgehaald van de watch: ${dateLong(last)}.` : ''}${first ? html` Gegevens vanaf ${dayName(first, { day: 'numeric', month: 'long', year: 'numeric' })}.` : ''}</p>` : ''}` });

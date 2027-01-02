@@ -96,6 +96,7 @@ async function sleepOf(day) {
   const [s] = await sql`
     SELECT coalesce(sum(duration_s) FILTER (WHERE kind = 'sleep'), 0)::int AS sleep,
            coalesce(sum(duration_s) FILTER (WHERE kind = 'deep_sleep'), 0)::int AS deep,
+           count(*) FILTER (WHERE kind = 'deep_sleep')::int AS deep_n,
            min(started_at) FILTER (WHERE kind = 'sleep') AS from_t,
            max(started_at + make_interval(secs => duration_s)) FILTER (WHERE kind = 'sleep') AS to_t
     FROM health_sessions
@@ -115,6 +116,7 @@ export async function healthDay(day) {
   const src = ms?.source ?? 'pebble';
   const [m] = await sql`
     SELECT coalesce(sum(steps), 0)::int AS steps, count(hr)::int AS hr_n,
+           count(*) FILTER (WHERE light >= 3)::int AS light_min,   -- Pebble: 3 = light, 4 = very light
            percentile_disc(0.05) WITHIN GROUP (ORDER BY hr) AS rest_hr, max(hr) AS max_hr, round(avg(hr))::int AS avg_hr
     FROM health_minutes
     WHERE source = ${src} AND t >= ${day}::date::timestamp AT TIME ZONE ${TZ} AND t < (${day}::date + 1)::timestamp AT TIME ZONE ${TZ}`;
@@ -130,7 +132,15 @@ export async function healthDay(day) {
       AND t >= ${day}::date::timestamp AT TIME ZONE ${TZ} AND t < (${day}::date + 1)::timestamp AT TIME ZONE ${TZ}
     GROUP BY h ORDER BY h`;
   const sleep = await sleepOf(day);
+  // Walks, runs and workouts the watch noticed by itself that day.
+  const moves = await sql`
+    SELECT DISTINCT ON (started_at) kind, started_at, duration_s FROM health_sessions
+    WHERE kind IN ('walk', 'run', 'workout')
+      AND started_at >= ${day}::date::timestamp AT TIME ZONE ${TZ} AND started_at < (${day}::date + 1)::timestamp AT TIME ZONE ${TZ}
+    ORDER BY started_at, ${priority()}`;
   return {
+    kcalActive: d?.active_kcal ?? null, kcalRest: d?.resting_kcal ?? null, deepBlocks: sleep.deep_n || 0,
+    lightS: (m.light_min || 0) * 60, moves: moves.map((s) => ({ kind: s.kind, start: s.started_at, duration: s.duration_s })),
     steps: d?.steps ?? m.steps, distance: d?.distance_m ?? null, active: d?.active_s ?? null,
     kcal: d ? (d.active_kcal ?? 0) + (d.resting_kcal ?? 0) : null,
     sleep: (d && d.source !== 'pebble' && d.sleep_s) || sleep.sleep || d?.sleep_s || 0,
@@ -164,7 +174,9 @@ export async function healthTrend(n = 30, end = null) {
     SELECT to_char(days.day, 'YYYY-MM-DD') AS day,
            coalesce(hd.steps, mins.steps, 0) AS steps,
            CASE WHEN hd.source <> 'pebble' AND hd.sleep_s > 0 THEN hd.sleep_s ELSE coalesce(nights.sleep, hd.sleep_s, 0) END AS sleep,
-           coalesce(hd.rest_hr, mins.rest_hr) AS rest_hr
+           coalesce(hd.rest_hr, mins.rest_hr) AS rest_hr,
+           nullif(coalesce(hd.active_kcal, 0) + coalesce(hd.resting_kcal, 0), 0) AS kcal,
+           hd.active_s, hd.distance_m, hd.spo2
     FROM days
     LEFT JOIN health_day_best hd ON hd.day = days.day
     LEFT JOIN mins ON mins.day = days.day
@@ -200,6 +212,7 @@ const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : nul
 const pick = (rows, key, cmp) => rows.reduce((best, r) => (best === null || cmp(r[key], best[key]) ? r : best), null);
 
 /** Averages and extremes over days that have a value (a day without the watch does not count). */
+const of = (rows, key) => { const v = rows.map((r) => r[key]).filter((x) => x > 0); return { avg: v.length ? Math.round(avg(v)) : null, days: v.length }; };
 export function periodStats(rows) {
   const st = rows.filter((r) => r.steps > 0), sl = rows.filter((r) => r.sleep > 0), hr = rows.filter((r) => r.rest_hr != null);
   const r0 = (v) => (v == null ? null : Math.round(v));
@@ -207,6 +220,9 @@ export function periodStats(rows) {
     steps: { avg: r0(avg(st.map((r) => r.steps))), total: st.reduce((a, r) => a + r.steps, 0), days: st.length, best: pick(st, 'steps', (a, b) => a > b) },
     sleep: { avg: r0(avg(sl.map((r) => r.sleep))), nights: sl.length, short: pick(sl, 'sleep', (a, b) => a < b), long: pick(sl, 'sleep', (a, b) => a > b) },
     rest: { avg: r0(avg(hr.map((r) => r.rest_hr))), low: pick(hr, 'rest_hr', (a, b) => a < b), high: pick(hr, 'rest_hr', (a, b) => a > b) },
+    // The rest of what is stored per day: the average over the days that have a value.
+    kcal: of(rows, 'kcal'), active: of(rows, 'active_s'), spo2: of(rows, 'spo2'),
+    distance: { total: rows.reduce((a, r) => a + (r.distance_m || 0), 0), days: rows.filter((r) => r.distance_m > 0).length },
   };
 }
 
