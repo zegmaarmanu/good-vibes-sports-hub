@@ -11,4 +11,17 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:navigationBarColor">#000000</item>
     </style>
+
+    <!-- Light: set by Ui.apply when the app is light, so dialogs and menus are light too.
+         The accent as text is black here (lime on white is unreadable). -->
+    <style name="Theme.PebbleStrava.Light" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="colorPrimary">#000000</item>
+        <item name="colorPrimaryVariant">#000000</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#000000</item>
+        <item name="android:windowBackground">#FFFFFF</item>
+        <item name="android:statusBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+    </style>
 </resources>

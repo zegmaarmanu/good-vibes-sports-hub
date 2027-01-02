@@ -27,7 +27,18 @@ class HealthActivity : AppCompatActivity() {
         })
     }
 
-    override fun onResume() { super.onResume(); build() }
+    // While the screen is open: show new lines of the log as they come (the answer of the watch).
+    private val tick = android.os.Handler(android.os.Looper.getMainLooper())
+    private var shown = ""
+    private val refresh = object : Runnable {
+        override fun run() {
+            if (HealthSync.logLines(this@HealthActivity, 12).joinToString("\n") != shown) build()
+            tick.postDelayed(this, 2000)
+        }
+    }
+
+    override fun onResume() { super.onResume(); build(); tick.postDelayed(refresh, 2000) }
+    override fun onPause() { super.onPause(); tick.removeCallbacks(refresh) }
 
     private fun build() {
         page.removeAllViews()
@@ -41,7 +52,7 @@ class HealthActivity : AppCompatActivity() {
         Ui.say(notice, said.ifEmpty { if (waiting > 0) Ui.count(waiting, "bericht wacht", "berichten wachten") + " nog op internet." else "" })
         page.addView(Ui.button(this, "Nu ophalen", primary = true) {
             HealthSync.fetchNow(this)
-            said = "De app op de watch gaat open en stuurt alles door."
+            said = "Gevraagd. De app op de watch gaat open; wat er gebeurt lees je hieronder bij Laatst gebeurd."
             build()
         })
 
@@ -53,6 +64,7 @@ class HealthActivity : AppCompatActivity() {
             else "Ophalen gebeurt alleen als je de app op de watch opent, of hier met Nu ophalen."))
 
         val lines = HealthSync.logLines(this, 12)
+        shown = lines.joinToString("\n")
         if (lines.isNotEmpty()) {
             page.addView(Ui.section(this, "Laatst gebeurd"))
             page.addView(TextView(this).apply {

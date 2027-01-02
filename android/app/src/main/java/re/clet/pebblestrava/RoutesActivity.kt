@@ -195,7 +195,12 @@ class RoutesActivity : AppCompatActivity() {
                 val n = server.downloadRoutes()
                 if (n == 0) "Er staan geen routes op sport.zegmaarmanu.be." else Ui.count(n, "route", "routes") + " opgehaald."
             } catch (e: Exception) {
-                "Ophalen lukte niet. Kijk of je internet hebt en probeer het opnieuw."
+                val m = e.message ?: ""
+                when {
+                    m == "HTTP 401" || m == "HTTP 403" -> "De site kent deze telefoon niet meer. Koppel ze opnieuw op sport.zegmaarmanu.be/koppel."
+                    m.startsWith("HTTP ") -> "De site gaf een fout ($m). Probeer het later opnieuw."
+                    else -> "Geen verbinding met sport.zegmaarmanu.be. Kijk of je internet hebt en probeer het opnieuw."
+                }
             }
             Handler(Looper.getMainLooper()).post {
                 Ui.say(notice, msg)

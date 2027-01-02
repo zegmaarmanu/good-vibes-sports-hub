@@ -82,9 +82,10 @@ class RidesActivity : AppCompatActivity() {
 
     private fun share(ride: RideStore.Ride) {
         Thread {
+            var empty = false
             val result = try {
                 val data = store.readData(ride.id)
-                if (data.points.isEmpty()) null else {
+                if (data.points.isEmpty()) { empty = true; null } else {
                     val name = displayName(ride)
                     // Live ride: stats are not final yet, compute them from the points.
                     val dist = if (ride.state == RideStore.STATE_DONE) ride.distanceM else distanceOf(data.points)
@@ -101,7 +102,9 @@ class RidesActivity : AppCompatActivity() {
             }
             Handler(Looper.getMainLooper()).post {
                 if (result == null) {
-                    Ui.say(notice, "${displayName(ride)} heeft geen GPS-punten, dus er is geen GPX om te delen.")
+                    // Say what really happened: no points, or making the file failed.
+                    Ui.say(notice, if (empty) "${displayName(ride)} heeft geen GPS-punten, dus er is geen GPX om te delen."
+                        else "De GPX van ${displayName(ride)} maken lukte niet. Probeer het opnieuw.")
                     return@post
                 }
                 Ui.say(notice, "")

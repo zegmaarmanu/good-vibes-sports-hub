@@ -40,11 +40,16 @@ object Ui {
         val night = (a.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         isLight = t == "light" || (t == "auto" && !night)
+        // The matching base theme, so dialogs and menus follow light or dark too.
+        a.setTheme(if (isLight) R.style.Theme_PebbleStrava_Light else R.style.Theme_PebbleStrava)
         LIME = try { Color.parseColor(Look.load(a).accent) } catch (_: Exception) { Color.parseColor(Look.DEFAULT_ACCENT) }
         regular = Look.face(a, false); bold = Look.face(a, true)
         // The chosen font on every text in the screen, also on rows added later.
         val root = a.window.decorView
-        root.viewTreeObserver.addOnGlobalLayoutListener { applyFont(root) }
+        if (root.tag != "font") {          // once per window, also when the theme is applied again
+            root.tag = "font"
+            root.viewTreeObserver.addOnGlobalLayoutListener { applyFont(root) }
+        }
         INK = if (isLight) Color.BLACK else Color.WHITE
         PAPER = if (isLight) Color.WHITE else Color.BLACK
         MUTED = Color.parseColor(if (isLight) "#555555" else "#A8A8A8")

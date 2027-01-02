@@ -51,6 +51,8 @@ class MainActivity : AppCompatActivity() {
         override fun run() { showLiveBar(); liveCheck.postDelayed(this, 3000) }
     }
     private var loadedTheme = ""
+    private var loadedLight = false
+    private lateinit var loadBar: android.widget.ProgressBar
     private var fileCallback: ValueCallback<Array<Uri>>? = null
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -72,6 +74,11 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Ui.PAPER)
             webViewClient = Client()
             webChromeClient = object : WebChromeClient() {
+                // A thin bar under the header while a page of the site loads.
+                override fun onProgressChanged(view: WebView, progress: Int) {
+                    loadBar.progress = progress
+                    loadBar.visibility = if (progress < 100) View.VISIBLE else View.INVISIBLE
+                }
                 override fun onGeolocationPermissionsShowPrompt(origin: String, callback: android.webkit.GeolocationPermissions.Callback) {
                     val ours = Uri.parse(origin).host == Uri.parse(server.serverUrl).host
                     val granted = androidx.core.content.ContextCompat.checkSelfPermission(this@MainActivity,
@@ -86,7 +93,42 @@ class MainActivity : AppCompatActivity() {
             }
             setDownloadListener { url, ua, disposition, mime, _ -> download(url, ua, disposition, mime) }
         }
+        buildChrome()
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (web.canGoBack()) web.goBack() else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
+            }
+        })
+
+        // Rebuilt by Android (another text size, memory): back to the page that was open, not the start.
+        val saved = savedInstanceState?.getString("path")
+        if (saved != null) start(saved)
+        else if (!handleIntent(intent)) start(intent?.getStringExtra(EXTRA_PATH) ?: "/")
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val u = Uri.parse(web.url ?: return)
+        if (u.host == Uri.parse(server.serverUrl).host && u.path != "/app-login" && u.path != "/login")
+            outState.putString("path", (u.path ?: "/") + (u.encodedQuery?.let { "?$it" } ?: ""))
+    }
+
+    /**
+     * Everything around the web page: header, tabs, live bar. Built again when light or dark
+     * changes, with the same WebView, so the page (a route being drawn) stays as it is.
+     */
+    private fun buildChrome() {
+        (web.parent as? android.view.ViewGroup)?.removeView(web)
+        tabs.clear()
         offline = Ui.page(this).apply { visibility = View.GONE }
+        loadBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = android.content.res.ColorStateList.valueOf(Ui.INK)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Ui.PAPER)
+            contentDescription = "Pagina laden"
+            visibility = View.INVISIBLE       // keeps its 3 dp, so nothing jumps
+        }
 
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -153,6 +195,7 @@ class MainActivity : AppCompatActivity() {
                 }, LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 48), Ui.dp(this@MainActivity, 48)))
             })
             addView(Ui.divider(this@MainActivity))
+            addView(loadBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@MainActivity, 3)))
             addView(liveBar)
             addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(offline, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -160,14 +203,30 @@ class MainActivity : AppCompatActivity() {
             addView(bar)
         }
         setContentView(root)
+    }
 
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (web.canGoBack()) web.goBack() else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
-            }
-        })
+    /** Light or dark for the site: the app decides (also for "Zoals het toestel"), the site follows. */
+    private fun siteTheme() = if (Ui.isLight) "light" else "dark"
 
-        if (!handleIntent(intent)) start(intent?.getStringExtra(EXTRA_PATH) ?: "/")
+    /** Light or dark changed (in the settings, or the device itself): new colours, same page. */
+    private fun retheme() {
+        Ui.apply(this)
+        loadedTheme = Ui.theme(this); loadedLight = Ui.isLight
+        web.setBackgroundColor(Ui.PAPER)
+        buildChrome()
+        markTab(Uri.parse(web.url ?: "").path ?: "")
+        showLiveBar()
+        if (!server.isPaired) { showNotPaired(); return }
+        CookieManager.getInstance().apply { setCookie(server.serverUrl, "gvs_theme=${siteTheme()}; path=/"); flush() }
+        web.evaluateJavascript("document.documentElement.dataset.theme='${siteTheme()}'", null)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Kantelen needs nothing. The device switching to dark or light only matters for "Zoals het toestel".
+        val night = (newConfig.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        if (Ui.theme(this) == "auto" && night == loadedLight) retheme()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -202,7 +261,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         liveCheck.post(liveTick)
         // Theme changed in the settings: rebuild with the new colours.
-        if (loadedTheme.isNotEmpty() && loadedTheme != Ui.theme(this)) { recreate(); return }
+        if (loadedTheme.isNotEmpty() && loadedTheme != Ui.theme(this)) retheme()
         if (ServerClient.lookChanged) { ServerClient.lookChanged = false; recreate(); return }
         checkLook()
         if (!server.isPaired) showNotPaired()
@@ -211,18 +270,20 @@ class MainActivity : AppCompatActivity() {
             val n = try { server.syncRides() } catch (_: Exception) { 0 }
             if (n > 0) Handler(Looper.getMainLooper()).post {
                 Toast.makeText(this, Ui.count(n, "activiteit", "activiteiten") + " online gezet", Toast.LENGTH_SHORT).show()
-                web.reload()
+                // Only the list of activities shows them; never reload a page someone is working in (the planner).
+                val p = Uri.parse(web.url ?: "").path ?: ""
+                if (p == "/" || p.startsWith("/activiteiten")) web.reload()
             }
         }.start()
     }
 
     /** First load: log in with the phone's key, set theme and "in the app" cookies. */
     private fun start(path: String) {
-        loadedTheme = Ui.theme(this)
+        loadedTheme = Ui.theme(this); loadedLight = Ui.isLight
         if (!server.isPaired) { showNotPaired(); return }
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)
-        cm.setCookie(server.serverUrl, "gvs_theme=${Ui.theme(this)}; path=/")
+        cm.setCookie(server.serverUrl, "gvs_theme=${siteTheme()}; path=/")
         cm.setCookie(server.serverUrl, "gvs_app=1; path=/")
         cm.flush()
         showWeb()
