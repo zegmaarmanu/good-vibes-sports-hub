@@ -27,6 +27,7 @@ class RoutesActivity : AppCompatActivity() {
 
     private lateinit var store: RouteStore
     private lateinit var list: LinearLayout
+    private lateinit var notice: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,8 +35,10 @@ class RoutesActivity : AppCompatActivity() {
         store = RouteStore(this)
 
         val page = Ui.page(this)
-        page.addView(Ui.title(this, "Routes"))
-        page.addView(Ui.hint(this, "Tik op een route om ze te volgen tijdens je volgende activiteit. Op de watch wissel je met ▼ tussen cijfers en route. Lang drukken = verwijderen."))
+        page.addView(Ui.title(this, "Routes op deze telefoon"))
+        page.addView(Ui.hint(this, "Tik op een route om ze te volgen tijdens je volgende activiteit. Op de watch wissel je met ▼ tussen cijfers en route. Verwijderen zit onder ⋮."))
+        notice = Ui.notice(this)
+        page.addView(notice)
         page.addView(Ui.button(this, "Van sport.zegmaarmanu.be halen", primary = true) { download() })
         page.addView(Ui.button(this, "GPX-bestand importeren") { pick() })
         page.addView(Ui.spacer(this, 8))
@@ -96,6 +99,12 @@ class RoutesActivity : AppCompatActivity() {
                 textSize = 16f
                 setTypeface(Typeface.DEFAULT, Typeface.BOLD)
             })
+            row.addView(Ui.more(this, "Meer voor ${r.name}") { anchor ->
+                android.widget.PopupMenu(this, anchor).apply {
+                    menu.add(if (isActive) "Niet meer volgen" else "Volgen").setOnMenuItemClickListener { toggle(r); true }
+                    menu.add("Verwijderen").setOnMenuItemClickListener { confirmDelete(r); true }
+                }.show()
+            }.apply { isFocusable = true })
             list.addView(row)
             list.addView(Ui.divider(this))
         }
@@ -161,9 +170,10 @@ class RoutesActivity : AppCompatActivity() {
             } catch (e: Exception) { null }
             Handler(Looper.getMainLooper()).post {
                 if (route == null) {
-                    Toast.makeText(this, "Geen route gevonden in dit bestand", Toast.LENGTH_LONG).show()
+                    Ui.say(notice, "In dit bestand zit geen route. Kies een GPX-bestand met een track of een route.")
                 } else {
                     prefs().edit().putString(Constants.PREF_ACTIVE_ROUTE, route.id).apply()
+                    Ui.say(notice, "")
                     Toast.makeText(this, "Geïmporteerd: ${route.name} (${Ui.km(route.distanceM)})", Toast.LENGTH_LONG).show()
                     reload()
                 }
@@ -174,20 +184,21 @@ class RoutesActivity : AppCompatActivity() {
     private fun download() {
         val server = ServerClient(this)
         if (!server.isPaired) {
-            Toast.makeText(this, "Koppel eerst je telefoon op ${MainActivity.DEFAULT_SERVER}/koppel", Toast.LENGTH_LONG).show()
+            Ui.say(notice, "Deze telefoon is nog niet gekoppeld. Koppel ze op sport.zegmaarmanu.be/koppel; daarna kun je hier routes ophalen.")
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("${MainActivity.DEFAULT_SERVER}/koppel")))
             return
         }
-        Toast.makeText(this, "Routes ophalen…", Toast.LENGTH_SHORT).show()
+        Ui.say(notice, "Routes ophalen…")
         Thread {
+            // What happened stays in the screen: a failure says what to do next.
             val msg = try {
                 val n = server.downloadRoutes()
-                if (n == 0) "Geen routes op de server" else "$n route(s) opgehaald"
+                if (n == 0) "Er staan geen routes op sport.zegmaarmanu.be." else Ui.count(n, "route", "routes") + " opgehaald."
             } catch (e: Exception) {
-                "Ophalen mislukt: ${e.message}"
+                "Ophalen lukte niet. Kijk of je internet hebt en probeer het opnieuw."
             }
             Handler(Looper.getMainLooper()).post {
-                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                Ui.say(notice, msg)
                 reload()
             }
         }.start()

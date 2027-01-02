@@ -125,6 +125,9 @@ class MainActivity : AppCompatActivity() {
             setPadding(pad, 0, pad, 0)
             minHeight = Ui.dp(this@MainActivity, 52)
             visibility = View.GONE
+            isFocusable = true
+            foreground = Ui.ripple()
+            Ui.asButton(this)
             setOnClickListener { startActivity(Intent(this@MainActivity, LiveActivity::class.java)) }
         }
         val root = LinearLayout(this).apply {
@@ -191,6 +194,8 @@ class MainActivity : AppCompatActivity() {
         val st = GpsService.currentWorkoutState
         liveBar.visibility = if (st == Constants.STATUS_NONE) View.GONE else View.VISIBLE
         liveBar.text = if (st == Constants.STATUS_PAUSED) "❚❚  Gepauzeerd · live bekijken ›" else "●  Opname loopt · live bekijken ›"
+        // Read out without the signs.
+        liveBar.contentDescription = if (st == Constants.STATUS_PAUSED) "Gepauzeerd, live bekijken" else "Opname loopt, live bekijken"
     }
 
     override fun onResume() {
@@ -205,7 +210,7 @@ class MainActivity : AppCompatActivity() {
         if (server.isPaired) Thread {
             val n = try { server.syncRides() } catch (_: Exception) { 0 }
             if (n > 0) Handler(Looper.getMainLooper()).post {
-                Toast.makeText(this, "$n activiteit(en) online gezet", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, Ui.count(n, "activiteit", "activiteiten") + " online gezet", Toast.LENGTH_SHORT).show()
                 web.reload()
             }
         }.start()
@@ -266,14 +271,14 @@ class MainActivity : AppCompatActivity() {
         "Koppel deze telefoon met sport.zegmaarmanu.be om je activiteiten, routes en totalen te zien.",
         listOf(
             "Koppelen" to { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$DEFAULT_SERVER/koppel"))) },
-            "Activiteiten op deze telefoon" to { startActivity(Intent(this, RidesActivity::class.java)) },
+            "Opnames op deze telefoon" to { startActivity(Intent(this, RidesActivity::class.java)) },
         ))
 
     private fun showOffline() = showMessage("Geen verbinding",
         "sport.zegmaarmanu.be is niet bereikbaar. Je activiteiten blijven op de telefoon en gaan later online.",
         listOf(
             "Opnieuw proberen" to { showWeb(); web.reload() },
-            "Activiteiten op deze telefoon" to { startActivity(Intent(this, RidesActivity::class.java)) },
+            "Opnames op deze telefoon" to { startActivity(Intent(this, RidesActivity::class.java)) },
             "Routes op deze telefoon" to { startActivity(Intent(this, RoutesActivity::class.java)) },
         ))
 
@@ -301,7 +306,11 @@ class MainActivity : AppCompatActivity() {
                     val r = try { server.downloadRoute(id) } catch (_: Exception) { null }
                     Handler(Looper.getMainLooper()).post {
                         if (r == null) {
-                            Toast.makeText(this, "Route ophalen lukte niet", Toast.LENGTH_LONG).show()
+                            // An error stays in the screen, with a way on (no toast that disappears).
+                            showMessage("Route ophalen lukte niet",
+                                "De telefoon kreeg de route niet van sport.zegmaarmanu.be. Kijk of je internet hebt en tik daarna opnieuw op de knop bij de route.",
+                                listOf("Terug naar Routes" to { open("/routes") },
+                                    "Routes op deze telefoon" to { startActivity(Intent(this, RoutesActivity::class.java)) }))
                         } else {
                             getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE).edit()
                                 .putString(Constants.PREF_ACTIVE_ROUTE, r.id).apply()

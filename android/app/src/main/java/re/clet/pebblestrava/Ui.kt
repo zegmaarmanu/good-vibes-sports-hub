@@ -21,7 +21,7 @@ object Ui {
     val ON get() = INK
     val ON_INK get() = PAPER
 
-    // Set by apply() for the chosen theme. Dark is the default; light inverts it.
+    // Set by apply() for the chosen theme. The app follows the device unless Donker or Licht is chosen.
     var INK    = Color.WHITE                // text
     var PAPER  = Color.BLACK                // background
     var MUTED  = Color.parseColor("#A8A8A8")
@@ -32,7 +32,7 @@ object Ui {
     val THEMES = linkedMapOf("dark" to "Donker", "light" to "Licht", "auto" to "Zoals het toestel")
 
     fun theme(c: Context): String =
-        c.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE).getString(Constants.PREF_THEME, "dark") ?: "dark"
+        c.getSharedPreferences(Constants.PREFS_NAME, Context.MODE_PRIVATE).getString(Constants.PREF_THEME, "auto") ?: "auto"
 
     /** Call at the start of onCreate, before building views. */
     fun apply(a: android.app.Activity) {
@@ -114,11 +114,7 @@ object Ui {
         minHeight = dp(c, 60)
         foreground = ripple()
         isClickable = true
-        accessibilityDelegate = object : View.AccessibilityDelegate() {
-            override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
-                super.onInitializeAccessibilityNodeInfo(host, info); info.className = android.widget.Button::class.java.name
-            }
-        }
+        asButton(this)
         setTextColor(if (primary) Color.BLACK else if (on) ON_INK else INK)
         val s = dp(c, 4)
         val face = GradientDrawable().apply {
@@ -137,6 +133,56 @@ object Ui {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(c, 12) }
     }
+
+    /** Tells a screen reader that a custom view is a button. */
+    fun asButton(v: View) {
+        v.accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info); info.className = android.widget.Button::class.java.name
+            }
+        }
+    }
+
+    /** The "more" button of a list row (48 dp): a visible way to what long-press also does. */
+    fun more(c: Context, label: String, onClick: (View) -> Unit) = TextView(c).apply {
+        text = "⋮"
+        contentDescription = label
+        gravity = Gravity.CENTER
+        textSize = 24f
+        setTextColor(INK)
+        setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        foreground = ripple()
+        isClickable = true
+        isFocusable = false          // inside a ListView: the row itself stays tappable
+        asButton(this)
+        setOnClickListener { onClick(it) }
+        layoutParams = LinearLayout.LayoutParams(dp(c, 48), dp(c, 48))
+    }
+
+    /**
+     * A message that stays in the screen until the next one (an error, or what to do next), instead
+     * of a toast that disappears on its own. Hidden while empty; read out when it changes.
+     */
+    fun notice(c: Context) = TextView(c).apply {
+        setTextColor(INK)
+        textSize = 15f
+        setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+        val p = dp(c, 12)
+        setPadding(p, p, p, p)
+        background = GradientDrawable().apply { cornerRadius = dp(c, 6).toFloat(); setColor(PAPER); setStroke(dp(c, 2), INK) }
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        visibility = View.GONE
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(c, 12) }
+    }
+
+    fun say(notice: TextView, text: String) {
+        notice.text = text
+        notice.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    /** "1 activiteit", "2 activiteiten". */
+    fun count(n: Int, one: String, many: String) = "$n " + if (n == 1) one else many
 
     /** Small heading inside a screen, so one screen holds several groups without scrolling. */
     fun section(c: Context, text: String) = TextView(c).apply {

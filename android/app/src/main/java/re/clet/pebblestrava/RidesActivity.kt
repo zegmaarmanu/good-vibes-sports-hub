@@ -23,12 +23,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** List of recorded rides. Tap = share GPX, long-press = delete. */
+/** The recordings on this phone. Tap = share GPX; the ⋮ of a row (or long-press) = share or delete. */
 class RidesActivity : AppCompatActivity() {
 
     private lateinit var store: RideStore
     private lateinit var listView: ListView
     private lateinit var emptyView: TextView
+    private lateinit var notice: TextView
     private var rides: List<RideStore.Ride> = emptyList()
 
 
@@ -42,10 +43,12 @@ class RidesActivity : AppCompatActivity() {
             setBackgroundColor(Ui.PAPER)
             setPadding(dp(20), dp(20), dp(20), 0)
         }
-        root.addView(Ui.title(this, "Activiteiten"))
-        root.addView(Ui.hint(this, "Tik op een activiteit om de GPX te delen (Strava, Komoot, Drive…). Lang drukken = verwijderen. ✓ = staat op sport.zegmaarmanu.be."))
+        root.addView(Ui.title(this, "Opnames op deze telefoon"))
+        root.addView(Ui.hint(this, "Tik op een opname om de GPX te delen (Strava, Komoot, Drive…). Verwijderen zit onder ⋮. Een ✓ betekent dat ze op sport.zegmaarmanu.be staat."))
+        notice = Ui.notice(this)
+        root.addView(notice)
         emptyView = TextView(this).apply {
-            text = "Nog geen activiteiten. Ze komen hier vanzelf terwijl je opneemt."
+            text = "Nog geen opnames. Ze komen hier vanzelf terwijl je opneemt."
             setTextColor(Ui.MUTED)
             textSize = 16f
             gravity = Gravity.CENTER
@@ -98,9 +101,10 @@ class RidesActivity : AppCompatActivity() {
             }
             Handler(Looper.getMainLooper()).post {
                 if (result == null) {
-                    Toast.makeText(this, "Deze activiteit heeft geen GPS-punten", Toast.LENGTH_SHORT).show()
+                    Ui.say(notice, "${displayName(ride)} heeft geen GPS-punten, dus er is geen GPX om te delen.")
                     return@post
                 }
+                Ui.say(notice, "")
                 val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", result)
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "application/gpx+xml"
@@ -113,14 +117,21 @@ class RidesActivity : AppCompatActivity() {
         }.start()
     }
 
+    private fun menu(anchor: View, ride: RideStore.Ride) {
+        android.widget.PopupMenu(this, anchor).apply {
+            menu.add("GPX delen").setOnMenuItemClickListener { share(ride); true }
+            menu.add("Verwijderen").setOnMenuItemClickListener { confirmDelete(ride); true }
+        }.show()
+    }
+
     private fun confirmDelete(ride: RideStore.Ride) {
         if (ride.state == RideStore.STATE_RECORDING) {
-            Toast.makeText(this, "Stop deze activiteit eerst op de watch", Toast.LENGTH_SHORT).show()
+            Ui.say(notice, "Deze opname loopt nog. Stop ze eerst op de watch; daarna kun je ze verwijderen.")
             return
         }
         AlertDialog.Builder(this)
-            .setTitle("Activiteit verwijderen?")
-            .setMessage("${displayName(ride)}\n${dateText(ride)}\n\nEnkel op deze telefoon; dit kan niet ongedaan. " +
+            .setTitle("Opname verwijderen?")
+            .setMessage("${displayName(ride)}\n${dateText(ride)}\n\nEnkel op deze telefoon. Dit kun je niet ongedaan maken. " +
                 "Een GPX in Downloads en de kopie op sport.zegmaarmanu.be blijven staan.")
             .setPositiveButton("Verwijderen") { _, _ -> store.delete(ride.id); reload() }
             .setNegativeButton("Annuleren", null)
@@ -160,13 +171,24 @@ class RidesActivity : AppCompatActivity() {
         override fun getItemId(position: Int) = rides[position].id
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
-            val row = (convertView as? LinearLayout) ?: LinearLayout(this@RidesActivity).apply {
-                orientation = LinearLayout.VERTICAL
+            // Three lines of text, and the "more" button on the right.
+            val outer = (convertView as? LinearLayout) ?: LinearLayout(this@RidesActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 setBackgroundColor(Ui.PAPER)
-                setPadding(0, dp(12), 0, dp(12))
-                repeat(3) { addView(TextView(this@RidesActivity)) }
+                addView(LinearLayout(this@RidesActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(0, dp(12), 0, dp(12))
+                    repeat(3) { addView(TextView(this@RidesActivity)) }
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(Ui.more(this@RidesActivity, "") { })
             }
+            val row = outer.getChildAt(0) as LinearLayout
             val r = rides[position]
+            (outer.getChildAt(1) as TextView).apply {
+                contentDescription = "Meer voor ${displayName(r)}"
+                setOnClickListener { menu(it, r) }
+            }
             (row.getChildAt(0) as TextView).apply {
                 text = displayName(r)
                 setTextColor(Ui.INK)
@@ -185,7 +207,7 @@ class RidesActivity : AppCompatActivity() {
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, dp(4), 0, 0)
             }
-            return row
+            return outer
         }
     }
 }

@@ -63,7 +63,12 @@
         <activity
             android:name=".RidesActivity"
             android:exported="false"
-            android:label="Activiteiten" />
+            android:label="Opnames op deze telefoon" />
+
+        <activity
+            android:name=".HealthActivity"
+            android:exported="false"
+            android:label="Gezondheid ophalen" />
 
         <!-- Routes: also opens GPX files shared from other apps ("Share to" / "Open with"). -->
         <activity
