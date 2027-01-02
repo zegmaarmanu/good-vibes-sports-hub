@@ -335,7 +335,7 @@ class LiveActivity : AppCompatActivity() {
         /** Next junction: its sign big, the distance, and the one after it as a small outlined sign. */
         private fun drawNode(c: Canvas, r: RectF, s: Float, sn: LiveRide.Snap, fg: Int, dim: Int, light: Boolean) {
             val n = sn.node
-            if (n == null || n.ref.isEmpty()) { drawCell(c, r, s, LiveRide.cell(12, sn), fg, dim); return }
+            if (n == null || n.ref.isEmpty() || LiveRide.stopFirst(sn)) { drawCell(c, r, s, LiveRide.cell(12, sn), fg, dim); return }
             val (d, unit) = LiveRide.km(n.distM)
             p.style = Paint.Style.FILL; p.isFakeBoldText = true; p.textAlign = Paint.Align.LEFT
             p.color = fg; p.textSize = 16 * s

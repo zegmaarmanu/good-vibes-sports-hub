@@ -5,8 +5,8 @@ import org.junit.Test
 
 class LiveRideTest {
     private fun snap(distM: Int = 0, speedCms: Int = 0, hr: Int = 0, elapsedS: Long = 0, pace: Int = 0,
-                     node: NodeTracker.Info? = null) =
-        LiveRide.Snap(distM, speedCms, hr, elapsedS, 0, null, node, null, 190, pace)
+                     node: NodeTracker.Info? = null, stop: StopTracker.Info? = null) =
+        LiveRide.Snap(distM, speedCms, hr, elapsedS, 0, null, node, stop, 190, pace)
 
     @Test fun numbersAsOnTheWatch() {
         assertEquals(LiveRide.Cell("SNELHEID", "25,2", "km/u"), LiveRide.cell(1, snap(speedCms = 700)))
@@ -27,6 +27,17 @@ class LiveRideTest {
     @Test fun nextJunction() {
         val n = NodeTracker.Info("57", "93", 1200, 45, 0, 4)
         assertEquals(LiveRide.Cell("NAAR 57", "1,20", "km"), LiveRide.cell(18, snap(node = n)))
+    }
+
+    @Test fun aStopBeforeTheNextJunctionTakesItsPlace() {
+        val n = NodeTracker.Info("57", "93", 1200, 45, 0, 4)
+        val near = StopTracker.Info("Bank aan het water", "smoke", 400, 90, false, 0, 1)
+        val far = near.copy(distM = 3000)
+        assertEquals("BANK AAN HET WATER", LiveRide.cell(18, snap(node = n, stop = near)).label)
+        assertEquals("NAAR 57", LiveRide.cell(18, snap(node = n, stop = far)).label)          // the junction comes first
+        assertEquals("NAAR 57", LiveRide.cell(18, snap(node = n, stop = near.copy(name = ""))).label)   // all stops passed
+        // Past the last junction, with a stop still ahead.
+        assertEquals("BANK AAN HET WATER", LiveRide.cell(12, snap(node = n.copy(ref = ""), stop = far)).label)
     }
 
     @Test fun timeOfTheLastKm() {

@@ -256,6 +256,8 @@ static void prv_next_page(void);
 static void prv_screens_apply(DictionaryIterator *iter);
 static void prv_nav_apply(DictionaryIterator *iter);
 static void prv_stop_apply(DictionaryIterator *iter);
+static bool prv_stop_first(void);
+static void prv_draw_stop(GContext *ctx, GRect b);
 static void prv_routes_apply(const char *text);
 static void prv_theme_apply(const uint8_t *b);
 static void prv_update_route_label(void);
@@ -1658,7 +1660,11 @@ static void prv_field_text(int f, CellText *c) {
     case F_NODE_DIST: {
       // Distance to the next junction as a plain number; the label names the junction.
       static char nlabel[16];
-      if (s_node_known && s_node_ref[0]) {
+      if (prv_stop_first()) {
+        // A stop comes before the next junction: the distance to the stop.
+        c->label = "TO STOP";
+        c->unit = prv_num_dist(c->val, n, (uint32_t)s_stop_dist);
+      } else if (s_node_known && s_node_ref[0]) {
         snprintf(nlabel, sizeof(nlabel), "TO %s", s_node_ref);
         c->label = nlabel;
         c->unit = prv_num_dist(c->val, n, (uint32_t)s_node_dist);
@@ -2006,6 +2012,8 @@ static void prv_draw_node(GContext *ctx, GRect b) {
                             GTextOverflowModeFill, GTextAlignmentCenter, NULL);
     return;
   }
+  // A stop that comes before the next junction takes its place until it is passed.
+  if (prv_stop_first()) { prv_draw_stop(ctx, b); return; }
   if (!s_node_ref[0]) {
     graphics_context_set_text_color(ctx, C_DIM);
     graphics_draw_text(ctx, "NEXT NODE", small, GRect(6, 2, b.size.w - 12, 18), GTextOverflowModeFill, GTextAlignmentLeft, NULL);
@@ -2197,6 +2205,14 @@ static void prv_draw_no_route(GContext *ctx, GRect a) {
   graphics_context_set_stroke_color(ctx, C_FG);
   graphics_context_set_stroke_width(ctx, sz > 40 ? 5 : 3);
   graphics_draw_line(ctx, GPoint(x + sz / 8, y + sz / 8), GPoint(x + sz * 7 / 8, y + sz * 7 / 8));
+}
+
+// The stop chosen in the planner comes before the next junction (12 > cafe > 34): the junction
+// boxes show the stop until the phone says it is passed. Only on a route with junctions; the
+// distances are both along the route (or both straight, off the route), so they compare.
+static bool prv_stop_first(void) {
+  if (s_nav_state == NAV_NONE || !s_node_known || !s_stop_known || !s_stop_name[0]) return false;
+  return !s_node_ref[0] || s_stop_dist <= s_node_dist;
 }
 
 // Next stop: its name, the distance and an arrow towards it.

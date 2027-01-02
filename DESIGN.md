@@ -117,6 +117,8 @@ Watch (64 kleuren): `GColorBlack` (achtergrond), `GColorWhite` (cijfers), `GColo
 - Afstand langs de route als je erop zit, anders in vogelvlucht. 20 m voor het knooppunt springt het vak naar het volgende en trilt de watch drie keer kort.
 - Zonder route: doorgestreept route-icoon. Route zonder knooppunten: "NO NODES". Alles gehad: "ALL PASSED".
 
+- **Tussenstop ertussen (2027-01-02, v2.13.0-beta.22):** komt een gekozen tussenstop vóór het volgende knooppunt, dan toont dit vak (en "afstand tot knooppunt", met label "TO STOP") de tussenstop: naam, afstand en pijl, zoals het vak Volgende stop. Is de stop voorbij, dan staat het knooppunt er weer. Alleen op een route met knooppunten.
+
 ## Route als lijst en knooppuntenstrip
 
 - **Lijstknop** op de kaart (rechtsonder, boven de vergroot- en lagenknop): de route als lijst op de plaats van de kaart. Start, knooppunten en tussenstops in rijvolgorde, met de km ertussen en de km-stand rechts; **Kaart** gaat terug. Op de telefoon verbergt de lijst de keuzes van het paneel en houdt alleen naam, resultaat en knoppen.

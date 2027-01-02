@@ -100,6 +100,16 @@ object LiveRide {
         val maxHr: Int, val pace: Int, val clock: Calendar = Calendar.getInstance(),
     )
 
+    /**
+     * A stop chosen in the planner comes before the next junction (12 > café > 34): the junction
+     * boxes show the stop until it is passed. Same rule as prv_stop_first on the watch.
+     */
+    fun stopFirst(s: Snap): Boolean {
+        val n = s.node ?: return false
+        val st = s.stop ?: return false
+        return st.name.isNotEmpty() && (n.ref.isEmpty() || st.distM <= n.distM)
+    }
+
     fun snap(screens: WatchScreens) = Snap(distM, speedCms, hr, elapsed() / 1000, lastKmS, nav, node, stop,
         screens.maxHr, screens.pace)
 
@@ -132,7 +142,7 @@ object LiveRide {
                 else -> km(g.distTurnM).let { Cell(if (g.turnDir < 0) "LINKS OVER" else if (g.turnDir > 0) "RECHTS OVER" else "AFSLAG OVER", it.first, it.second) }
             }
         } ?: Cell("VOLGENDE AFSLAG", "--")
-        12, 18 -> s.node?.let { n ->
+        12, 18 -> if (stopFirst(s)) cell(13, s) else s.node?.let { n ->
             if (n.ref.isEmpty()) Cell("KNOOPPUNT", "alle gehad")
             else km(n.distM).let { Cell("NAAR ${n.ref}", it.first, it.second) }
         } ?: Cell("KNOOPPUNT", "--")
